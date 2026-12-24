@@ -28,7 +28,7 @@ Mimir's server: a Cloudflare Worker written in Rust with [workers-rs](https://gi
 | Request | What it does |
 | --- | --- |
 | `GET /api/invites` | Lists the codes that still work: the first 4 letters, who created them and when they expire |
-| `POST /api/invites` | Creates a code, which admits one account within 7 days. Only this answer contains the whole code |
+| `POST /api/invites` | Creates a code, which admits one account within 30 days. Only this answer contains the whole code |
 | `DELETE /api/invites/<id>` | Cancels a code that nobody has used |
 
 Any player can do all of this, also with the codes of others. A code has 80 random bits. Small letters, spaces and a letter O for a zero do not matter when someone types it.

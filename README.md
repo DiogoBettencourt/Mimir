@@ -246,7 +246,7 @@ Milestone 0 also has [speed and size targets](map3d/README.md#targets). Both are
 | Trunk builds `web` | It is the tool the Leptos book uses for client-side rendering |
 | No GM role; every player can edit everything they can see | Players trust each other, and changes can be undone |
 | Signing in lasts 30 days, then Discord confirms it again | Short enough for a lost phone, and signing in again takes one tap |
-| An invite code admits one account and works for 7 days | A code that leaks lets in one person at most, and not for long |
+| An invite code admits one account and works for 30 days | A code that leaks lets in one person at most, and a group that meets once a week has time to use it |
 | Players have their Discord name, updated when they sign in | They need not choose one, and friends recognise it |
 | A setup code admits the first account | Invite codes come from existing players, so the first one needs another way in |
 | The app draws story content from a shared secret pool | Everyone can contribute, and nobody has to know what comes next |

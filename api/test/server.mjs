@@ -117,7 +117,7 @@ async function invite(cookie) {
   assert.equal(response.status, 200);
   const { code, expires_at } = await response.json();
   assert.match(code, /^([0-9A-HJKMNP-TV-Z]{4}-){3}[0-9A-HJKMNP-TV-Z]{4}$/);
-  assert.ok(Math.abs(expires_at - now() - 7 * DAY) < 60);
+  assert.ok(Math.abs(expires_at - now() - 30 * DAY) < 60);
   return code;
 }
 

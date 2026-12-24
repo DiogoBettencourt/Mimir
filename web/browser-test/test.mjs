@@ -246,7 +246,7 @@ test("signing out leads to the sign-in screen, or says why not", async () => {
 
 test("a player creates, copies and cancels invite codes", async () => {
   const code = "A1B2-C3D4-E5F6-G7H8";
-  const expires_at = Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60 - 60;
+  const expires_at = Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60 - 60;
   let open = [];
   api["GET invites"] = (response) => send(response, 200, open);
   api["POST invites"] = (response) => {
@@ -261,7 +261,7 @@ test("a player creates, copies and cancels invite codes", async () => {
 
   await page.getByRole("button", { name: "Create a code" }).tap();
   await page.getByText(code).waitFor();
-  await page.getByText("By Ansel, 6 days left").waitFor();
+  await page.getByText("By Ansel, 29 days left").waitFor();
   await inspect("invites");
   await page.getByRole("button", { name: "Copy the code" }).tap();
   await page.getByText("Copied.").waitFor();

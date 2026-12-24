@@ -45,7 +45,7 @@ fn Create() -> impl IntoView {
     view! {
         <section class="panel">
             <h2>"Invite a player"</h2>
-            <p>"A code lets one person create an account. It works once, for 7 days."</p>
+            <p>"A code lets one person create an account. It works once, for 30 days."</p>
             {move || result.get().map(|result| match result {
                 Ok(invite) => view! { <Code code=invite.code /> }.into_any(),
                 Err(problem) => view! {

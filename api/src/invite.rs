@@ -5,8 +5,8 @@ use crate::{now, secret, session};
 use shared::{NewInvite, OpenInvite};
 use worker::{Env, Request, Response, ResponseBuilder};
 
-/// 7 days.
-const SECONDS: i64 = 7 * 24 * 60 * 60;
+/// 30 days, so that a group that plays once a week has time to use it.
+const SECONDS: i64 = 30 * 24 * 60 * 60;
 
 /// Digits and letters, without the letters that are easily taken for something else.
 const LETTERS: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
