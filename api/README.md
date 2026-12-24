@@ -2,7 +2,7 @@
 
 Mimir's server: a Cloudflare Worker written in Rust with [workers-rs](https://github.com/cloudflare/workers-rs). It handles sign-in, access checks and campaign data, and serves the built [`web`](../web/README.md) files.
 
-> **Status: started.** The server runs, reports errors, has a [database](migrations) and signs players in with Discord and manages invite codes. There are no campaigns yet.
+> **Status: started.** The server runs, reports errors, has a [database](migrations) and signs players in with Discord, manages invite codes and gives players what they may see of their campaigns. Nothing can create or change a campaign yet.
 
 ## Rules for this crate
 
@@ -40,6 +40,28 @@ Any player can do all of this, also with the codes of others. A code has 80 rand
 - The database has only hashes of session tokens and invite codes, so a backup does not let anyone in.
 - Every request that can change something must come from the app itself, according to the `Sec-Fetch-Site` header that browsers add. To try one with another program, send `Sec-Fetch-Site: same-origin`.
 - Someone without an account can try 5 codes an hour, and each try takes a new round through Discord. To count this, the Worker keeps the Discord IDs of people who try. They are removed the next time someone tries a code, once they are an hour old.
+
+## Campaigns
+
+| Request | What it gives |
+| --- | --- |
+| `GET /api/campaigns` | The campaigns that the player is in |
+| `GET /api/campaigns/<id>` | The campaign and its players |
+| `GET /api/campaigns/<id>/map` | Factions, systems, planets and routes |
+| `GET /api/campaigns/<id>/lore` | The lore entries that the player may see, without their texts |
+| `GET /api/campaigns/<id>/lore/<id>` | One lore entry |
+
+## Access
+
+Three steps in [`lib.rs`](src/lib.rs) lead to an answer, so that a new address cannot forget a check:
+
+1. `respond` answers the few addresses that work without an account. All others need a session.
+2. `for_user` answers what concerns every player. For anything about a campaign, it looks up the membership.
+3. `for_member` answers what is in a campaign. It gets a `Member`, which only that lookup can make.
+
+[`access.rs`](src/access.rs) has the rule for who may see which lore entry. Use it in every query for lore, also for searches and counts. Never load hidden content and filter it afterwards.
+
+Whatever a player may not see gives the same `not_found` error as something that does not exist. This includes campaigns of others.
 
 ## Errors
 

@@ -2,6 +2,8 @@
 //!
 //! Cloudflare serves all other addresses from the built `web` files, without running this code.
 
+mod access;
+mod campaign;
 mod cookie;
 mod discord;
 mod error;
@@ -10,9 +12,10 @@ mod secret;
 mod session;
 mod sign_in;
 
+use access::Member;
 use error::Result;
-use shared::Health;
-use worker::{Context, Date, Env, Method, Request, Response, event};
+use shared::{Health, User};
+use worker::{Context, D1Database, Date, Env, Method, Request, Response, event};
 
 #[event(fetch)]
 async fn fetch(mut request: Request, env: Env, _context: Context) -> worker::Result<Response> {
@@ -37,15 +40,54 @@ async fn respond(request: &mut Request, env: &Env) -> Result<Response> {
 
     let path = request.path();
     let parts: Vec<&str> = path.split('/').skip(2).collect();
-    match (method, parts.as_slice()) {
+    match (&method, parts.as_slice()) {
         (Method::Get, ["health"]) => health(env).await,
-        (Method::Get, ["me"]) => me(request, env).await,
         (Method::Post, ["auth", "discord"]) => sign_in::start(request, env).await,
         (Method::Get, ["auth", "callback"]) => sign_in::callback(request, env).await,
         (Method::Post, ["auth", "sign-out"]) => sign_in::sign_out(request, env).await,
-        (Method::Get, ["invites"]) => invite::list(request, env).await,
-        (Method::Post, ["invites"]) => invite::create(request, env).await,
-        (Method::Delete, ["invites", id]) => invite::cancel(request, env, id).await,
+        // Only what is above works without an account.
+        parts => {
+            let database = env.d1("DB")?;
+            let user = session::user(request, &database).await?;
+            for_user(&method, parts.1, &database, &user).await
+        }
+    }
+}
+
+async fn for_user(
+    method: &Method,
+    parts: &[&str],
+    database: &D1Database,
+    user: &User,
+) -> Result<Response> {
+    match (method, parts) {
+        (Method::Get, ["me"]) => Ok(Response::from_json(user)?),
+        (Method::Get, ["invites"]) => invite::list(database).await,
+        (Method::Post, ["invites"]) => invite::create(database, user).await,
+        (Method::Delete, ["invites", id]) => invite::cancel(database, id).await,
+        (Method::Get, ["campaigns"]) => campaign::list(database, user).await,
+        (_, ["campaigns", id, rest @ ..]) => {
+            let member = Member::find(database, user, id).await?;
+            for_member(method, rest, database, &member).await
+        }
+        _ => Err(error::not_found()),
+    }
+}
+
+/// Answers requests about one campaign. The parts are what follows its ID.
+async fn for_member(
+    method: &Method,
+    parts: &[&str],
+    database: &D1Database,
+    member: &Member,
+) -> Result<Response> {
+    match (method, parts) {
+        (Method::Get, []) => campaign::details(database, member).await,
+        (Method::Get, ["map"]) => campaign::map(database, member).await,
+        (Method::Get, ["lore"]) => Ok(Response::from_json(&member.lore(database).await?)?),
+        (Method::Get, ["lore", id]) => Ok(Response::from_json(
+            &member.lore_entry(database, id).await?,
+        )?),
         _ => Err(error::not_found()),
     }
 }
@@ -57,12 +99,6 @@ async fn health(env: &Env) -> Result<Response> {
         .run()
         .await?;
     Ok(Response::from_json(&Health { ok: true })?)
-}
-
-/// The account of the player who asks.
-async fn me(request: &Request, env: &Env) -> Result<Response> {
-    let user = session::user(request, &env.d1("DB")?).await?;
-    Ok(Response::from_json(&user)?)
 }
 
 /// The time in whole seconds since 1970, as in the database.

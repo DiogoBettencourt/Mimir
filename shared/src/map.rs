@@ -1,4 +1,14 @@
+use crate::Planet;
 use serde::{Deserialize, Serialize};
+
+/// The star map of a campaign.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CampaignMap {
+    pub factions: Vec<Faction>,
+    pub systems: Vec<System>,
+    pub planets: Vec<Planet>,
+    pub routes: Vec<Route>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Faction {
