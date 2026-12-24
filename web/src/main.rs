@@ -4,10 +4,12 @@ mod api;
 mod components;
 mod screens;
 
+use components::Load;
 use leptos::prelude::*;
-use leptos_router::components::{A, Route, Router, Routes};
+use leptos_router::components::{A, Redirect, Route, Router, Routes};
 use leptos_router::path;
-use screens::{Codex, Home, Map, NotFound};
+use screens::{Codex, Home, Map, NotFound, SignIn};
+use shared::User;
 
 fn main() {
     console_error_panic_hook::set_once();
@@ -18,26 +20,60 @@ fn main() {
     leptos::mount::mount_to_body(App);
 }
 
+/// Whether someone is signed in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Access {
+    /// The API has not said yet.
+    Unknown,
+    SignedOut,
+    SignedIn,
+}
+
 #[component]
 fn App() -> impl IntoView {
+    let access = RwSignal::new(Access::Unknown);
+    provide_context(access);
+    let unknown = move || access.get() == Access::Unknown;
+    let signed_in = move || access.get() == Access::SignedIn;
     view! {
         <Router>
             <a class="skip" href="#content">"Skip to content"</a>
             <header>
                 <p class="name">"Mimir"</p>
-                <nav aria-label="Main">
-                    <A href="/" exact=true>"Terminal"</A>
-                    <A href="/map">"Map"</A>
-                    <A href="/codex">"Codex"</A>
-                </nav>
+                <Show when=signed_in>
+                    <nav aria-label="Main">
+                        <A href="/" exact=true>"Terminal"</A>
+                        <A href="/map">"Map"</A>
+                        <A href="/codex">"Codex"</A>
+                    </nav>
+                </Show>
             </header>
             <main id="content" tabindex="-1">
-                <Routes fallback=NotFound>
-                    <Route path=path!("/") view=Home />
-                    <Route path=path!("/map") view=Map />
-                    <Route path=path!("/codex") view=Codex />
-                </Routes>
+                <Show when=unknown>
+                    <h1>"Mimir"</h1>
+                </Show>
+                <Load what="your account" from=api::account show=enter />
             </main>
         </Router>
     }
+}
+
+/// The app for a player with an account, and the sign-in screen at every address for others.
+fn enter(user: Option<User>) -> impl IntoView {
+    let access = expect_context::<RwSignal<Access>>();
+    let Some(user) = user else {
+        access.set(Access::SignedOut);
+        return view! { <SignIn /> }.into_any();
+    };
+    provide_context(user);
+    access.set(Access::SignedIn);
+    view! {
+        <Routes fallback=NotFound>
+            <Route path=path!("/") view=Home />
+            <Route path=path!("/map") view=Map />
+            <Route path=path!("/codex") view=Codex />
+            <Route path=path!("/sign-in") view=|| view! { <Redirect path="/" /> } />
+        </Routes>
+    }
+    .into_any()
 }

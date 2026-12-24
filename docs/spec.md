@@ -36,7 +36,7 @@ Free-tier limits to design around:
 - There is no game master. Every player can edit everything they can see, and nothing needs approval except a battle result, which another player confirms.
 - Every change is logged with who made it, and any player can undo it.
 - Sign-in uses Discord only, so the app stores no passwords.
-- New accounts need an invite code, which any player can create. A setup code admits the first account.
+- New accounts need an invite code, which any player can create. Each code admits one account and expires. A setup code admits the first account.
 - The API checks access on every request. Hidden content is filtered there and never sent to players who can't see it.
 
 ## Features

@@ -2,7 +2,7 @@
 
 Mimir's server: a Cloudflare Worker written in Rust with [workers-rs](https://github.com/cloudflare/workers-rs). It handles sign-in, access checks and campaign data, and serves the built [`web`](../web/README.md) files.
 
-> **Status: started.** The server runs, reports errors and has a [database](migrations/0001_first_tables.sql), but no features yet.
+> **Status: started.** The server runs, reports errors, has a [database](migrations) and signs players in with Discord. Players cannot create invite codes yet, and there are no campaigns.
 
 ## Rules for this crate
 
@@ -16,9 +16,19 @@ Mimir's server: a Cloudflare Worker written in Rust with [workers-rs](https://gi
 
 ## Sign-in
 
-1. The browser goes to Discord with the `identify` scope, which gives the user's ID and name but no email address.
-2. Discord returns the user to `/api/auth/callback`. The Worker checks that `state` matches the value it issued, then exchanges the code.
-3. A new account also needs a valid invite code, which any player can create. While there are no accounts, `SETUP_CODE` is accepted instead.
+1. The sign-in screen sends a form, with an invite code if the player has one, to `POST /api/auth/discord`. The Worker leads the browser to Discord with the `identify` scope, which gives the user's ID and name but no email address. A cookie remembers the attempt for 10 minutes.
+2. Discord returns the user to `/api/auth/callback`. The Worker checks that `state` matches the value in the cookie, then exchanges the code. It also uses [PKCE](https://docs.discord.com/developers/topics/oauth2#pkce), so that a code is useless without the cookie. Discord's token is not kept.
+3. A new account also needs a valid invite code, which works once and expires. While there are no accounts, `SETUP_CODE` is accepted instead.
+4. The browser gets a session cookie for 30 days and goes to the app. If something went wrong, it goes to `/sign-in?problem=<code>` instead, with a code from `SignInProblem` in [`shared`](../shared/README.md).
+
+`GET /api/me` gives the account of the player who is signed in, or the error `signed_out`. `POST /api/auth/sign-out` ends the session.
+
+What keeps this safe:
+
+- Scripts cannot read the cookies, and browsers only send them over HTTPS or to `localhost`.
+- The database has only hashes of session tokens and invite codes, so a backup does not let anyone in.
+- Every request that can change something must come from the app itself, according to the `Sec-Fetch-Site` header that browsers add. To try one with another program, send `Sec-Fetch-Site: same-origin`.
+- Each guess at a code takes a new round through Discord.
 
 ## Errors
 
@@ -64,7 +74,7 @@ From `api/`, after `npm ci --ignore-scripts`:
 npm test
 ```
 
-This builds the Worker and runs it in Cloudflare's local runtime, with the settings from `wrangler.toml`, a new database and a stand-in for the web files.
+This builds the Worker and runs it in Cloudflare's local runtime, with the settings from `wrangler.toml`, a new database and stand-ins for the web files and for [Discord](test/discord.mjs). It needs no Discord application.
 
 ## Database changes
 

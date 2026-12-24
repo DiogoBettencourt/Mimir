@@ -20,6 +20,22 @@ pub fn not_found() -> Error {
     })
 }
 
+/// For anything that needs an account, when the player is not signed in.
+pub fn signed_out() -> Error {
+    Error::Expected(ApiError {
+        code: ErrorCode::SignedOut,
+        message: "Sign in to continue.".to_owned(),
+    })
+}
+
+/// For a change that another website may have asked for.
+pub fn forbidden() -> Error {
+    Error::Expected(ApiError {
+        code: ErrorCode::Forbidden,
+        message: "This can only be done from Mimir itself.".to_owned(),
+    })
+}
+
 impl From<worker::Error> for Error {
     fn from(error: worker::Error) -> Self {
         Self::Fault(error)

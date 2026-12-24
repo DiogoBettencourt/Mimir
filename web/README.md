@@ -2,7 +2,7 @@
 
 Mimir's interface, written in Rust with [Leptos](https://leptos.dev/) and rendered in the browser. It covers every screen except the 3D view, which comes from [`map3d`](../map3d/README.md).
 
-> **Status: started.** The navigation, the look and the shared parts exist. The terminal screen shows whether the server answers. The map and the codex are still empty, and the 3D map is not included yet.
+> **Status: started.** The navigation, the look, the shared parts and the sign-in screen exist. The terminal screen shows whether the server answers, and who is signed in. The map and the codex are still empty, and the 3D map is not included yet.
 
 ## Screens
 
@@ -12,8 +12,8 @@ Sign-in, galaxy map, system view, planet page, codex, chronicle, team, operative
 
 | Part | Job |
 | --- | --- |
-| `main.rs` | The navigation, and which address opens which screen |
-| `screens.rs` | The screens |
+| `main.rs` | The navigation, and which address opens which screen. Without an account, every address opens the sign-in screen |
+| `screens.rs` | The screens. Those behind the sign-in screen can use the player's account with `expect_context::<User>()` |
 | `components.rs` | Shared parts: `Screen`, `Empty` when there is nothing to show, and `Load`, which shows that something is loading, what went wrong or the result |
 | `api.rs` | Requests to the API, and its errors |
 | [`style.css`](style.css) | The look. Colours are set once, at the top |
@@ -57,11 +57,11 @@ Once the map screen shows the 3D map, [build `map3d`](../map3d/README.md#build) 
 <link data-trunk rel="copy-file" href="../map3d/worker.js" data-target-path="map3d" />
 ```
 
-On 24 December 2026, the app without the 3D map took 525 kB, of which 473 kB is WebAssembly (168 kB compressed with gzip).
+On 24 December 2026, the app without the 3D map took 624 kB, of which 572 kB is WebAssembly (194 kB compressed with gzip).
 
 ## Test
 
-The browser test opens the [built app](#build) in Chrome on a phone-sized screen, with a stand-in for the API. It checks the navigation, the loading, empty and error states, contrast and labels with [axe](https://github.com/dequelabs/axe-core), the keyboard focus, and that everything fits a small phone:
+The browser test opens the [built app](#build) in Chrome on a phone-sized screen, with a stand-in for the API. It checks the navigation, signing in and out, the loading, empty and error states, contrast and labels with [axe](https://github.com/dequelabs/axe-core), the keyboard focus, and that everything fits a small phone:
 
 ```sh
 cd web/browser-test

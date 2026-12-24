@@ -2,7 +2,7 @@
 
 Types and game rules used by [`web`](../web/README.md), [`map3d`](../map3d/README.md) and [`api`](../api/README.md).
 
-> **Status: started.** The API's error format, its health check and the records for users, memberships, campaigns, factions, systems, planets, routes and lore entries exist so far, without the fields that later milestones need. The rest describes what the crate will hold.
+> **Status: started.** The API's error format, its health check, the reasons why signing in can fail, and the records for users, sessions, invites, memberships, campaigns, factions, systems, planets, routes and lore entries exist so far, without the fields that later milestones need. The rest describes what the crate will hold.
 
 ## What belongs here
 
@@ -17,6 +17,7 @@ Database access, network calls, interface code and rendering belong in the other
 | Record | Main fields |
 | --- | --- |
 | User, Membership | Discord ID, name, campaign |
+| Session, Invite | Hash of the secret, user, expiry |
 | Campaign | Template, enabled modules, current round |
 | Faction, Team | Name, colour, owner, KTDash link |
 | Operative | XP, scars, kills, status |

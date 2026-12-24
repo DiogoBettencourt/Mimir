@@ -2,6 +2,7 @@
 //!
 //! The records have the same fields as the database tables in `api/migrations`.
 
+mod access;
 mod campaign;
 mod error;
 mod health;
@@ -9,6 +10,7 @@ mod lore;
 mod map;
 mod planet;
 
+pub use access::{Invite, Session, SignInProblem};
 pub use campaign::{Campaign, Membership, Template, User};
 pub use error::{ApiError, ErrorCode};
 pub use health::Health;

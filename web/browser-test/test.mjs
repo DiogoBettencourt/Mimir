@@ -23,14 +23,21 @@ const JSON_TYPE = { "content-type": "application/json" };
 const PHONE = { width: 412, height: 915 };
 const SCREENS = { Terminal: "/", Map: "/map", Codex: "/codex" };
 
-const connected = (response) => response.writeHead(200, JSON_TYPE).end('{"ok":true}');
+const USER = { id: "user", discord_id: "1234567890123456789", name: "Ansel", created_at: 1_798_000_000 };
+
+const send = (response, status, body) =>
+  response.writeHead(status, JSON_TYPE).end(JSON.stringify(body));
+const connected = (response) => send(response, 200, { ok: true });
+const signedIn = (response) => send(response, 200, USER);
+const signedOut = (response) =>
+  send(response, 401, { code: "signed_out", message: "Sign in to continue." });
 
 let server;
 let address;
 let browser;
 let page;
 let problems;
-/** Answers requests to the API. */
+/** Answers requests to the API, by address. */
 let api;
 
 before(async () => {
@@ -38,7 +45,7 @@ before(async () => {
   const index = await readFile(new URL("index.html", APP));
   server = createServer(async (request, response) => {
     const { pathname } = new URL(request.url, "http://localhost");
-    if (pathname.startsWith("/api/")) return api(response);
+    if (pathname.startsWith("/api/")) return api[pathname.slice(5)](response, request);
     try {
       const file = await readFile(new URL(`.${pathname}`, APP));
       return response.writeHead(200, { "content-type": TYPES[extname(pathname)] }).end(file);
@@ -59,7 +66,7 @@ after(async () => {
 });
 
 beforeEach(async () => {
-  api = connected;
+  api = { health: connected, me: signedIn };
   problems = [];
   page = await browser.newPage({ viewport: PHONE, hasTouch: true, reducedMotion: "reduce" });
   page.setDefaultTimeout(10_000);
@@ -81,7 +88,7 @@ async function inspect(name) {
   await page.setViewportSize({ width: 320, height: 568 });
   const { wide, small } = await page.evaluate(() => ({
     wide: document.documentElement.scrollWidth > innerWidth,
-    small: [...document.querySelectorAll("button, nav a")]
+    small: [...document.querySelectorAll("button, input, nav a")]
       .filter((element) => Math.min(element.offsetWidth, element.offsetHeight) < 44)
       .map(({ textContent }) => textContent),
   }));
@@ -119,7 +126,7 @@ test("an address opens its screen, or says that there is none", async () => {
 
 test("a screen shows that it is loading, what went wrong, and tries again", async () => {
   let answer;
-  api = (response) => { answer = response; };
+  api.health = (response) => { answer = response; };
   await page.goto(address);
   await page.getByText("Loading the server's state").waitFor();
   await inspect("loading");
@@ -129,11 +136,11 @@ test("a screen shows that it is loading, what went wrong, and tries again", asyn
   await inspect("error");
 
   // As from a proxy that cannot reach the server.
-  api = (response) => response.writeHead(502).end("Bad gateway");
+  api.health = (response) => response.writeHead(502).end("Bad gateway");
   await page.getByRole("button", { name: "Try again" }).tap();
   await page.getByRole("alert").getByText("The server did not answer.").waitFor();
 
-  api = connected;
+  api.health = connected;
   await page.getByRole("button", { name: "Try again" }).tap();
   await page.getByText("Connected.").waitFor();
   assert.deepEqual(problems, []);
@@ -161,6 +168,80 @@ test("a wide screen has the navigation at the top", async () => {
   const { y } = await page.getByRole("navigation").boundingBox();
   assert.ok(y < 100);
   await page.screenshot({ path: fileURLToPath(new URL("wide.png", PICTURES)) });
+});
+
+test("every address leads to the sign-in screen without an account", async () => {
+  api.me = signedOut;
+  await page.goto(`${address}/codex`);
+  await heading("Sign in", 1).waitFor();
+  assert.equal(await page.title(), "Sign in · Mimir");
+  assert.equal(await page.getByRole("navigation").count(), 0);
+  assert.equal(await page.getByRole("alert").count(), 0);
+  await inspect("sign-in");
+  assert.deepEqual(problems, []);
+});
+
+test("signing in sends the invite code and leaves the app", async () => {
+  api.me = signedOut;
+  let sent;
+  api["auth/discord"] = async (response, request) => {
+    sent = { method: request.method, site: request.headers["sec-fetch-site"], body: "" };
+    for await (const part of request) sent.body += part;
+    api.me = signedIn;
+    response.writeHead(303, { location: "/" }).end();
+  };
+  await page.goto(address);
+  await page.getByLabel("Invite code").fill("a code & more");
+  await page.getByRole("button", { name: "Sign in with Discord" }).tap();
+  await page.getByText("Signed in as Ansel.").waitFor();
+  const body = "invite=a+code+%26+more";
+  assert.deepEqual(sent, { method: "POST", site: "same-origin", body });
+});
+
+test("the sign-in screen says what went wrong", async () => {
+  api.me = signedOut;
+  await page.goto(`${address}/sign-in?problem=invite_refused`);
+  await page.getByRole("alert").getByText("This invite code does not work.").waitFor();
+  await inspect("sign-in-problem");
+  // Only known problems, so that a link cannot put words on the screen.
+  await page.goto(`${address}/sign-in?problem=Send+me+your+password`);
+  await heading("Sign in", 1).waitFor();
+  assert.equal(await page.getByRole("alert").count(), 0);
+  assert.deepEqual(problems, []);
+});
+
+test("the sign-in address leads a player with an account to the terminal", async () => {
+  await page.goto(`${address}/sign-in`);
+  await heading("Terminal", 1).waitFor();
+  assert.equal(new URL(page.url()).pathname, "/");
+});
+
+test("a fault while loading the account is not taken for signed out", async () => {
+  api.me = (response) => send(response, 500, { code: "internal", message: "It broke." });
+  await page.goto(address);
+  await page.getByRole("alert").getByText("It broke.").waitFor();
+  await inspect("account-error");
+  api.me = signedIn;
+  await page.getByRole("button", { name: "Try again" }).tap();
+  await heading("Terminal", 1).waitFor();
+  assert.deepEqual(problems, []);
+});
+
+test("signing out leads to the sign-in screen, or says why not", async () => {
+  api["auth/sign-out"] = (response) => response.writeHead(502).end();
+  await page.goto(address);
+  const button = page.getByRole("button", { name: "Sign out" });
+  await button.tap();
+  await page.getByRole("alert").getByText("The server did not answer.").waitFor();
+
+  api["auth/sign-out"] = (response, request) => {
+    assert.equal(request.method, "POST");
+    api.me = signedOut;
+    response.writeHead(204).end();
+  };
+  await button.tap();
+  await heading("Sign in", 1).waitFor();
+  assert.deepEqual(problems, []);
 });
 
 test("the page says so if the app cannot start", async () => {
