@@ -33,6 +33,14 @@ impl Member {
         })
     }
 
+    pub fn user_id(&self) -> &str {
+        &self.user_id
+    }
+
+    pub fn campaign_id(&self) -> &str {
+        &self.campaign_id
+    }
+
     /// Prepares a query for what all members may see. The campaign is `?1`.
     pub fn query(&self, database: &D1Database, sql: &str) -> worker::Result<D1PreparedStatement> {
         database.prepare(sql).bind(&[(&self.campaign_id).into()])

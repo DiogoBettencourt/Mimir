@@ -2,7 +2,7 @@
 
 Mimir's server: a Cloudflare Worker written in Rust with [workers-rs](https://github.com/cloudflare/workers-rs). It handles sign-in, access checks and campaign data, and serves the built [`web`](../web/README.md) files.
 
-> **Status: started.** The server runs, reports errors, has a [database](migrations) and signs players in with Discord, manages invite codes and gives players what they may see of their campaigns. Nothing can create or change a campaign yet.
+> **Status: started.** The server runs, reports errors, has a [database](migrations) and signs players in with Discord, manages invite codes and gives players what they may see of their campaigns. Campaigns can be renamed, which is logged and can be undone, but not created yet.
 
 ## Rules for this crate
 
@@ -47,9 +47,12 @@ Any player can do all of this, also with the codes of others. A code has 80 rand
 | --- | --- |
 | `GET /api/campaigns` | The campaigns that the player is in |
 | `GET /api/campaigns/<id>` | The campaign and its players |
+| `PATCH /api/campaigns/<id>` | Nothing. Changes the name to the one in `{"name":"…"}` |
 | `GET /api/campaigns/<id>/map` | Factions, systems, planets and routes |
 | `GET /api/campaigns/<id>/lore` | The lore entries that the player may see, without their texts |
 | `GET /api/campaigns/<id>/lore/<id>` | One lore entry |
+| `GET /api/campaigns/<id>/changes` | The 50 latest changes that the player may see. Add `?before=<change>` for the ones before |
+| `POST /api/campaigns/<id>/changes/<change>/undo` | Nothing. Undoes the change |
 
 ## Access
 
@@ -62,6 +65,16 @@ Three steps in [`lib.rs`](src/lib.rs) lead to an answer, so that a new address c
 [`access.rs`](src/access.rs) has the rule for who may see which lore entry. Use it in every query for lore, also for searches and counts. Never load hidden content and filter it afterwards.
 
 Whatever a player may not see gives the same `not_found` error as something that does not exist. This includes campaigns of others.
+
+## Changes and undo
+
+Every change to a campaign goes through [`change.rs`](src/change.rs). It writes the change and an entry in the log in one transaction, so that neither can exist without the other. An entry holds who made the change, when, and the whole row before and after.
+
+- **Undo** is a change too. It is logged, and undoing it brings the change back.
+- **Later changes:** undoing an edit gives back only the fields that it changed, so later edits of other fields stay. If the same field was changed again, the player gets the error `conflict` and has to undo the later change first. The same goes for undoing an addition after an edit.
+- **Things in use** are not removed by an undo. The player gets the error `conflict`.
+- **Two players at once:** a change only happens if the row is still as it was when the player's request read it. Otherwise the second player gets the error `conflict`.
+- **Secrets:** a change to a lore entry only appears for players who could see the entry before and after it, and still can. So the log does not show drafts of an entry that was published later, nor what an entry said before it became private.
 
 ## Errors
 

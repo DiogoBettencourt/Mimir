@@ -4,6 +4,7 @@
 
 mod access;
 mod campaign;
+mod change;
 mod cookie;
 mod discord;
 mod error;
@@ -15,7 +16,7 @@ mod sign_in;
 use access::Member;
 use error::Result;
 use shared::{Health, User};
-use worker::{Context, D1Database, Date, Env, Method, Request, Response, event};
+use worker::{Context, D1Database, Date, Env, Method, Request, Response, ResponseBuilder, event};
 
 #[event(fetch)]
 async fn fetch(mut request: Request, env: Env, _context: Context) -> worker::Result<Response> {
@@ -49,18 +50,18 @@ async fn respond(request: &mut Request, env: &Env) -> Result<Response> {
         parts => {
             let database = env.d1("DB")?;
             let user = session::user(request, &database).await?;
-            for_user(&method, parts.1, &database, &user).await
+            for_user(request, parts.1, &database, &user).await
         }
     }
 }
 
 async fn for_user(
-    method: &Method,
+    request: &mut Request,
     parts: &[&str],
     database: &D1Database,
     user: &User,
 ) -> Result<Response> {
-    match (method, parts) {
+    match (&request.method(), parts) {
         (Method::Get, ["me"]) => Ok(Response::from_json(user)?),
         (Method::Get, ["invites"]) => invite::list(database).await,
         (Method::Post, ["invites"]) => invite::create(database, user).await,
@@ -68,7 +69,7 @@ async fn for_user(
         (Method::Get, ["campaigns"]) => campaign::list(database, user).await,
         (_, ["campaigns", id, rest @ ..]) => {
             let member = Member::find(database, user, id).await?;
-            for_member(method, rest, database, &member).await
+            for_member(request, rest, database, &member).await
         }
         _ => Err(error::not_found()),
     }
@@ -76,13 +77,22 @@ async fn for_user(
 
 /// Answers requests about one campaign. The parts are what follows its ID.
 async fn for_member(
-    method: &Method,
+    request: &mut Request,
     parts: &[&str],
     database: &D1Database,
     member: &Member,
 ) -> Result<Response> {
-    match (method, parts) {
+    match (&request.method(), parts) {
         (Method::Get, []) => campaign::details(database, member).await,
+        (Method::Patch, []) => campaign::edit(request, database, member).await,
+        (Method::Get, ["changes"]) => {
+            let changes = change::list(database, member, &request.url()?).await?;
+            Ok(Response::from_json(&changes)?)
+        }
+        (Method::Post, ["changes", id, "undo"]) => {
+            change::undo(database, member, id).await?;
+            Ok(ResponseBuilder::new().with_status(204).empty())
+        }
         (Method::Get, ["map"]) => campaign::map(database, member).await,
         (Method::Get, ["lore"]) => Ok(Response::from_json(&member.lore(database).await?)?),
         (Method::Get, ["lore", id]) => Ok(Response::from_json(

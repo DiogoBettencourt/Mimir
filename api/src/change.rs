@@ -1,0 +1,397 @@
+//! Changes to campaigns, the log of them, and undoing them.
+//!
+//! Every change goes through [`edit`] or [`apply`], which write it to the log in the same
+//! transaction. Never change a campaign's tables in another way.
+
+use crate::access::Member;
+use crate::error::{self, Result};
+use crate::{now, secret};
+use serde::Deserialize;
+use serde_json::{Map, Value};
+use shared::{ChangeAction, ChangeKind, ChangeSummary};
+use worker::wasm_bindgen::JsValue;
+use worker::{D1Database, Url};
+
+/// How many changes a list has at most.
+const PAGE: usize = 50;
+
+/// When a record was last changed. It changes along with everything else, so it does not count as
+/// a change of its own.
+const UPDATED_AT: &str = "updated_at";
+
+/// A row of a table, by column.
+pub type Row = Map<String, Value>;
+
+/// Which changes the player `?2` may see in the campaign `?1`.
+///
+/// For lore, the player must be allowed to see the entry before the change, after it, and as it
+/// is now or was last. Otherwise the log would show what an entry said before it was published, or
+/// what it said before it became private.
+const VISIBLE_CHANGES: &str = "changes.campaign_id = ?1 AND (
+    changes.kind <> 'lore_entry' OR (
+        (changes.old IS NULL OR changes.old ->> 'visibility' = 'public'
+            OR changes.old ->> 'author_id' = ?2 OR changes.old ->> 'shared_with_id' = ?2)
+        AND (changes.new IS NULL OR changes.new ->> 'visibility' = 'public'
+            OR changes.new ->> 'author_id' = ?2 OR changes.new ->> 'shared_with_id' = ?2)
+        AND (
+            SELECT last.state ->> 'visibility' = 'public'
+                OR last.state ->> 'author_id' = ?2 OR last.state ->> 'shared_with_id' = ?2
+            FROM (
+                SELECT coalesce(later.new, later.old) AS state FROM changes AS later
+                WHERE later.campaign_id = ?1 AND later.kind = changes.kind
+                    AND later.thing_id = changes.thing_id
+                ORDER BY later.number DESC LIMIT 1
+            ) AS last
+        )
+    )
+)";
+
+fn table(kind: ChangeKind) -> &'static str {
+    match kind {
+        ChangeKind::Campaign => "campaigns",
+        ChangeKind::Faction => "factions",
+        ChangeKind::System => "systems",
+        ChangeKind::Planet => "planets",
+        ChangeKind::Route => "routes",
+        ChangeKind::LoreEntry => "lore_entries",
+    }
+}
+
+/// Reads a row of the member's campaign, whether or not the member may see it.
+async fn row(
+    database: &D1Database,
+    member: &Member,
+    kind: ChangeKind,
+    id: &str,
+) -> Result<Option<Row>> {
+    let campaign = member.campaign_id();
+    let (condition, values): (&str, Vec<JsValue>) = match kind {
+        ChangeKind::Campaign => ("id = ? AND id = ?", vec![campaign.into(), id.into()]),
+        ChangeKind::Route => {
+            let (a, b) = id.split_once('.').ok_or_else(error::not_found)?;
+            (
+                "campaign_id = ? AND system_a_id = ? AND system_b_id = ?",
+                vec![campaign.into(), a.into(), b.into()],
+            )
+        }
+        _ => (
+            "campaign_id = ? AND id = ?",
+            vec![campaign.into(), id.into()],
+        ),
+    };
+    let sql = format!("SELECT * FROM {} WHERE {condition}", table(kind));
+    Ok(database
+        .prepare(sql)
+        .bind(&values)?
+        .first::<Row>(None)
+        .await?)
+}
+
+/// Gives some fields of a record new values. Check first that the member may see the record.
+pub async fn edit(
+    database: &D1Database,
+    member: &Member,
+    kind: ChangeKind,
+    id: &str,
+    fields: Row,
+) -> Result<()> {
+    let old = row(database, member, kind, id)
+        .await?
+        .ok_or_else(error::not_found)?;
+    let mut new = old.clone();
+    new.extend(fields);
+    if differences(&old, &new).is_empty() {
+        return Ok(());
+    }
+    apply(database, member, (kind, id), Some(old), Some(new), None).await
+}
+
+/// Changes a row from `old` to `new` and logs it. Without `old` it adds the row, and without
+/// `new` it removes it.
+///
+/// If the row is no longer as in `old`, because someone else was faster, nothing happens and the
+/// player gets an error.
+async fn apply(
+    database: &D1Database,
+    member: &Member,
+    (kind, id): (ChangeKind, &str),
+    old: Option<Row>,
+    mut new: Option<Row>,
+    undoes: Option<&str>,
+) -> Result<()> {
+    let now = now();
+    if let Some(time) = new.as_mut().and_then(|new| new.get_mut(UPDATED_AT)) {
+        *time = now.into();
+    }
+    let table = table(kind);
+    let text = |row: &Option<Row>| -> JsValue {
+        row.as_ref().map_or(JsValue::NULL, |row| {
+            Value::Object(row.clone()).to_string().into()
+        })
+    };
+    // Comparing every column finds changes that another player made in the meantime.
+    let (unchanged, old_values) = match &old {
+        Some(old) => {
+            let conditions: Vec<String> = old.keys().map(|name| format!("{name} IS ?")).collect();
+            (conditions.join(" AND "), old.values().map(to_js).collect())
+        }
+        None => (String::new(), Vec::new()),
+    };
+
+    let mut values: Vec<JsValue> = vec![
+        secret::random()?.into(),
+        member.campaign_id().into(),
+        member.user_id().into(),
+        (now as f64).into(),
+        kind_name(kind)?.into(),
+        id.into(),
+        text(&old),
+        text(&new),
+        undoes.map_or(JsValue::NULL, JsValue::from),
+    ];
+    values.extend(old_values.iter().cloned());
+    let condition = match &old {
+        Some(_) => format!("WHERE EXISTS (SELECT 1 FROM {table} WHERE {unchanged})"),
+        None => String::new(),
+    };
+    let log = database
+        .prepare(format!(
+            "INSERT INTO changes
+                 (id, campaign_id, user_id, made_at, kind, thing_id, old, new, undoes_id)
+             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? {condition} RETURNING id"
+        ))
+        .bind(&values)?;
+
+    let (sql, mut values) = match (&old, &new) {
+        (Some(_), Some(new)) => {
+            let names: Vec<String> = new.keys().map(|name| format!("{name} = ?")).collect();
+            (
+                format!("UPDATE {table} SET {} WHERE {unchanged}", names.join(", ")),
+                new.values().map(to_js).collect(),
+            )
+        }
+        (Some(_), None) => (format!("DELETE FROM {table} WHERE {unchanged}"), Vec::new()),
+        (None, Some(new)) => {
+            let names: Vec<&str> = new.keys().map(String::as_str).collect();
+            let marks = vec!["?"; names.len()].join(", ");
+            (
+                format!(
+                    "INSERT INTO {table} ({}) VALUES ({marks})",
+                    names.join(", ")
+                ),
+                new.values().map(to_js).collect(),
+            )
+        }
+        (None, None) => return Ok(()),
+    };
+    values.extend(old_values);
+    let change = database.prepare(sql).bind(&values)?;
+
+    let done = match database.batch(vec![log, change]).await {
+        Ok(done) => done,
+        Err(error) if error.to_string().contains("constraint failed") => {
+            return Err(error::conflict(
+                "Something else on the map or in the codex still uses this, or it needs something that is gone.",
+            ));
+        }
+        Err(error) => return Err(error.into()),
+    };
+    if done[0].results::<Row>()?.is_empty() {
+        return Err(error::conflict(
+            "Someone else changed this at the same time. Look at it again.",
+        ));
+    }
+    Ok(())
+}
+
+/// The latest changes that the member may see, or those before the change `?before=<id>`.
+pub async fn list(database: &D1Database, member: &Member, url: &Url) -> Result<Vec<ChangeSummary>> {
+    let before = url
+        .query_pairs()
+        .find_map(|(key, value)| (key == "before").then(|| value.into_owned()));
+    let entries: Vec<Entry> = database
+        .prepare(format!(
+            "SELECT id, user_id, made_at, kind, thing_id, old, new, undoes_id FROM changes
+             WHERE {VISIBLE_CHANGES} AND (?3 IS NULL OR number < (
+                 SELECT number FROM changes WHERE campaign_id = ?1 AND id = ?3
+             ))
+             ORDER BY number DESC LIMIT {PAGE}"
+        ))
+        .bind(&[
+            member.campaign_id().into(),
+            member.user_id().into(),
+            before.map_or(JsValue::NULL, JsValue::from),
+        ])?
+        .all()
+        .await?
+        .results()?;
+    entries.into_iter().map(Entry::summary).collect()
+}
+
+/// Undoes a change that the member may see. The undo is a change too, which can be undone.
+///
+/// An edit gives back only the fields that it changed, so later edits of other fields stay. If
+/// what it changed was changed again, the later change has to be undone first.
+pub async fn undo(database: &D1Database, member: &Member, id: &str) -> Result<()> {
+    let entry: Entry = database
+        .prepare(format!(
+            "SELECT id, user_id, made_at, kind, thing_id, old, new, undoes_id FROM changes
+             WHERE {VISIBLE_CHANGES} AND id = ?3"
+        ))
+        .bind(&[
+            member.campaign_id().into(),
+            member.user_id().into(),
+            id.into(),
+        ])?
+        .first(None)
+        .await?
+        .ok_or_else(error::not_found)?;
+    let (old, new) = entry.rows()?;
+    let thing = (entry.kind, entry.thing_id.as_str());
+    let current = row(database, member, thing.0, thing.1).await?;
+    let undone = undone(old, new, current.clone()).ok_or_else(|| {
+        error::conflict("This was changed again later. Undo the later change first.")
+    })?;
+    apply(database, member, thing, current, undone, Some(id)).await
+}
+
+/// What a row should become to undo the change from `old` to `new`, where no row means that it
+/// should be gone. Gives nothing if the row was changed again in a way that stands against it.
+fn undone(old: Option<Row>, new: Option<Row>, current: Option<Row>) -> Option<Option<Row>> {
+    match (old, new, current) {
+        (Some(old), Some(new), Some(mut current)) => {
+            for name in differences(&old, &new) {
+                if !same(current.get(&name), new.get(&name)) {
+                    return None;
+                }
+                let value = old.get(&name).cloned().unwrap_or_default();
+                current.insert(name, value);
+            }
+            Some(Some(current))
+        }
+        (None, Some(new), Some(current)) => differences(&new, &current).is_empty().then_some(None),
+        (Some(old), None, None) => Some(Some(old)),
+        _ => None,
+    }
+}
+
+/// The names of the fields that are not the same.
+fn differences(one: &Row, other: &Row) -> Vec<String> {
+    other
+        .keys()
+        .filter(|name| *name != UPDATED_AT && !same(one.get(*name), other.get(*name)))
+        .cloned()
+        .collect()
+}
+
+/// Whether two values are the same in the database, where 1 and 1.0 are. A missing value counts
+/// as empty, because later versions can add columns.
+fn same(one: Option<&Value>, other: Option<&Value>) -> bool {
+    let one = one.unwrap_or(&Value::Null);
+    let other = other.unwrap_or(&Value::Null);
+    match (one.as_f64(), other.as_f64()) {
+        (Some(one), Some(other)) => one == other,
+        _ => one == other,
+    }
+}
+
+fn to_js(value: &Value) -> JsValue {
+    match value {
+        Value::Null => JsValue::NULL,
+        Value::Bool(value) => (*value).into(),
+        Value::Number(value) => value.as_f64().into(),
+        Value::String(value) => value.into(),
+        // The tables have no such columns.
+        Value::Array(_) | Value::Object(_) => value.to_string().into(),
+    }
+}
+
+fn kind_name(kind: ChangeKind) -> Result<String> {
+    match serde_json::to_value(kind).map_err(worker::Error::from)? {
+        Value::String(name) => Ok(name),
+        other => Err(worker::Error::RustError(format!("unexpected kind {other}")).into()),
+    }
+}
+
+/// A row of the log, without what only matters to the database.
+#[derive(Deserialize)]
+struct Entry {
+    id: String,
+    user_id: String,
+    made_at: i64,
+    kind: ChangeKind,
+    thing_id: String,
+    old: Option<String>,
+    new: Option<String>,
+    undoes_id: Option<String>,
+}
+
+impl Entry {
+    fn rows(&self) -> Result<(Option<Row>, Option<Row>)> {
+        let parse = |text: &Option<String>| {
+            text.as_deref()
+                .map(serde_json::from_str)
+                .transpose()
+                .map_err(worker::Error::from)
+        };
+        Ok((parse(&self.old)?, parse(&self.new)?))
+    }
+
+    fn summary(self) -> Result<ChangeSummary> {
+        let (old, new) = self.rows()?;
+        let name = new.as_ref().or(old.as_ref()).and_then(|row| {
+            let name = row.get("name").or_else(|| row.get("title"))?;
+            name.as_str().map(str::to_owned)
+        });
+        let (action, fields) = match (&old, &new) {
+            (Some(old), Some(new)) => (ChangeAction::Edited, differences(old, new)),
+            (None, _) => (ChangeAction::Added, Vec::new()),
+            (_, None) => (ChangeAction::Removed, Vec::new()),
+        };
+        Ok(ChangeSummary {
+            id: self.id,
+            user_id: self.user_id,
+            made_at: self.made_at,
+            kind: self.kind,
+            thing_id: self.thing_id,
+            name,
+            action,
+            fields,
+            is_undo: self.undoes_id.is_some(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn row(value: Value) -> Option<Row> {
+        value.as_object().cloned()
+    }
+
+    #[test]
+    fn an_edit_gives_back_only_what_it_changed() {
+        let old = row(json!({ "name": "Gate", "x": 1, "updated_at": 1 }));
+        let new = row(json!({ "name": "Reach", "x": 1.0, "updated_at": 2 }));
+        let current = row(json!({ "name": "Reach", "x": 5, "updated_at": 3 }));
+        let expected = row(json!({ "name": "Gate", "x": 5, "updated_at": 3 }));
+        assert_eq!(undone(old.clone(), new.clone(), current), Some(expected));
+
+        let again = row(json!({ "name": "Rim", "x": 1, "updated_at": 3 }));
+        assert_eq!(undone(old.clone(), new.clone(), again), None);
+        assert_eq!(undone(old, new, None), None);
+    }
+
+    #[test]
+    fn adding_and_removing_are_undone_only_while_nothing_changed() {
+        let thing = row(json!({ "name": "Gate" }));
+        let other = row(json!({ "name": "Reach" }));
+        assert_eq!(undone(None, thing.clone(), thing.clone()), Some(None));
+        assert_eq!(undone(None, thing.clone(), other.clone()), None);
+        assert_eq!(undone(None, thing.clone(), None), None);
+        assert_eq!(undone(thing.clone(), None, None), Some(thing.clone()));
+        assert_eq!(undone(thing, None, other), None);
+    }
+}

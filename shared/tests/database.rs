@@ -164,6 +164,21 @@ fn guess() -> InviteGuess {
     }
 }
 
+fn change() -> Change {
+    Change {
+        number: 1,
+        id: "change".into(),
+        campaign_id: "campaign".into(),
+        user_id: "author".into(),
+        made_at: 1_798_000_000,
+        kind: ChangeKind::LoreEntry,
+        thing_id: "entry".into(),
+        old: None,
+        new: Some("{}".into()),
+        undoes_id: None,
+    }
+}
+
 /// One of everything, in an order that satisfies the foreign keys.
 fn filled() -> Script {
     let mut script = Script::default();
@@ -182,6 +197,7 @@ fn filled() -> Script {
     script.insert("sessions", &session());
     script.insert("invites", &invite());
     script.insert("invite_guesses", &guess());
+    script.insert("changes", &change());
     script
 }
 
@@ -210,6 +226,7 @@ fn records_match_the_tables() {
         "sessions",
         "invites",
         "invite_guesses",
+        "changes",
     ];
     for table in tables {
         script.add(
@@ -234,6 +251,7 @@ fn records_match_the_tables() {
     assert_same(row(8), &session());
     assert_same(row(9), &invite());
     assert_same(row(10), &guess());
+    assert_same(row(11), &change());
 
     // A new table needs a record here too.
     let existing: BTreeSet<_> = results
