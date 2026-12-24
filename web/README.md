@@ -2,7 +2,7 @@
 
 Mimir's interface, written in Rust with [Leptos](https://leptos.dev/) and rendered in the browser. It covers every screen except the 3D view, which comes from [`map3d`](../map3d/README.md).
 
-> **Status: started.** The navigation, the look, the shared parts and the sign-in screen exist. The terminal screen shows whether the server answers, and who is signed in. Players can create and cancel invite codes. The map and the codex are still empty, and the 3D map is not included yet.
+> **Status: started.** The navigation, the look, the shared parts and the sign-in screen exist. The terminal screen shows whether the server answers, and who is signed in. Players can create and cancel invite codes, and start, join and edit campaigns. A campaign's screen lists its players, factions, systems and planets. The map and the codex are still empty, and the 3D map is not included yet.
 
 ## Screens
 
@@ -14,7 +14,8 @@ Sign-in, galaxy map, system view, planet page, codex, chronicle, team, operative
 | --- | --- |
 | `main.rs` | The navigation, and which address opens which screen. Without an account, every address opens the sign-in screen |
 | `screens.rs` | The screens. Those behind the sign-in screen can use the player's account with `expect_context::<User>()` |
-| `invites.rs` | The screen where players create and cancel invite codes |
+| `invites.rs` | The screen where players create and cancel invite codes, for a campaign or only for an account |
+| `campaigns.rs` | The screens for starting, joining, seeing and editing a campaign |
 | `components.rs` | Shared parts: `Screen`, `Empty` when there is nothing to show, and `Load`, which shows that something is loading, what went wrong or the result |
 | `api.rs` | Requests to the API, and its errors |
 | [`style.css`](style.css) | The look. Colours are set once, at the top |
@@ -62,7 +63,7 @@ On 24 December 2026, the app without the 3D map took 717 kB, of which 664 kB is 
 
 ## Test
 
-The browser test opens the [built app](#build) in Chrome on a phone-sized screen, with a stand-in for the API. It checks the navigation, signing in and out, invite codes, the loading, empty and error states, contrast and labels with [axe](https://github.com/dequelabs/axe-core), the keyboard focus, and that everything fits a small phone:
+The browser test opens the [built app](#build) in Chrome on a phone-sized screen, with a stand-in for the API. It checks the navigation, signing in and out, invite codes, campaigns, the loading, empty and error states, contrast and labels with [axe](https://github.com/dequelabs/axe-core), the keyboard focus, and that everything fits a small phone:
 
 ```sh
 cd web/browser-test

@@ -68,6 +68,7 @@ fn campaign(id: &str) -> Campaign {
         id: id.into(),
         name: "The Ashen Reach".into(),
         template: Template::RelicCrusade,
+        description: "About it".into(),
         created_at: 1_798_000_000,
     }
 }
@@ -154,6 +155,7 @@ fn invite() -> Invite {
         expires_at: 1_798_000_002,
         used_by_id: Some("friend".into()),
         used_at: Some(1_798_000_001),
+        campaign_id: Some("campaign".into()),
     }
 }
 

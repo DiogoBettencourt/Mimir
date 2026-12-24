@@ -26,13 +26,29 @@ pub struct Campaign {
     pub id: String,
     pub name: String,
     pub template: Template,
+    pub description: String,
     pub created_at: i64,
 }
 
-/// What `PATCH /api/campaigns/<id>` changes about a campaign.
+/// What a player decides when starting a campaign.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CampaignEdit {
+pub struct NewCampaign {
     pub name: String,
+    #[serde(default)]
+    pub description: String,
+}
+
+impl NewCampaign {
+    /// How many letters they can have.
+    pub const LONGEST_NAME: usize = 100;
+    pub const LONGEST_DESCRIPTION: usize = 1000;
+}
+
+/// What `PATCH /api/campaigns/<id>` changes about a campaign. What is missing stays.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CampaignEdit {
+    pub name: Option<String>,
+    pub description: Option<String>,
 }
 
 /// A player as the others in the campaign see them.
