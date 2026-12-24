@@ -1,0 +1,24 @@
+name = "mimir"
+main = "build/index.js"
+compatibility_date = "2026-12-24"
+
+[build]
+command = "cargo install -q --locked worker-build@0.9.0 && worker-build --release"
+watch_dir = ["src", "../shared/src"]
+
+[assets]
+directory = "../web/dist"
+# The web app shows the right screen for an address, or says that there is none.
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mimir"
+# Local databases ignore this. Replace it with the ID that `wrangler d1 create` prints.
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "IMAGES"
+bucket_name = "mimir-images"

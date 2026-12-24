@@ -3,11 +3,13 @@
 //! The records have the same fields as the database tables in `api/migrations`.
 
 mod campaign;
+mod error;
 mod lore;
 mod map;
 mod planet;
 
 pub use campaign::{Campaign, Membership, Template, User};
+pub use error::{ApiError, ErrorCode};
 pub use lore::{LoreEntry, LoreKind, Visibility};
 pub use map::{Faction, Route, System};
 pub use planet::{Planet, PlanetKind};

@@ -1,0 +1,43 @@
+use shared::{ApiError, ErrorCode};
+use worker::{Response, console_error};
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Why a request failed. Every variant becomes a response with an [`ApiError`].
+pub enum Error {
+    /// Something the player is told about.
+    Expected(ApiError),
+    /// A fault, such as a failed database query. The player only learns that there was one,
+    /// because the details can contain hidden content.
+    Fault(worker::Error),
+}
+
+/// For anything that does not exist or that the player may not know about.
+pub fn not_found() -> Error {
+    Error::Expected(ApiError {
+        code: ErrorCode::NotFound,
+        message: "There is nothing at this address.".to_owned(),
+    })
+}
+
+impl From<worker::Error> for Error {
+    fn from(error: worker::Error) -> Self {
+        Self::Fault(error)
+    }
+}
+
+impl Error {
+    pub fn into_response(self) -> worker::Result<Response> {
+        let body = match self {
+            Self::Expected(body) => body,
+            Self::Fault(error) => {
+                console_error!("{error}");
+                ApiError {
+                    code: ErrorCode::Internal,
+                    message: "Something went wrong on the server. Try again.".to_owned(),
+                }
+            }
+        };
+        Ok(Response::from_json(&body)?.with_status(body.code.status()))
+    }
+}

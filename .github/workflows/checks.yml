@@ -87,6 +87,33 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  server:
+    name: Server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Includes Cloudflare's build tool, which takes minutes to compile, and what it downloads.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
+            ~/.cargo/bin/worker-build
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cache/worker-build
+            target
+          key: server-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '**/Cargo.toml', 'Cargo.lock', 'api/wrangler.toml') }}
+          restore-keys: server-${{ runner.os }}-
+      - run: rustup toolchain install
+      - run: npm ci --ignore-scripts
+        working-directory: api
+      - run: npm test
+        working-directory: api
+
   dependencies:
     name: Dependencies
     runs-on: ubuntu-24.04
@@ -150,7 +177,7 @@ jobs:
   all:
     name: All checks
     if: ${{ always() }}
-    needs: [rust, map, dependencies, files]
+    needs: [rust, map, server, dependencies, files]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:

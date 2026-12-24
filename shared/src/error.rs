@@ -1,0 +1,28 @@
+use serde::{Deserialize, Serialize};
+
+/// The body of every error response from the API.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApiError {
+    pub code: ErrorCode,
+    /// For the player to read.
+    pub message: String,
+}
+
+/// What went wrong, for the code that handles it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    NotFound,
+    /// A fault in the server. Its cause is only in the server's log.
+    Internal,
+}
+
+impl ErrorCode {
+    /// The HTTP status of the response.
+    pub fn status(self) -> u16 {
+        match self {
+            Self::NotFound => 404,
+            Self::Internal => 500,
+        }
+    }
+}
