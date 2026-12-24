@@ -10,7 +10,7 @@ mod lore;
 mod map;
 mod planet;
 
-pub use access::{Invite, Session, SignInProblem};
+pub use access::{Invite, InviteGuess, NewInvite, OpenInvite, Session, SignInProblem};
 pub use campaign::{Campaign, Membership, Template, User};
 pub use error::{ApiError, ErrorCode};
 pub use health::Health;

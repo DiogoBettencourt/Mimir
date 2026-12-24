@@ -1,8 +1,8 @@
 //! Requests to the API.
 
-use gloo_net::http::{Request, Response};
+use gloo_net::http::{Request, RequestBuilder, Response};
 use serde::de::DeserializeOwned;
-use shared::{ApiError, ErrorCode, User};
+use shared::{ApiError, ErrorCode, NewInvite, OpenInvite, User};
 
 /// Why a request has no result.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,24 +27,16 @@ impl Problem {
 
 /// Loads something from an address under `/api/`.
 pub async fn get<T: DeserializeOwned>(address: &str) -> Result<T, Problem> {
-    let response = Request::get(&format!("/api/{address}"))
-        .send()
-        .await
-        .map_err(|_| Problem::NoAnswer)?;
-    let response = check(response).await?;
+    read(Request::get(&format!("/api/{address}"))).await
+}
+
+async fn read<T: DeserializeOwned>(request: RequestBuilder) -> Result<T, Problem> {
+    let response = send(request).await?;
     response.json().await.map_err(|_| Problem::NoAnswer)
 }
 
-/// Asks for a change that has no result.
-async fn post(address: &str) -> Result<(), Problem> {
-    let response = Request::post(&format!("/api/{address}"))
-        .send()
-        .await
-        .map_err(|_| Problem::NoAnswer)?;
-    check(response).await.map(|_| ())
-}
-
-async fn check(response: Response) -> Result<Response, Problem> {
+async fn send(request: RequestBuilder) -> Result<Response, Problem> {
+    let response = request.send().await.map_err(|_| Problem::NoAnswer)?;
     if response.ok() {
         return Ok(response);
     }
@@ -62,5 +54,20 @@ pub async fn account() -> Result<Option<User>, Problem> {
 }
 
 pub async fn sign_out() -> Result<(), Problem> {
-    post("auth/sign-out").await
+    send(Request::post("/api/auth/sign-out")).await.map(|_| ())
+}
+
+/// The invite codes that still work, without the codes themselves.
+pub async fn invites() -> Result<Vec<OpenInvite>, Problem> {
+    get("invites").await
+}
+
+pub async fn create_invite() -> Result<NewInvite, Problem> {
+    read(Request::post("/api/invites")).await
+}
+
+pub async fn cancel_invite(id: &str) -> Result<(), Problem> {
+    send(Request::delete(&format!("/api/invites/{id}")))
+        .await
+        .map(|_| ())
 }

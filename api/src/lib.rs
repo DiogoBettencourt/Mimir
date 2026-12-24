@@ -5,6 +5,7 @@
 mod cookie;
 mod discord;
 mod error;
+mod invite;
 mod secret;
 mod session;
 mod sign_in;
@@ -42,6 +43,9 @@ async fn respond(request: &mut Request, env: &Env) -> Result<Response> {
         (Method::Post, ["auth", "discord"]) => sign_in::start(request, env).await,
         (Method::Get, ["auth", "callback"]) => sign_in::callback(request, env).await,
         (Method::Post, ["auth", "sign-out"]) => sign_in::sign_out(request, env).await,
+        (Method::Get, ["invites"]) => invite::list(request, env).await,
+        (Method::Post, ["invites"]) => invite::create(request, env).await,
+        (Method::Delete, ["invites", id]) => invite::cancel(request, env, id).await,
         _ => Err(error::not_found()),
     }
 }

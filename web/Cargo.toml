@@ -12,7 +12,10 @@ publish.workspace = true
 console_error_panic_hook = "0.1"
 # The version that Leptos uses, so that the app contains it only once.
 gloo-net = { version = "0.8", default-features = false, features = ["http", "json"] }
+js-sys = "0.3"
 leptos = { version = "0.8", features = ["csr"] }
 leptos_router = "0.8"
 serde = "1"
 shared = { path = "../shared" }
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Clipboard", "Navigator", "Window"] }

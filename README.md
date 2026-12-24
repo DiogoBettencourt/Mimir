@@ -2,7 +2,7 @@
 
 Mimir is an invite-only web app for running Kill Team campaigns with friends. It combines a 3D star map, shared lore, campaign rounds, battle results and operative progression, and is designed to run on free hosting tiers.
 
-> **Status: early prototype.** Only the 3D map prototype in [`map3d`](map3d/README.md), the first [database tables](api/migrations), their types in [`shared`](shared/README.md), a [server](api/README.md) that only handles sign-in and an [interface](web/README.md) with a sign-in screen and otherwise empty screens exist so far. Players cannot create invite codes yet, so only the first account can be made. The other setup, deployment and backup steps below describe the planned layout. They start working as each crate lands, and should be corrected here if the code ends up different.
+> **Status: early prototype.** Only the 3D map prototype in [`map3d`](map3d/README.md), the first [database tables](api/migrations), their types in [`shared`](shared/README.md), a [server](api/README.md) that only handles sign-in and invite codes, and an [interface](web/README.md) with screens for those and otherwise empty screens exist so far. The other setup, deployment and backup steps below describe the planned layout. They start working as each crate lands, and should be corrected here if the code ends up different.
 
 ## What it does
 
@@ -148,7 +148,7 @@ Every Monday, the [Weekly checks](.github/workflows/weekly.yml) look for new vul
 
 3. Copy the database ID that Wrangler prints into `api/wrangler.toml`. The expected settings are in [`api`](api/README.md#configuration).
 4. Follow the steps under "Every release".
-5. Store the Discord credentials and a setup code for the deployed Worker. Use a long random value for the setup code:
+5. Store the Discord credentials and a setup code for the deployed Worker. Use a long random value for the setup code, of at most 200 characters:
 
    ```sh
    npx wrangler secret put DISCORD_CLIENT_ID
@@ -246,7 +246,7 @@ Milestone 0 also has [speed and size targets](map3d/README.md#targets). Both are
 | Trunk builds `web` | It is the tool the Leptos book uses for client-side rendering |
 | No GM role; every player can edit everything they can see | Players trust each other, and changes can be undone |
 | Signing in lasts 30 days, then Discord confirms it again | Short enough for a lost phone, and signing in again takes one tap |
-| An invite code admits one account | A code that leaks lets in one person at most |
+| An invite code admits one account and works for 30 days | A code that leaks lets in one person at most, and a group that meets once a week has time to use it |
 | Players have their Discord name, updated when they sign in | They need not choose one, and friends recognise it |
 | A setup code admits the first account | Invite codes come from existing players, so the first one needs another way in |
 | The app draws story content from a shared secret pool | Everyone can contribute, and nobody has to know what comes next |

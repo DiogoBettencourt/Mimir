@@ -14,9 +14,14 @@ pub enum Error {
 
 /// For anything that does not exist or that the player may not know about.
 pub fn not_found() -> Error {
+    missing("There is nothing at this address.")
+}
+
+/// Like `not_found`, with a message that says what is missing.
+pub fn missing(message: &str) -> Error {
     Error::Expected(ApiError {
         code: ErrorCode::NotFound,
-        message: "There is nothing at this address.".to_owned(),
+        message: message.to_owned(),
     })
 }
 

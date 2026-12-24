@@ -2,7 +2,7 @@
 
 Mimir's server: a Cloudflare Worker written in Rust with [workers-rs](https://github.com/cloudflare/workers-rs). It handles sign-in, access checks and campaign data, and serves the built [`web`](../web/README.md) files.
 
-> **Status: started.** The server runs, reports errors, has a [database](migrations) and signs players in with Discord. Players cannot create invite codes yet, and there are no campaigns.
+> **Status: started.** The server runs, reports errors, has a [database](migrations) and signs players in with Discord and manages invite codes. There are no campaigns yet.
 
 ## Rules for this crate
 
@@ -23,12 +23,23 @@ Mimir's server: a Cloudflare Worker written in Rust with [workers-rs](https://gi
 
 `GET /api/me` gives the account of the player who is signed in, or the error `signed_out`. `POST /api/auth/sign-out` ends the session.
 
-What keeps this safe:
+### Invite codes
+
+| Request | What it does |
+| --- | --- |
+| `GET /api/invites` | Lists the codes that still work: the first 4 letters, who created them and when they expire |
+| `POST /api/invites` | Creates a code, which admits one account within 30 days. Only this answer contains the whole code |
+| `DELETE /api/invites/<id>` | Cancels a code that nobody has used |
+
+Any player can do all of this, also with the codes of others. A code has 80 random bits. Small letters, spaces and a letter O for a zero do not matter when someone types it.
+
+### What keeps this safe
+
 
 - Scripts cannot read the cookies, and browsers only send them over HTTPS or to `localhost`.
 - The database has only hashes of session tokens and invite codes, so a backup does not let anyone in.
 - Every request that can change something must come from the app itself, according to the `Sec-Fetch-Site` header that browsers add. To try one with another program, send `Sec-Fetch-Site: same-origin`.
-- Each guess at a code takes a new round through Discord.
+- Someone without an account can try 5 codes an hour, and each try takes a new round through Discord. To count this, the Worker keeps the Discord IDs of people who try. They are removed the next time someone tries a code, once they are an hour old.
 
 ## Errors
 

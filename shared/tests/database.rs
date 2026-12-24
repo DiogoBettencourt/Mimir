@@ -146,12 +146,21 @@ fn session() -> Session {
 
 fn invite() -> Invite {
     Invite {
-        code_hash: "invite".into(),
+        id: "invite".into(),
+        code_hash: "hash".into(),
+        hint: "A1B2".into(),
         created_by_id: "author".into(),
         created_at: 1_798_000_000,
         expires_at: 1_798_000_002,
         used_by_id: Some("friend".into()),
         used_at: Some(1_798_000_001),
+    }
+}
+
+fn guess() -> InviteGuess {
+    InviteGuess {
+        discord_id: "1234567890123456782".into(),
+        guessed_at: 1_798_000_000,
     }
 }
 
@@ -172,6 +181,7 @@ fn filled() -> Script {
     script.insert("lore_entries", &entry());
     script.insert("sessions", &session());
     script.insert("invites", &invite());
+    script.insert("invite_guesses", &guess());
     script
 }
 
@@ -199,6 +209,7 @@ fn records_match_the_tables() {
         "lore_entries",
         "sessions",
         "invites",
+        "invite_guesses",
     ];
     for table in tables {
         script.add(
@@ -222,6 +233,7 @@ fn records_match_the_tables() {
     assert_same(row(7), &entry());
     assert_same(row(8), &session());
     assert_same(row(9), &invite());
+    assert_same(row(10), &guess());
 
     // A new table needs a record here too.
     let existing: BTreeSet<_> = results
@@ -320,7 +332,8 @@ fn the_database_refuses_broken_records() {
         s.insert(
             "invites",
             &Invite {
-                code_hash: "half-used".into(),
+                id: "half-used".into(),
+                code_hash: "other".into(),
                 used_at: None,
                 ..invite()
             },

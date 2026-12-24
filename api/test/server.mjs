@@ -111,16 +111,27 @@ const count = async (table) =>
 const hash = (text) => createHash("sha256").update(text).digest("base64url");
 const now = () => Math.floor(Date.now() / 1000);
 
-/** Adds an invite code from the first player. */
-async function invite(code, expiresAt = now() + DAY) {
-  await database
-    .prepare(
-      `INSERT INTO invites (code_hash, created_by_id, created_at, expires_at)
-       SELECT ?, id, ?, ? FROM users ORDER BY rowid LIMIT 1`,
-    )
-    .bind(hash(code), now(), expiresAt)
-    .run();
+/** Has a player create an invite code. */
+async function invite(cookie) {
+  const response = await post("/api/invites", { headers: { cookie } });
+  assert.equal(response.status, 200);
+  const { code, expires_at } = await response.json();
+  assert.match(code, /^([0-9A-HJKMNP-TV-Z]{4}-){3}[0-9A-HJKMNP-TV-Z]{4}$/);
+  assert.ok(Math.abs(expires_at - now() - 30 * DAY) < 60);
+  return code;
 }
+
+async function openInvites(cookie) {
+  const response = await server.fetch("/api/invites", { headers: { cookie } });
+  assert.equal(response.status, 200);
+  return response.json();
+}
+
+const cancel = (id, cookie) =>
+  post(`/api/invites/${id}`, { method: "DELETE", headers: cookie ? { cookie } : {} });
+
+/** As if an hour passed, so that people can try codes again. */
+const forgetGuesses = () => database.prepare("DELETE FROM invite_guesses").run();
 
 const ANSEL = { id: "1234567890123456789", username: "ansel", global_name: "Ansel" };
 const BRAM = { id: "1234567890123456790", username: "bram", global_name: null };
@@ -211,32 +222,96 @@ test("an account can sign in again without a code, and keeps up with its name", 
 });
 
 test("an invite code admits one account", async () => {
-  await invite("bram's code");
-  const cookie = session(await signIn(BRAM, "bram's code"));
+  const code = await invite(session(await signIn(ANSEL)));
+  // As typed on a phone.
+  const cookie = session(await signIn(BRAM, code.toLowerCase().replaceAll("-", " ")));
   // Without a name of their own choice, players have their username.
   assert.equal((await (await me(cookie)).json()).name, "bram");
-  assertRefused(await signIn(CATO, "bram's code"), "invite_refused");
+  assertRefused(await signIn(CATO, code), "invite_refused");
 });
 
 test("an account does not use up an invite code", async () => {
-  await invite("spare code");
-  session(await signIn(BRAM, "spare code"));
-  const { used_by_id } = await database
-    .prepare("SELECT used_by_id FROM invites WHERE code_hash = ?")
-    .bind(hash("spare code"))
-    .first();
-  assert.equal(used_by_id, null);
+  const cookie = session(await signIn(ANSEL));
+  const code = await invite(cookie);
+  session(await signIn(BRAM, code));
+  assert.equal((await openInvites(cookie)).length, 1);
 });
 
 test("an invite code expires", async () => {
-  await invite("old code", now() - 1);
-  assertRefused(await signIn(CATO, "old code"), "invite_refused");
+  const cookie = session(await signIn(ANSEL));
+  const code = await invite(cookie);
+  await database.prepare("UPDATE invites SET expires_at = ?").bind(now()).run();
+  assertRefused(await signIn(CATO, code), "invite_refused");
+  assert.deepEqual(await openInvites(cookie), []);
+});
+
+test("a hash from a backup does not work as an invite code", async () => {
+  const code = await invite(session(await signIn(ANSEL)));
+  const stored = hash(code.replaceAll("-", ""));
+  assert.ok(await database.prepare("SELECT 1 FROM invites WHERE code_hash = ?").bind(stored).first());
+  assertRefused(await signIn(CATO, stored), "invite_refused");
+  const { page, cookie } = await leave();
+  assertRefused(await comeBack(agree(page, CATO), cookie + stored), "expired");
+  assertRefused(await comeBack(agree(page, CATO), cookie + Buffer.from(stored).toString("base64url")), "invite_refused");
+});
+
+test("every player can see and cancel the open invite codes", async () => {
+  await database.prepare("DELETE FROM invites WHERE used_by_id IS NULL").run();
+  const [ansel, bram] = [session(await signIn(ANSEL)), session(await signIn(BRAM))];
+  const code = await invite(ansel);
+  const [open, ...others] = await openInvites(bram);
+  assert.equal(others.length, 0);
+  assert.deepEqual(Object.keys(open).sort(), ["created_by", "expires_at", "hint", "id"]);
+  assert.equal(open.created_by, "Ansel");
+  assert.equal(open.hint, code.slice(0, 4));
+
+  assert.equal((await cancel(open.id, bram)).status, 204);
+  assert.deepEqual(await openInvites(ansel), []);
+  assertRefused(await signIn(CATO, code), "invite_refused");
+  await assertError(await cancel(open.id, bram), 404, "not_found");
+});
+
+test("a used invite code cannot be cancelled", async () => {
+  const { id } = await database.prepare("SELECT id FROM invites WHERE used_at > 0").first();
+  await assertError(await cancel(id, session(await signIn(ANSEL))), 404, "not_found");
+});
+
+test("invite codes are only for players", async () => {
+  await assertError(await server.fetch("/api/invites"), 401, "signed_out");
+  await assertError(await post("/api/invites"), 401, "signed_out");
+  await assertError(await cancel("any"), 401, "signed_out");
+});
+
+test("wrong guesses are limited for each person", async () => {
+  await forgetGuesses();
+  const code = await invite(session(await signIn(ANSEL)));
+  const tries = await Promise.all(Array.from({ length: 7 }, () => signIn(CATO, "a wrong code")));
+  const count = (problem) =>
+    tries.filter((response) => response.headers.get("location").endsWith(problem)).length;
+  assert.equal(count("invite_refused"), 5);
+  assert.equal(count("too_many_guesses"), 2);
+  // Not even the right one works now, or guessing would go on.
+  assertRefused(await signIn(CATO, code), "too_many_guesses");
+  assertRefused(await signIn(DARA, "a wrong code"), "invite_refused");
+  // Players do not need a code.
+  session(await signIn(BRAM, "a wrong code"));
+
+  await database.prepare("UPDATE invite_guesses SET guessed_at = guessed_at - 3600").run();
+  assertRefused(await signIn(CATO, "a wrong code"), "invite_refused");
+  await forgetGuesses();
+});
+
+test("a code that is too long is refused", async () => {
+  const response = await post("/api/auth/discord", {
+    body: new URLSearchParams({ invite: "x".repeat(201) }),
+  });
+  assertRefused(response, "invite_refused");
 });
 
 test("two people cannot use the same invite code at the same time", async () => {
-  await invite("shared code");
+  const code = await invite(session(await signIn(ANSEL)));
   const before = await count("users");
-  const responses = await Promise.all([CATO, DARA].map((person) => signIn(person, "shared code")));
+  const responses = await Promise.all([CATO, DARA].map((person) => signIn(person, code)));
   const places = responses.map((response) => response.headers.get("location")).sort();
   assert.deepEqual(places, ["/", "/sign-in?problem=invite_refused"]);
   assert.equal(await count("users"), before + 1);
@@ -274,9 +349,9 @@ test("every attempt has its own secrets", async () => {
   for (const value of values) assert.match(value, /^[\w-]{43}$/);
 });
 
-test("the invite code stays out of addresses and cookies", async () => {
-  const { page, cookie } = await leave("bram's code");
-  assert.doesNotMatch(decodeURIComponent(page + cookie), /bram/);
+test("Discord does not see the invite code", async () => {
+  const { page } = await leave("bram's code");
+  assert.doesNotMatch(decodeURIComponent(page), /bram|YnJhbS/);
 });
 
 test("saying no at Discord leads back to the sign-in screen", async () => {
