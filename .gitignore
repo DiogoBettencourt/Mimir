@@ -1,0 +1,4 @@
+target/
+map3d/pkg/
+web/dist/
+api/.dev.vars

@@ -2,7 +2,7 @@
 
 Mimir is an invite-only web app for running Kill Team campaigns with friends. It combines a 3D star map, shared lore, campaign rounds, battle results and operative progression, and is designed to run on free hosting tiers.
 
-> **Status: not built yet.** The repository holds only documentation and a licence so far. The setup, deployment and backup steps below describe the planned layout. They start working as each crate lands, and should be corrected here if the code ends up different.
+> **Status: early prototype.** Only the 3D map prototype in [`map3d`](map3d/README.md) and the types it needs from `shared` exist so far. The other setup, deployment and backup steps below describe the planned layout. They start working as each crate lands, and should be corrected here if the code ends up different.
 
 ## What it does
 
@@ -51,18 +51,19 @@ New accounts need an invite code, which any player can create. The very first ac
 | --- | --- | --- |
 | [`shared`](shared/README.md) | Types and game rules used by the other crates | Rust |
 | [`web`](web/README.md) | Interface: every screen except the 3D view | Leptos, client-side rendered |
-| [`map3d`](map3d/README.md) | 3D star map, loaded only on the map screen | Bevy, compiled to WebAssembly |
+| [`map3d`](map3d/README.md) | 3D star map, loaded only on the map screen | Rust and WebGL2, compiled to WebAssembly |
 | [`api`](api/README.md) | Sign-in, access checks, data and campaign changes | Cloudflare Workers with workers-rs |
 
-Data lives in Cloudflare D1 (SQLite) and images in Cloudflare R2. One Worker serves both the API, under `/api/`, and the built web files.
+The [technical spec](docs/spec.md) describes every planned feature. Data lives in Cloudflare D1 (SQLite) and images in Cloudflare R2. One Worker serves both the API, under `/api/`, and the built web files.
 
 ## Setup
 
 ### Requirements
 
-- [Rust](https://www.rust-lang.org/tools/install) stable, 1.97.1 or newer (the minimum for Bevy 0.20.1)
+- [Rust](https://www.rust-lang.org/tools/install) through rustup, which installs the version pinned in [`rust-toolchain.toml`](rust-toolchain.toml)
 - [Node.js](https://nodejs.org/) 22.19 or newer, to run Wrangler, Cloudflare's command-line tool
 - [Binaryen](https://github.com/WebAssembly/binaryen), which provides `wasm-opt`
+- On Windows, the C++ build tools that Rust [needs for linking](https://rust-lang.github.io/rustup/installation/windows-msvc.html). Any edition of Visual Studio with the "Desktop development with C++" workload has them. For `map3d` and `shared`, Rust's GNU version also works and needs no Visual Studio: run `rustup set default-host x86_64-pc-windows-gnu` before installing the toolchain.
 - A Discord account, to create the sign-in application
 
 ```sh
@@ -107,10 +108,12 @@ Open <http://localhost:8080>.
 ### Test
 
 ```sh
-cargo test -p shared
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
 ```
 
-Game logic belongs in `shared` so that it can be tested without a browser or a Cloudflare account.
+Game logic belongs in `shared` so that it can be tested without a browser or a Cloudflare account. The [Checks workflow](.github/workflows/checks.yml) runs the same commands on every pull request, builds `map3d` for the browser and fails if a hosted file reaches 25 MiB.
 
 ## Deployment
 
@@ -164,7 +167,7 @@ Checked against Cloudflare's documentation on 24 December 2026. Check the [Worke
 | D1 database size | 500 MB |
 | Hosted file size | 25 MiB per file |
 
-The project spec budgets for 50 D1 queries per request, which is stricter than the current limit. Keep to 50 and batch queries, since CPU time is also tight.
+Keep to 50 D1 queries per request, as the [spec](docs/spec.md) says, and batch them, since CPU time is also tight.
 
 ## Backup and restore
 
@@ -199,21 +202,21 @@ Work on one milestone at a time, in order, and stop for review after each.
 
 | Milestone | Done when | State |
 | --- | --- | --- |
-| 0. 3D prototype | Three generated planets in one system can be clicked on a phone | Next |
+| 0. 3D prototype | Three generated planets in one system can be clicked on a phone | In progress |
 | 1. Foundation | Invited users can sign in, explore the map and write lore | |
 | 2. Battles | A confirmed result changes the map and chronicle | |
 | 3. Campaign loop | A full round runs, with XP and Renown | |
 | 4. Depth | Fog of war, secrets, resources, events and Nemesis work | |
 | 5. Builders | A new campaign and mission can be made without code | |
 
-If milestone 0 misses its [speed or size targets](map3d/README.md#targets), the 3D view switches to Three.js with TypeScript.
+Milestone 0 also has [speed and size targets](map3d/README.md#targets). Both are met.
 
 ## Working on the project
 
 - Keep game logic in `shared` and cover it with tests.
-- Check current documentation for Bevy, Leptos, workers-rs and Cloudflare limits before adding a dependency.
+- Check current documentation for Leptos, workers-rs and Cloudflare limits before adding a dependency.
 - Agree changes to the stack, paid services and out-of-scope features before starting them.
-- Where the spec is silent, pick the simplest option and record it below.
+- Where the [spec](docs/spec.md) is silent, pick the simplest option and record it below.
 - Update the READMEs in the same change as the code they describe.
 - Use original placeholder content. Never add Games Workshop rules text, datacards or art.
 
@@ -222,6 +225,7 @@ If milestone 0 misses its [speed or size targets](map3d/README.md#targets), the 
 | Decision | Reason |
 | --- | --- |
 | One Worker serves the API and the web files | One deployment and one address, so no cross-origin setup |
+| `map3d` has its own small WebGL2 renderer instead of the Bevy engine | On the test phone it runs at 60 frames per second. A Bevy version ran at 21, below the target of 30. [The comparison](map3d/README.md#why-not-an-engine) has the numbers |
 | Trunk builds `web` | It is the tool the Leptos book uses for client-side rendering |
 | No GM role; every player can edit everything they can see | Players trust each other, and changes can be undone |
 | A setup code admits the first account | Invite codes come from existing players, so the first one needs another way in |
@@ -231,7 +235,6 @@ If milestone 0 misses its [speed or size targets](map3d/README.md#targets), the 
 
 ### Open questions
 
-- Which phones do the players use?
 - Who writes the code?
 
 ## Licence
