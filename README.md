@@ -2,7 +2,7 @@
 
 Mimir is an invite-only web app for running Kill Team campaigns with friends. It combines a 3D star map, shared lore, campaign rounds, battle results and operative progression, and is designed to run on free hosting tiers.
 
-> **Status: early prototype.** Only the 3D map prototype in [`map3d`](map3d/README.md), the first [database tables](api/migrations) and their types in [`shared`](shared/README.md) exist so far. The other setup, deployment and backup steps below describe the planned layout. They start working as each crate lands, and should be corrected here if the code ends up different.
+> **Status: early prototype.** Only the 3D map prototype in [`map3d`](map3d/README.md), the first [database tables](api/migrations), their types in [`shared`](shared/README.md) and a [server](api/README.md) without features exist so far. The other setup, deployment and backup steps below describe the planned layout. They start working as each crate lands, and should be corrected here if the code ends up different.
 
 ## What it does
 
@@ -61,9 +61,9 @@ The [technical spec](docs/spec.md) describes every planned feature. Data lives i
 ### Requirements
 
 - [Rust](https://www.rust-lang.org/tools/install) through rustup, which installs the version pinned in [`rust-toolchain.toml`](rust-toolchain.toml)
-- [Node.js](https://nodejs.org/) 22.19 or newer, to run the database tests and Wrangler, Cloudflare's command-line tool
+- [Node.js](https://nodejs.org/) 22.19 or newer, to run the tests of the database and the server, and Wrangler, Cloudflare's command-line tool
 - [Binaryen](https://github.com/WebAssembly/binaryen), which provides `wasm-opt`
-- On Windows, the C++ build tools that Rust [needs for linking](https://rust-lang.github.io/rustup/installation/windows-msvc.html). Any edition of Visual Studio with the "Desktop development with C++" workload has them. For `map3d` and `shared`, Rust's GNU version also works and needs no Visual Studio: run `rustup set default-host x86_64-pc-windows-gnu` before installing the toolchain.
+- On Windows, the C++ build tools that Rust [needs for linking](https://rust-lang.github.io/rustup/installation/windows-msvc.html). Any edition of Visual Studio with the "Desktop development with C++" workload has them. Rust's GNU version also works and needs no Visual Studio: run `rustup set default-host x86_64-pc-windows-gnu` before installing the toolchain. To build `api`, it also needs GCC and binutils on the `PATH`, for example from [MSYS2](https://www.msys2.org/).
 - A Discord account, to create the sign-in application
 
 ```sh
@@ -93,6 +93,7 @@ Build the 3D map first by following [`map3d`](map3d/README.md#build), because `w
 ```sh
 # Terminal 1: API on port 8787, with a local database
 cd api
+npm ci --ignore-scripts
 npx wrangler d1 migrations apply mimir --local
 npx wrangler dev
 ```
@@ -113,12 +114,16 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+The server has [tests of its own](api/README.md#test), which run it in Cloudflare's local runtime.
+
+
 Game logic belongs in `shared` so that it can be tested without a browser or a Cloudflare account. GitHub Actions runs these checks on every pull request:
 
 | Check | What it catches |
 | --- | --- |
 | Formatting, Clippy and tests | The commands above, and Clippy for the browser code |
 | Map build, size and browser test | A map that does not build, takes more than 300 kB, or does not [load and draw in Chrome](map3d/README.md#test) |
+| Server | A server that does not build, or fails its [tests](api/README.md#test) |
 | Dependencies | Licences that do not fit, unknown sources and, when dependencies change, known vulnerabilities. The rules are in [`deny.toml`](deny.toml) |
 | Workflows and links | Mistakes and security problems in the workflows, and broken links between these documents |
 | All checks | Passes only if all of the above did. It is the only one that the `Main` ruleset needs to require, so add new jobs of the [Checks workflow](.github/workflows/checks.yml) to its `needs` list |
@@ -134,6 +139,7 @@ Every Monday, the [Weekly checks](.github/workflows/weekly.yml) look for new vul
 
    ```sh
    cd api
+   npm ci --ignore-scripts
    npx wrangler login
    npx wrangler d1 create mimir
    npx wrangler r2 bucket create mimir-images

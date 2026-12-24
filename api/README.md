@@ -2,7 +2,7 @@
 
 Mimir's server: a Cloudflare Worker written in Rust with [workers-rs](https://github.com/cloudflare/workers-rs). It handles sign-in, access checks and campaign data, and serves the built [`web`](../web/README.md) files.
 
-> **Status: not built yet.** Only the first [migration](migrations/0001_first_tables.sql) exists. The commands work once the crate and its `wrangler.toml` do too.
+> **Status: started.** The server runs, reports errors and has a [database](migrations/0001_first_tables.sql), but no features yet.
 
 ## Rules for this crate
 
@@ -20,35 +20,21 @@ Mimir's server: a Cloudflare Worker written in Rust with [workers-rs](https://gi
 2. Discord returns the user to `/api/auth/callback`. The Worker checks that `state` matches the value it issued, then exchanges the code.
 3. A new account also needs a valid invite code, which any player can create. While there are no accounts, `SETUP_CODE` is accepted instead.
 
-## Configuration
+## Errors
 
-`api/wrangler.toml` should contain:
+Every error has a matching HTTP status and a body in the format of `ApiError` in [`shared`](../shared/README.md):
 
-```toml
-name = "mimir"
-main = "build/index.js"
-compatibility_date = "2026-12-24"
-
-[build]
-command = "cargo install -q \"worker-build@^0.9\" && worker-build --release"
-
-[assets]
-directory = "../web/dist"
-not_found_handling = "single-page-application"
-run_worker_first = ["/api/*"]
-
-[[d1_databases]]
-binding = "DB"
-database_name = "mimir"
-database_id = "<printed by wrangler d1 create>"
-migrations_dir = "migrations"
-
-[[r2_buckets]]
-binding = "IMAGES"
-bucket_name = "mimir-images"
+```json
+{ "code": "not_found", "message": "There is nothing at this address." }
 ```
 
-The `worker` crate needs its `d1` feature enabled.
+`code` is for the interface to act on, and `message` is for the player to read. A fault, such as a failed query, only gives the code `internal`, because its details can contain hidden content. The details go to the Worker's log. If the Worker crashes or cannot be reached, the response comes from Cloudflare and is not JSON.
+
+`GET /api/health` answers `{"ok":true}` if the Worker runs and its database has tables.
+
+## Configuration
+
+The settings are in [`wrangler.toml`](wrangler.toml). `database_id` is a placeholder until the first deployment.
 
 | Secret | Purpose |
 | --- | --- |
@@ -60,14 +46,25 @@ Locally these go in `api/.dev.vars`, which must stay out of git. For the deploye
 
 ## Run
 
-`web/dist/` must exist before the Worker starts, so [build `web`](../web/README.md#build) once first. Then, from `api/`:
+`web/dist/` must exist before the Worker starts, so [build `web`](../web/README.md#build) once first. Until `web` exists, any `index.html` in that folder will do. Then, from `api/`:
 
 ```sh
+npm ci --ignore-scripts
 npx wrangler d1 migrations apply mimir --local
 npx wrangler dev
 ```
 
-The API listens on <http://localhost:8787/api/>.
+The API listens on <http://localhost:8787/api/>. The first start takes some minutes, because it compiles `worker-build`, Cloudflare's build tool.
+
+## Test
+
+From `api/`, after `npm ci --ignore-scripts`:
+
+```sh
+npm test
+```
+
+This builds the Worker and runs it in Cloudflare's local runtime, with the settings from `wrangler.toml`, a new database and a stand-in for the web files.
 
 ## Database changes
 

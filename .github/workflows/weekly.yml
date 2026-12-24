@@ -39,6 +39,9 @@ jobs:
       - run: npm audit
         if: ${{ !cancelled() }}
         working-directory: map3d/browser-test
+      - run: npm audit
+        if: ${{ !cancelled() }}
+        working-directory: api
 
   browsers:
     name: Map in ${{ matrix.browser }}
