@@ -25,6 +25,22 @@ pub fn missing(message: &str) -> Error {
     })
 }
 
+/// For something that the player sent and that cannot be used.
+pub fn invalid(message: &str) -> Error {
+    Error::Expected(ApiError {
+        code: ErrorCode::Invalid,
+        message: message.to_owned(),
+    })
+}
+
+/// For a change that something else stands in the way of.
+pub fn conflict(message: &str) -> Error {
+    Error::Expected(ApiError {
+        code: ErrorCode::Conflict,
+        message: message.to_owned(),
+    })
+}
+
 /// For anything that needs an account, when the player is not signed in.
 pub fn signed_out() -> Error {
     Error::Expected(ApiError {

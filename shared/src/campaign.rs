@@ -29,6 +29,12 @@ pub struct Campaign {
     pub created_at: i64,
 }
 
+/// What `PATCH /api/campaigns/<id>` changes about a campaign.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CampaignEdit {
+    pub name: String,
+}
+
 /// A player as the others in the campaign see them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Player {

@@ -4,6 +4,7 @@
 
 mod access;
 mod campaign;
+mod change;
 mod error;
 mod health;
 mod lore;
@@ -11,7 +12,8 @@ mod map;
 mod planet;
 
 pub use access::{Invite, InviteGuess, NewInvite, OpenInvite, Session, SignInProblem};
-pub use campaign::{Campaign, CampaignDetails, Membership, Player, Template, User};
+pub use campaign::{Campaign, CampaignDetails, CampaignEdit, Membership, Player, Template, User};
+pub use change::{Change, ChangeAction, ChangeKind, ChangeSummary};
 pub use error::{ApiError, ErrorCode};
 pub use health::Health;
 pub use lore::{LoreEntry, LoreKind, LoreSummary, Visibility};

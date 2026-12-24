@@ -556,3 +556,200 @@ test("unknown addresses and methods are errors for players too", async () => {
   const headers = { cookie: cookies.ansel };
   await assertError(await post("/api/campaigns/ours/map", { headers }), 404, "not_found");
 });
+
+const undo = (id, cookie) =>
+  post(`/api/campaigns/ours/changes/${id}/undo`, { headers: { cookie } });
+
+const rename = (name, cookie, campaign = "ours") =>
+  post(`/api/campaigns/${campaign}`, {
+    method: "PATCH",
+    headers: { cookie },
+    body: JSON.stringify({ name }),
+  });
+
+const log = (cookie, query = "") => read(`campaigns/ours/changes${query}`, cookie);
+const nameOf = async (cookie) => (await read("campaigns/ours", cookie)).campaign.name;
+const row = (table, id) => database.prepare(`SELECT * FROM ${table} WHERE id = ?`).bind(id).first();
+
+/** Logs a change as the server does, for things that cannot be changed through it yet. */
+let logged = 0;
+async function record(kind, thing_id, user_id, old, now_) {
+  const id = `change-${(logged += 1)}`;
+  const text = (value) => value && JSON.stringify(value);
+  await add("changes", {
+    id, campaign_id: "ours", user_id, made_at: 1, kind, thing_id,
+    old: text(old) ?? null, new: text(now_) ?? null,
+  });
+  return id;
+}
+
+test("a change is logged with who made it, and can be undone and redone", async () => {
+  const { cookies, ids } = await campaigns();
+  assert.deepEqual(await log(cookies.ansel), []);
+  assert.equal((await rename("  The long war ", cookies.ansel)).status, 204);
+  // Nothing changes, so there is nothing to log.
+  assert.equal((await rename("The long war", cookies.bram)).status, 204);
+  const [change, ...others] = await log(cookies.dara);
+  assert.equal(others.length, 0);
+  const { id, made_at, ...rest } = change;
+  assert.ok(Math.abs(made_at - now()) < 60);
+  assert.deepEqual(rest, {
+    user_id: ids.ansel, kind: "campaign", thing_id: "ours", name: "The long war",
+    action: "edited", fields: ["name"], is_undo: false,
+  });
+
+  // Any player can undo it.
+  assert.equal((await undo(id, cookies.bram)).status, 204);
+  assert.equal(await nameOf(cookies.bram), "The ours war");
+  const [first] = await log(cookies.dara);
+  assert.equal(first.user_id, ids.bram);
+  assert.equal(first.is_undo, true);
+  await assertError(await undo(id, cookies.bram), 409, "conflict");
+
+  assert.equal((await undo(first.id, cookies.dara)).status, 204);
+  assert.equal(await nameOf(cookies.bram), "The long war");
+});
+
+test("a change that was changed again cannot be undone before the later one", async () => {
+  const { cookies } = await campaigns();
+  await rename("One", cookies.ansel);
+  await rename("Two", cookies.bram);
+  const [two, one] = await log(cookies.ansel);
+  await assertError(await undo(one.id, cookies.ansel), 409, "conflict");
+  assert.equal(await nameOf(cookies.ansel), "Two");
+  assert.equal((await undo(two.id, cookies.ansel)).status, 204);
+  assert.equal((await undo(one.id, cookies.ansel)).status, 204);
+  assert.equal(await nameOf(cookies.ansel), "The long war");
+});
+
+test("two players undoing the same change at once undo it once", async () => {
+  const { cookies } = await campaigns();
+  await rename("Brief", cookies.ansel);
+  const [{ id }, ...before] = await log(cookies.ansel);
+  const statuses = await Promise.all([cookies.ansel, cookies.bram].map((c) => undo(id, c)));
+  assert.deepEqual(statuses.map(({ status }) => status).sort(), [204, 409]);
+  assert.equal((await log(cookies.ansel)).length, before.length + 2);
+});
+
+test("a name must be usable", async () => {
+  const { cookies } = await campaigns();
+  for (const name of ["", "  ", "x".repeat(101), 5]) {
+    await assertError(await rename(name, cookies.ansel), 400, "invalid");
+  }
+});
+
+test("only members can see, make and undo changes", async () => {
+  const { cookies } = await campaigns();
+  const [{ id }] = await log(cookies.ansel);
+  await assertError(await get("campaigns/ours/changes", cookies.cato), 404, "not_found");
+  await assertError(await rename("Mine", cookies.cato), 404, "not_found");
+  await assertError(await undo(id, cookies.cato), 404, "not_found");
+  const elsewhere = await post(`/api/campaigns/theirs/changes/${id}/undo`, {
+    headers: { cookie: cookies.cato },
+  });
+  await assertError(elsewhere, 404, "not_found");
+});
+
+test("undo keeps later edits of other fields", async () => {
+  const { cookies, ids } = await campaigns();
+  const old = await row("planets", "ours-planet");
+  const id = await record("planet", old.id, ids.ansel, { ...old, name: "Hoar", x: 0.1 }, old);
+  await database
+    .prepare("UPDATE planets SET controller_id = 'ours-faction' WHERE id = 'ours-planet'").run();
+  assert.equal((await undo(id, cookies.dara)).status, 204);
+  const { name, x, seed, controller_id } = await row("planets", old.id);
+  assert.deepEqual([name, x, seed, controller_id], ["Hoar", 0.1, 4294967295, "ours-faction"]);
+});
+
+test("something that was added or removed can be undone", async () => {
+  const { cookies, ids } = await campaigns();
+  const faction = { id: "new", campaign_id: "ours", name: "Pilgrims", colour: "#ffffff" };
+  await add("factions", faction);
+  const added = await record("faction", "new", ids.ansel, null, faction);
+  assert.equal((await undo(added, cookies.bram)).status, 204);
+  assert.equal(await row("factions", "new"), null);
+  const [removal] = await log(cookies.bram);
+  assert.equal(removal.action, "removed");
+  assert.equal(removal.name, "Pilgrims");
+  assert.equal((await undo(removal.id, cookies.bram)).status, 204);
+  assert.deepEqual(await row("factions", "new"), faction);
+
+  const route = { campaign_id: "ours", system_a_id: "ours-other", system_b_id: "ours-system" };
+  const way = await record("route", "ours-other.ours-system", ids.ansel, null, route);
+  assert.equal((await undo(way, cookies.bram)).status, 204);
+  assert.deepEqual((await read("campaigns/ours/map", cookies.bram)).routes, []);
+  assert.equal((await undo((await log(cookies.bram))[0].id, cookies.bram)).status, 204);
+  assert.deepEqual((await read("campaigns/ours/map", cookies.bram)).routes, [route]);
+});
+
+test("something in use is not removed by an undo, and nothing is logged", async () => {
+  const { cookies, ids } = await campaigns();
+  const id = await record("system", "ours-system", ids.ansel, null, await row("systems", "ours-system"));
+  const before = await log(cookies.ansel);
+  await assertError(await undo(id, cookies.ansel), 409, "conflict");
+  assert.ok(await row("systems", "ours-system"));
+  assert.deepEqual(await log(cookies.ansel), before);
+});
+
+test("the log hides what the player may not see", async () => {
+  const { cookies, ids } = await campaigns();
+  const entry = (visibility, body, shared_with_id = null) => ({
+    id: "tale", campaign_id: "ours", author_id: ids.ansel, kind: "event", title: `Tale: ${body}`,
+    body, visibility, shared_with_id, created_at: 1, updated_at: 1,
+  });
+  const states = [
+    null, entry("private", "draft"), entry("private", "for bram", ids.bram),
+    entry("public", "published"), entry("public", "corrected"),
+  ];
+  const changes = [];
+  for (const [index, state] of states.slice(1).entries()) {
+    changes.push(await record("lore_entry", "tale", ids.ansel, states[index], state));
+  }
+  const [added, shared, published, corrected] = changes;
+  const seen = async (cookie) =>
+    (await log(cookie)).map(({ id }) => id).filter((id) => changes.includes(id)).reverse();
+  assert.deepEqual(await seen(cookies.ansel), changes);
+  assert.deepEqual(await seen(cookies.bram), [published, corrected]);
+  assert.deepEqual(await seen(cookies.dara), [corrected]);
+  assert.doesNotMatch(JSON.stringify(await log(cookies.dara)), /draft|for bram|published/);
+
+  // What is hidden cannot be undone either, and looks like it does not exist.
+  await add("lore_entries", states.at(-1));
+  const none = await assertError(await undo("none", cookies.dara), 404, "not_found");
+  for (const id of [added, shared, published]) {
+    assert.deepEqual(await assertError(await undo(id, cookies.dara), 404, "not_found"), none);
+  }
+
+  // Once the entry is private again, its past is too, even after it is gone.
+  changes.push(await record("lore_entry", "tale", ids.ansel, states.at(-1), entry("private", "hidden")));
+  assert.deepEqual(await seen(cookies.dara), []);
+  assert.deepEqual(await seen(cookies.bram), []);
+  changes.push(await record("lore_entry", "tale", ids.ansel, entry("private", "hidden"), null));
+  assert.deepEqual(await seen(cookies.dara), []);
+  assert.deepEqual(await seen(cookies.ansel), changes);
+});
+
+test("undoing an edit of lore updates its time", async () => {
+  const { cookies, ids } = await campaigns();
+  const old = await row("lore_entries", "public");
+  const id = await record("lore_entry", "public", ids.ansel, { ...old, title: "Before" }, old);
+  assert.equal((await undo(id, cookies.dara)).status, 204);
+  const { title, updated_at } = await row("lore_entries", "public");
+  assert.equal(title, "Before");
+  assert.ok(Math.abs(updated_at - now()) < 60);
+  assert.deepEqual((await log(cookies.dara))[0].fields, ["title"]);
+});
+
+test("the log comes in pages", async () => {
+  const { cookies, ids } = await campaigns();
+  const system = await row("systems", "ours-other");
+  for (let index = 0; index < 60; index += 1) {
+    await record("system", system.id, ids.ansel, { ...system, x: index }, system);
+  }
+  const first = await log(cookies.ansel);
+  assert.equal(first.length, 50);
+  const second = await log(cookies.ansel, `?before=${first.at(-1).id}`);
+  assert.ok(second.length > 10);
+  assert.equal(new Set([...first, ...second].map(({ id }) => id)).size, first.length + second.length);
+  assert.ok(!JSON.stringify(first).includes("number"));
+});

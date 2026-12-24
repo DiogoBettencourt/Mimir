@@ -35,6 +35,7 @@ dependencies = [
  "base64",
  "getrandom",
  "serde",
+ "serde_json",
  "sha2",
  "shared",
  "worker",

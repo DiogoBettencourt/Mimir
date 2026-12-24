@@ -1,9 +1,12 @@
 //! Campaigns and what is in them.
 
 use crate::access::Member;
-use crate::error::{Result, not_found};
-use shared::{Campaign, CampaignDetails, CampaignMap, User};
-use worker::{D1Database, Response};
+use crate::change::{self, Row};
+use crate::error::{Result, invalid, not_found};
+use shared::{Campaign, CampaignDetails, CampaignEdit, CampaignMap, ChangeKind, User};
+use worker::{D1Database, Request, Response, ResponseBuilder};
+
+const LONGEST_NAME: usize = 100;
 
 /// The campaigns that the player is in.
 pub async fn list(database: &D1Database, user: &User) -> Result<Response> {
@@ -33,6 +36,31 @@ pub async fn details(database: &D1Database, member: &Member) -> Result<Response>
     let campaign = found[0].results()?.pop().ok_or_else(not_found)?;
     let players = found[1].results()?;
     Ok(Response::from_json(&CampaignDetails { campaign, players })?)
+}
+
+pub async fn edit(
+    request: &mut Request,
+    database: &D1Database,
+    member: &Member,
+) -> Result<Response> {
+    let edit: CampaignEdit = request
+        .json()
+        .await
+        .map_err(|_| invalid("The campaign needs a name."))?;
+    let name = edit.name.trim();
+    if name.is_empty() || name.chars().count() > LONGEST_NAME {
+        return Err(invalid("The name needs 1 to 100 letters."));
+    }
+    let fields = Row::from_iter([("name".to_owned(), name.into())]);
+    change::edit(
+        database,
+        member,
+        ChangeKind::Campaign,
+        member.campaign_id(),
+        fields,
+    )
+    .await?;
+    Ok(ResponseBuilder::new().with_status(204).empty())
 }
 
 /// The star map. Every member may see all of it.
