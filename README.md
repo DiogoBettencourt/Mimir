@@ -1,0 +1,241 @@
+# Mimir
+
+Mimir is an invite-only web app for running Kill Team campaigns with friends. It combines a 3D star map, shared lore, campaign rounds, battle results and operative progression, and is designed to run on free hosting tiers.
+
+> **Status: not built yet.** The repository holds only documentation and a licence so far. The setup, deployment and backup steps below describe the planned layout. They start working as each crate lands, and should be corrected here if the code ends up different.
+
+## What it does
+
+- **Map:** systems and planets joined by warp routes and coloured by controlling faction, with fog of war and a replay of past borders.
+- **Story:** a codex of planets, factions, characters, relics and events, plus a chronicle of battle reports and written entries. Entries can be public, or private to the author and one other player.
+- **Rounds and battles:** players submit secret orders, any player moves the round on to reveal them, games are played on the tabletop, and results are reported and confirmed.
+- **Secret pool:** everyone adds missions, twists, secret objectives and Nemesis plans, and the app draws from them in secret. Players can also choose a specific mission instead.
+- **Teams:** operatives gain XP, scars, kill tallies, nicknames and rivalries. Each team links to its KTDash roster; Mimir does not copy datacards.
+- **Builders:** campaigns and missions can be created without code.
+- **Rewards:** Renown, planet resources, achievements, bounties and relics, with values any player can edit.
+
+Out of scope: chat, private messages, in-app diplomacy, scheduling, RSVPs, notifications, painting features, and a custom roster builder unless KTDash proves not to be enough.
+
+### Access
+
+Mimir is built for groups of friends who trust each other, so there is no game master (GM) role. Every player can edit everything they can see: the map, lore, teams, missions, rounds, rewards and campaign settings. Nothing needs approval, except that another player confirms each battle result.
+
+Two things keep this safe and fun:
+
+- **Undo:** every change is logged with who made it, and any player can undo it.
+- **Secrets:** orders stay hidden until reveal, and private lore is visible only to its author and the player it is shared with. Unscouted planets stay hidden too.
+
+### Secret pool
+
+With no GM, the app keeps the surprises:
+
+1. Any player adds ideas to the pool. Until an idea is drawn and revealed, only its author can see it.
+2. The app draws ideas at random and tells nobody what it drew. A secret objective is shown only to the player it is for.
+3. Everyone sees the idea when it comes into play.
+
+The pool ships with ready-made original entries, so a campaign can start before anyone has written any. Authors will recognise their own ideas when they appear, and anyone who reads the ready-made entries in this repository will spoil them for themselves.
+
+### Choosing a mission
+
+The draw is only the default. Any player can choose the mission for a battle at any time before it is played, including in a campaign already under way:
+
+- Pick one from the mission library, write a new one, or use one of your own ideas from the pool.
+- A chosen mission replaces the drawn one and is visible to everyone. If the drawn mission was still secret, it goes back into the pool unseen.
+- Twists and secret objectives can still be drawn in secret on top of it, or turned off for that battle.
+
+New accounts need an invite code, which any player can create. The very first account uses a [setup code](#first-time). Sign-in uses Discord only, so the app stores no passwords.
+
+## How it fits together
+
+| Crate | Purpose | Built with |
+| --- | --- | --- |
+| [`shared`](shared/README.md) | Types and game rules used by the other crates | Rust |
+| [`web`](web/README.md) | Interface: every screen except the 3D view | Leptos, client-side rendered |
+| [`map3d`](map3d/README.md) | 3D star map, loaded only on the map screen | Bevy, compiled to WebAssembly |
+| [`api`](api/README.md) | Sign-in, access checks, data and campaign changes | Cloudflare Workers with workers-rs |
+
+Data lives in Cloudflare D1 (SQLite) and images in Cloudflare R2. One Worker serves both the API, under `/api/`, and the built web files.
+
+## Setup
+
+### Requirements
+
+- [Rust](https://www.rust-lang.org/tools/install) stable, 1.97.1 or newer (the minimum for Bevy 0.20.1)
+- [Node.js](https://nodejs.org/) 22.19 or newer, to run Wrangler, Cloudflare's command-line tool
+- [Binaryen](https://github.com/WebAssembly/binaryen), which provides `wasm-opt`
+- A Discord account, to create the sign-in application
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install --locked trunk
+cargo install --locked wasm-bindgen-cli
+```
+
+The `wasm-bindgen-cli` version must match the `wasm-bindgen` version in `Cargo.lock`. If they differ, reinstall it with `--version <version from Cargo.lock>`.
+
+### Discord sign-in
+
+1. Create an application in the [Discord developer portal](https://discord.com/developers/applications).
+2. Under OAuth2, add the redirect address `http://localhost:8080/api/auth/callback`.
+3. Put the client ID and secret in `api/.dev.vars`. This file must stay out of git.
+
+```ini
+DISCORD_CLIENT_ID=your-client-id
+DISCORD_CLIENT_SECRET=your-client-secret
+SETUP_CODE=any-long-random-text
+```
+
+### Run it locally
+
+Build the 3D map first by following [`map3d`](map3d/README.md#build), because `web` copies its output. Then run `trunk build` once in `web/`, because the Worker expects `web/dist/` to exist. After that, use two terminals, both starting at the repository root:
+
+```sh
+# Terminal 1: API on port 8787, with a local database
+cd api
+npx wrangler d1 migrations apply mimir --local
+npx wrangler dev
+```
+
+```sh
+# Terminal 2: interface on port 8080, passing /api/ on to port 8787
+cd web
+trunk serve
+```
+
+Open <http://localhost:8080>.
+
+### Test
+
+```sh
+cargo test -p shared
+```
+
+Game logic belongs in `shared` so that it can be tested without a browser or a Cloudflare account.
+
+## Deployment
+
+### First time
+
+1. Create a Cloudflare account and add the R2 subscription to it. R2 requires this even for free use.
+2. Sign in and create the database and image bucket:
+
+   ```sh
+   cd api
+   npx wrangler login
+   npx wrangler d1 create mimir
+   npx wrangler r2 bucket create mimir-images
+   ```
+
+3. Copy the database ID that Wrangler prints into `api/wrangler.toml`. The expected settings are in [`api`](api/README.md#configuration).
+4. Follow the steps under "Every release".
+5. Store the Discord credentials and a setup code for the deployed Worker. Use a long random value for the setup code:
+
+   ```sh
+   npx wrangler secret put DISCORD_CLIENT_ID
+   npx wrangler secret put DISCORD_CLIENT_SECRET
+   npx wrangler secret put SETUP_CODE
+   ```
+
+6. Add `https://<your-address>/api/auth/callback` as a second redirect address in the Discord developer portal.
+7. Sign in and enter the setup code as your invite code. It works only while there are no accounts. Then create invite codes for the other players.
+
+### Every release
+
+1. Take a [backup](#backup-and-restore).
+2. Build the 3D map as described in [`map3d`](map3d/README.md#build).
+3. From the repository root, build the interface, update the database and deploy:
+
+   ```sh
+   (cd web && trunk build --release)
+   cd api
+   npx wrangler d1 migrations apply mimir --remote
+   npx wrangler deploy
+   ```
+
+### Free-tier limits
+
+Checked against Cloudflare's documentation on 24 December 2026. Check the [Workers](https://developers.cloudflare.com/workers/platform/limits/) and [D1](https://developers.cloudflare.com/d1/platform/limits/) pages again before relying on them.
+
+| Limit | Free plan |
+| --- | --- |
+| Worker CPU time | 10 ms per request |
+| Worker requests | 100,000 a day |
+| D1 queries | 1,000 per request; a batch counts as one |
+| D1 database size | 500 MB |
+| Hosted file size | 25 MiB per file |
+
+The project spec budgets for 50 D1 queries per request, which is stricter than the current limit. Keep to 50 and batch queries, since CPU time is also tight.
+
+## Backup and restore
+
+Back up regularly, and always before a release or a database migration.
+
+**Database.** From `api/`:
+
+```sh
+npx wrangler d1 export mimir --remote --output=./mimir-backup.sql
+```
+
+The export blocks other database requests while it runs, so do it when nobody is playing. It contains private lore and secret orders: store it somewhere private and never commit it. D1 cannot export a database that contains virtual tables, such as FTS5 search tables.
+
+**Images.** Wrangler copies only one R2 object at a time. Use [rclone](https://rclone.org/s3/#cloudflare-r2) with an R2 API token to copy the whole bucket:
+
+```sh
+rclone sync <your-r2-remote>:mimir-images ./mimir-images-backup
+```
+
+**Restore.** Load the export into a new, empty database, then put the new database ID in `api/wrangler.toml` and deploy:
+
+```sh
+npx wrangler d1 create mimir-restored
+npx wrangler d1 execute mimir-restored --remote --file=./mimir-backup.sql
+```
+
+After this, use the new database name in the migration and export commands. For a recent mistake, [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) can return the database to an earlier point in the last 7 days on the free plan. For a mistake inside a campaign, use the app's own undo.
+
+## Milestones
+
+Work on one milestone at a time, in order, and stop for review after each.
+
+| Milestone | Done when | State |
+| --- | --- | --- |
+| 0. 3D prototype | Three generated planets in one system can be clicked on a phone | Next |
+| 1. Foundation | Invited users can sign in, explore the map and write lore | |
+| 2. Battles | A confirmed result changes the map and chronicle | |
+| 3. Campaign loop | A full round runs, with XP and Renown | |
+| 4. Depth | Fog of war, secrets, resources, events and Nemesis work | |
+| 5. Builders | A new campaign and mission can be made without code | |
+
+If milestone 0 misses its [speed or size targets](map3d/README.md#targets), the 3D view switches to Three.js with TypeScript.
+
+## Working on the project
+
+- Keep game logic in `shared` and cover it with tests.
+- Check current documentation for Bevy, Leptos, workers-rs and Cloudflare limits before adding a dependency.
+- Agree changes to the stack, paid services and out-of-scope features before starting them.
+- Where the spec is silent, pick the simplest option and record it below.
+- Update the READMEs in the same change as the code they describe.
+- Use original placeholder content. Never add Games Workshop rules text, datacards or art.
+
+### Decisions
+
+| Decision | Reason |
+| --- | --- |
+| One Worker serves the API and the web files | One deployment and one address, so no cross-origin setup |
+| Trunk builds `web` | It is the tool the Leptos book uses for client-side rendering |
+| No GM role; every player can edit everything they can see | Players trust each other, and changes can be undone |
+| A setup code admits the first account | Invite codes come from existing players, so the first one needs another way in |
+| The app draws story content from a shared secret pool | Everyone can contribute, and nobody has to know what comes next |
+| Players can choose a mission instead of the drawn one | A group can play the mission it wants without restarting its campaign |
+| Wrangler manages Cloudflare | workers-rs uses it, and it can export D1 |
+
+### Open questions
+
+- Which phones do the players use?
+- Who writes the code?
+
+## Licence
+
+[MIT](LICENSE).
+
+Mimir is an unofficial fan project. It is not affiliated with or endorsed by Games Workshop. Kill Team and Warhammer are trademarks of Games Workshop.
