@@ -135,6 +135,26 @@ fn entry() -> LoreEntry {
     }
 }
 
+fn session() -> Session {
+    Session {
+        token_hash: "session".into(),
+        user_id: "author".into(),
+        created_at: 1_798_000_000,
+        expires_at: 1_798_000_001,
+    }
+}
+
+fn invite() -> Invite {
+    Invite {
+        code_hash: "invite".into(),
+        created_by_id: "author".into(),
+        created_at: 1_798_000_000,
+        expires_at: 1_798_000_002,
+        used_by_id: Some("friend".into()),
+        used_at: Some(1_798_000_001),
+    }
+}
+
 /// One of everything, in an order that satisfies the foreign keys.
 fn filled() -> Script {
     let mut script = Script::default();
@@ -150,6 +170,8 @@ fn filled() -> Script {
     script.insert("planets", &planet());
     script.insert("routes", &route());
     script.insert("lore_entries", &entry());
+    script.insert("sessions", &session());
+    script.insert("invites", &invite());
     script
 }
 
@@ -175,6 +197,8 @@ fn records_match_the_tables() {
         "planets",
         "routes",
         "lore_entries",
+        "sessions",
+        "invites",
     ];
     for table in tables {
         script.add(
@@ -196,6 +220,8 @@ fn records_match_the_tables() {
     assert_same(row(5), &planet());
     assert_same(row(6), &route());
     assert_same(row(7), &entry());
+    assert_same(row(8), &session());
+    assert_same(row(9), &invite());
 
     // A new table needs a record here too.
     let existing: BTreeSet<_> = results
@@ -286,6 +312,17 @@ fn the_database_refuses_broken_records() {
                 id: "self".into(),
                 shared_with_id: Some("author".into()),
                 ..entry()
+            },
+        );
+    });
+    // A used code says by whom and when.
+    refuse("CHECK", &|s| {
+        s.insert(
+            "invites",
+            &Invite {
+                code_hash: "half-used".into(),
+                used_at: None,
+                ..invite()
             },
         );
     });

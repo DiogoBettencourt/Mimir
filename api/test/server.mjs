@@ -1,31 +1,43 @@
 // Builds the server and checks it in Cloudflare's local runtime, with an empty database and a
-// stand-in for the built web app.
+// stand-ins for the built web app and for Discord.
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createTestHarness, experimental_readRawConfig } from "wrangler";
+import { CLIENT, agree, broken, install } from "./discord.mjs";
 
 const PAGE = "<!doctype html><title>Web app</title>";
 const SCRIPT = "export {};";
+const SETUP_CODE = "a long setup code";
+const SESSION = "__Host-session";
+const ATTEMPT = "__Host-sign-in";
+const DAY = 24 * 60 * 60;
 
 let web;
 let server;
 let database;
 
 before(async () => {
+  install();
   web = await mkdtemp(join(tmpdir(), "mimir-web-"));
   await writeFile(join(web, "index.html"), PAGE);
   await writeFile(join(web, "app.js"), SCRIPT);
 
-  // The real settings, except for the folder of the web app.
+  // The real settings, except for the folder of the web app and the secrets.
   const root = fileURLToPath(new URL("../", import.meta.url));
   const { rawConfig } = experimental_readRawConfig({ config: join(root, "wrangler.toml") });
-  const config = { ...rawConfig, assets: { ...rawConfig.assets, directory: web } };
-  server = createTestHarness({ root, workers: [{ config }] });
+  const config = {
+    ...rawConfig,
+    assets: { ...rawConfig.assets, directory: web },
+  };
+  // These replace the real ones in `.dev.vars`, if there are any.
+  const secrets = { ...CLIENT, SETUP_CODE };
+  server = createTestHarness({ root, workers: [{ config, secrets }] });
   await server.listen();
   database = (await server.getWorker().getEnv()).DB;
 });
@@ -34,6 +46,86 @@ after(async () => {
   await server?.close();
   await rm(web, { recursive: true, force: true });
 });
+
+/** A request from a page of the app itself, unless the headers say otherwise. */
+function post(path, { headers, ...options } = {}) {
+  return server.fetch(path, {
+    method: "POST",
+    redirect: "manual",
+    headers: { "sec-fetch-site": "same-origin", ...headers },
+    ...options,
+  });
+}
+
+/** The cookies that a response sets, by name, with their rules. */
+function cookies(response) {
+  return Object.fromEntries(
+    response.headers.getSetCookie().map((cookie) => {
+      const [, name, value, rules] = cookie.match(/^([^=]+)=([^;]*); (.*)$/);
+      return [name, { value, rules }];
+    }),
+  );
+}
+
+/** Presses the button on the sign-in screen. */
+async function leave(invite = "") {
+  const response = await post("/api/auth/discord", { body: new URLSearchParams({ invite }) });
+  assert.equal(response.status, 303);
+  return {
+    page: response.headers.get("location"),
+    cookie: `${ATTEMPT}=${cookies(response)[ATTEMPT].value}`,
+  };
+}
+
+function comeBack(address, cookie) {
+  return server.fetch(address, { redirect: "manual", headers: cookie ? { cookie } : {} });
+}
+
+/** Signs in, and returns the response that ends it. */
+async function signIn(person, invite) {
+  const { page, cookie } = await leave(invite);
+  return comeBack(agree(page, person), cookie);
+}
+
+/** The session cookie from a response that signed someone in. */
+function session(response) {
+  assert.equal(response.status, 303);
+  assert.equal(response.headers.get("location"), "/");
+  return `${SESSION}=${cookies(response)[SESSION].value}`;
+}
+
+const me = (cookie) => server.fetch("/api/me", { headers: cookie ? { cookie } : {} });
+
+/** Checks that nobody was signed in, and that the sign-in screen can say why. */
+function assertRefused(response, problem) {
+  assert.equal(response.status, 303);
+  assert.equal(response.headers.get("location"), `/sign-in?problem=${problem}`);
+  const set = cookies(response);
+  assert.deepEqual(Object.keys(set), [ATTEMPT]);
+  assert.match(set[ATTEMPT].rules, /Max-Age=0/);
+}
+
+const count = async (table) =>
+  (await database.prepare(`SELECT count(*) AS count FROM ${table}`).first()).count;
+
+const hash = (text) => createHash("sha256").update(text).digest("base64url");
+const now = () => Math.floor(Date.now() / 1000);
+
+/** Adds an invite code from the first player. */
+async function invite(code, expiresAt = now() + DAY) {
+  await database
+    .prepare(
+      `INSERT INTO invites (code_hash, created_by_id, created_at, expires_at)
+       SELECT ?, id, ?, ? FROM users ORDER BY rowid LIMIT 1`,
+    )
+    .bind(hash(code), now(), expiresAt)
+    .run();
+}
+
+const ANSEL = { id: "1234567890123456789", username: "ansel", global_name: "Ansel" };
+const BRAM = { id: "1234567890123456790", username: "bram", global_name: null };
+const CATO = { id: "1234567890123456791", username: "cato", global_name: "Cato" };
+const DARA = { id: "1234567890123456792", username: "dara", global_name: "Dara" };
 
 /** Checks that the response is an error in the format of `ApiError` in `shared`. */
 async function assertError(response, status, code) {
@@ -69,7 +161,7 @@ test("the database refuses rows that point to nothing", async () => {
 test("unknown API addresses and methods are errors, not the web app", async () => {
   await assertError(await server.fetch("/api/"), 404, "not_found");
   await assertError(await server.fetch("/api/nothing/here"), 404, "not_found");
-  await assertError(await server.fetch("/api/health", { method: "DELETE" }), 404, "not_found");
+  await assertError(await post("/api/health"), 404, "not_found");
 });
 
 test("other addresses give the web files, or else the web app", async () => {
@@ -79,4 +171,180 @@ test("other addresses give the web files, or else the web app", async () => {
     assert.equal(response.status, 200);
     assert.equal(await response.text(), PAGE);
   }
+});
+
+test("requests from other websites cannot change anything", async () => {
+  for (const site of ["cross-site", "same-site", "none", ""]) {
+    for (const path of ["/api/auth/discord", "/api/auth/sign-out"]) {
+      const response = await post(path, { headers: { "sec-fetch-site": site } });
+      assert.deepEqual(cookies(response), {});
+      await assertError(response, 403, "forbidden");
+    }
+  }
+  await assertError(await server.fetch("/api/auth/sign-out", { method: "POST" }), 403, "forbidden");
+});
+
+test("a new account needs an invite code", async () => {
+  assertRefused(await signIn(ANSEL), "invite_needed");
+  assertRefused(await signIn(ANSEL, "a wrong code"), "invite_refused");
+  assert.equal(await count("users"), 0);
+});
+
+test("the setup code admits only the first account", async () => {
+  const cookie = session(await signIn(ANSEL, ` ${SETUP_CODE} `));
+  const response = await me(cookie);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  const { id, created_at, ...user } = await response.json();
+  assert.deepEqual(user, { discord_id: ANSEL.id, name: "Ansel" });
+  assert.match(id, /^[\w-]{43}$/);
+  assert.ok(Math.abs(created_at - now()) < 60);
+
+  assertRefused(await signIn(BRAM, SETUP_CODE), "invite_refused");
+  assert.equal(await count("users"), 1);
+});
+
+test("an account can sign in again without a code, and keeps up with its name", async () => {
+  const cookie = session(await signIn({ ...ANSEL, global_name: "Ansel the Grey" }));
+  assert.equal((await (await me(cookie)).json()).name, "Ansel the Grey");
+  assert.equal(await count("users"), 1);
+});
+
+test("an invite code admits one account", async () => {
+  await invite("bram's code");
+  const cookie = session(await signIn(BRAM, "bram's code"));
+  // Without a name of their own choice, players have their username.
+  assert.equal((await (await me(cookie)).json()).name, "bram");
+  assertRefused(await signIn(CATO, "bram's code"), "invite_refused");
+});
+
+test("an account does not use up an invite code", async () => {
+  await invite("spare code");
+  session(await signIn(BRAM, "spare code"));
+  const { used_by_id } = await database
+    .prepare("SELECT used_by_id FROM invites WHERE code_hash = ?")
+    .bind(hash("spare code"))
+    .first();
+  assert.equal(used_by_id, null);
+});
+
+test("an invite code expires", async () => {
+  await invite("old code", now() - 1);
+  assertRefused(await signIn(CATO, "old code"), "invite_refused");
+});
+
+test("two people cannot use the same invite code at the same time", async () => {
+  await invite("shared code");
+  const before = await count("users");
+  const responses = await Promise.all([CATO, DARA].map((person) => signIn(person, "shared code")));
+  const places = responses.map((response) => response.headers.get("location")).sort();
+  assert.deepEqual(places, ["/", "/sign-in?problem=invite_refused"]);
+  assert.equal(await count("users"), before + 1);
+});
+
+test("only the browser that started to sign in can finish it", async () => {
+  const mine = await leave();
+  const other = await leave();
+  const back = agree(mine.page, ANSEL);
+  assertRefused(await comeBack(back), "expired");
+  assertRefused(await comeBack(back, other.cookie), "expired");
+  assertRefused(await comeBack(back, `${ATTEMPT}=`), "expired");
+  assertRefused(await comeBack(back, `${ATTEMPT}=..`), "expired");
+
+  const without = new URL(back);
+  without.searchParams.delete("state");
+  assertRefused(await comeBack(without, mine.cookie), "expired");
+  assertRefused(await comeBack(without, `${ATTEMPT}=..`), "expired");
+
+  // None of this used up the real one, which then works once.
+  session(await comeBack(back, mine.cookie));
+  assertRefused(await comeBack(back, mine.cookie), "failed");
+});
+
+test("every attempt has its own secrets", async () => {
+  const values = [await leave(), await leave()].flatMap(({ page, cookie }) => {
+    const { state, code_challenge } = Object.fromEntries(new URL(page).searchParams);
+    const [ours, verifier] = cookie.split("=")[1].split(".");
+    assert.equal(ours, state);
+    assert.equal(hash(verifier), code_challenge);
+    assert.ok(!page.includes(verifier));
+    return [state, verifier];
+  });
+  assert.equal(new Set(values).size, 4);
+  for (const value of values) assert.match(value, /^[\w-]{43}$/);
+});
+
+test("the invite code stays out of addresses and cookies", async () => {
+  const { page, cookie } = await leave("bram's code");
+  assert.doesNotMatch(decodeURIComponent(page + cookie), /bram/);
+});
+
+test("saying no at Discord leads back to the sign-in screen", async () => {
+  const { page, cookie } = await leave();
+  const { redirect_uri, state } = Object.fromEntries(new URL(page).searchParams);
+  const refuse = (error) =>
+    comeBack(`${redirect_uri}?${new URLSearchParams({ error, state })}`, cookie);
+  assertRefused(await refuse("access_denied"), "cancelled");
+  assertRefused(await refuse("invalid_scope"), "failed");
+});
+
+test("a fault at Discord leads back to the sign-in screen", async () => {
+  broken.push(new Response("Down", { status: 503 }));
+  assertRefused(await signIn(ANSEL), "failed");
+  broken.push(new Response("<html>"));
+  assertRefused(await signIn(ANSEL), "failed");
+  assert.equal(broken.length, 0);
+});
+
+test("the cookies are out of reach of scripts and other websites", async () => {
+  const started = await post("/api/auth/discord", { body: new URLSearchParams() });
+  const rules = "Path=/; Secure; HttpOnly; SameSite=Lax";
+  assert.equal(cookies(started)[ATTEMPT].rules, `Max-Age=600; ${rules}`);
+
+  const set = cookies(await signIn(ANSEL));
+  assert.equal(set[SESSION].rules, `Max-Age=${30 * DAY}; ${rules}`);
+  assert.equal(set[ATTEMPT].rules, `Max-Age=0; ${rules}`);
+});
+
+test("the database has only hashes of the secrets", async () => {
+  const cookie = session(await signIn(ANSEL));
+  const token = cookie.split("=")[1];
+  const { results } = await database.prepare("SELECT token_hash FROM sessions").all();
+  const hashes = results.map(({ token_hash }) => token_hash);
+  assert.ok(hashes.includes(hash(token)));
+  assert.ok(!hashes.includes(token));
+  // A hash from a backup is not a way in.
+  await assertError(await me(`${SESSION}=${hash(token)}`), 401, "signed_out");
+});
+
+test("only a session gives access", async () => {
+  await assertError(await me(), 401, "signed_out");
+  await assertError(await me(`${SESSION}=`), 401, "signed_out");
+  await assertError(await me(`${SESSION}=made-up`), 401, "signed_out");
+});
+
+test("a session expires, and is removed when someone signs in", async () => {
+  const cookie = session(await signIn(ANSEL));
+  assert.equal((await me(cookie)).status, 200);
+  const token = hash(cookie.split("=")[1]);
+  await database
+    .prepare("UPDATE sessions SET expires_at = ? WHERE token_hash = ?")
+    .bind(now(), token)
+    .run();
+  await assertError(await me(cookie), 401, "signed_out");
+
+  session(await signIn(BRAM));
+  const left = database.prepare("SELECT 1 FROM sessions WHERE token_hash = ?").bind(token);
+  assert.equal(await left.first(), null);
+});
+
+test("signing out ends the session of this browser only", async () => {
+  const [here, elsewhere] = [session(await signIn(ANSEL)), session(await signIn(ANSEL))];
+  const response = await post("/api/auth/sign-out", { headers: { cookie: here } });
+  assert.equal(response.status, 204);
+  assert.match(cookies(response)[SESSION].rules, /Max-Age=0/);
+  // The cookie would no longer work if someone had copied it.
+  await assertError(await me(here), 401, "signed_out");
+  assert.equal((await me(elsewhere)).status, 200);
+  assert.equal((await post("/api/auth/sign-out")).status, 204);
 });

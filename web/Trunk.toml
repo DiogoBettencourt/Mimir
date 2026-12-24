@@ -7,3 +7,7 @@ port = 8080
 # The API, from `wrangler dev` in `api`.
 [[proxy]]
 backend = "http://localhost:8787/api"
+# The browser itself has to follow the way to Discord and back.
+no_redirect = true
+# The API tells Discord to lead back to the address it was asked at, which has to be this one.
+request_headers = { host = "localhost:8080" }

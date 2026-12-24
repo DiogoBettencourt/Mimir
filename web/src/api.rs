@@ -1,8 +1,8 @@
 //! Requests to the API.
 
-use gloo_net::http::Request;
+use gloo_net::http::{Request, Response};
 use serde::de::DeserializeOwned;
-use shared::ApiError;
+use shared::{ApiError, ErrorCode, User};
 
 /// Why a request has no result.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,10 +31,36 @@ pub async fn get<T: DeserializeOwned>(address: &str) -> Result<T, Problem> {
         .send()
         .await
         .map_err(|_| Problem::NoAnswer)?;
+    let response = check(response).await?;
+    response.json().await.map_err(|_| Problem::NoAnswer)
+}
+
+/// Asks for a change that has no result.
+async fn post(address: &str) -> Result<(), Problem> {
+    let response = Request::post(&format!("/api/{address}"))
+        .send()
+        .await
+        .map_err(|_| Problem::NoAnswer)?;
+    check(response).await.map(|_| ())
+}
+
+async fn check(response: Response) -> Result<Response, Problem> {
     if response.ok() {
-        response.json().await.map_err(|_| Problem::NoAnswer)
-    } else {
-        let error = response.json().await.map_err(|_| Problem::NoAnswer)?;
-        Err(Problem::Refused(error))
+        return Ok(response);
     }
+    let error = response.json().await.map_err(|_| Problem::NoAnswer)?;
+    Err(Problem::Refused(error))
+}
+
+/// The account of the player, or `None` if nobody is signed in.
+pub async fn account() -> Result<Option<User>, Problem> {
+    match get("me").await {
+        Ok(user) => Ok(Some(user)),
+        Err(Problem::Refused(error)) if error.code == ErrorCode::SignedOut => Ok(None),
+        Err(problem) => Err(problem),
+    }
+}
+
+pub async fn sign_out() -> Result<(), Problem> {
+    post("auth/sign-out").await
 }

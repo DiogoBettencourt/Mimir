@@ -42,7 +42,13 @@ button {
   min-height: 44px; padding: 0 16px; border: 1px solid var(--accent); border-radius: 3px;
   background: transparent; color: var(--accent); font: inherit; cursor: pointer;
 }
+button:disabled { opacity: .6; cursor: default; }
 button:hover { background: rgb(255 109 31 / 12%); }
+
+input {
+  width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--dim); border-radius: 3px;
+  background: var(--screen); color: var(--ink); font: inherit;
+}
 
 .skip { position: fixed; top: -100px; left: 8px; z-index: 2; padding: 10px; background: var(--screen); }
 .skip:focus { top: 8px; }
@@ -80,6 +86,9 @@ main {
 .empty p { color: var(--dim); }
 .problem { border-color: var(--problem); }
 .problem h2 { color: var(--problem); }
+
+.hint { color: var(--dim); font-size: 14px; }
+.wrong { color: var(--problem); }
 
 .loading { color: var(--dim); }
 .loading::after { content: "█"; margin-left: 4px; color: var(--accent); animation: blink 1s steps(2, jump-none) infinite; }
