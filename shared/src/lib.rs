@@ -1,5 +1,13 @@
 //! Types and game rules shared by Mimir's crates.
+//!
+//! The records have the same fields as the database tables in `api/migrations`.
 
+mod campaign;
+mod lore;
+mod map;
 mod planet;
 
+pub use campaign::{Campaign, Membership, Template, User};
+pub use lore::{LoreEntry, LoreKind, Visibility};
+pub use map::{Faction, Route, System};
 pub use planet::{Planet, PlanetKind};

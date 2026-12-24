@@ -2,7 +2,7 @@
 
 Mimir's server: a Cloudflare Worker written in Rust with [workers-rs](https://github.com/cloudflare/workers-rs). It handles sign-in, access checks and campaign data, and serves the built [`web`](../web/README.md) files.
 
-> **Status: not built yet.** The commands work once the crate, its `wrangler.toml` and its migrations exist.
+> **Status: not built yet.** Only the first [migration](migrations/0001_first_tables.sql) exists. The commands work once the crate and its `wrangler.toml` do too.
 
 ## Rules for this crate
 
@@ -78,5 +78,7 @@ npx wrangler d1 migrations create mimir <description>
 ```
 
 Apply it with `--local` first and `--remote` at release. Never edit a migration that has already been applied to the live database; add another one.
+
+Each table has a record with the same fields in [`shared`](../shared/README.md). Change both together. `cargo test -p shared` applies the migrations to an empty SQLite database and compares them.
 
 Deployment, backup and restore steps are in the [main README](../README.md#deployment).

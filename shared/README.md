@@ -2,7 +2,7 @@
 
 Types and game rules used by [`web`](../web/README.md), [`map3d`](../map3d/README.md) and [`api`](../api/README.md).
 
-> **Status: started.** Only the planet record and planet types that [`map3d`](../map3d/README.md) needs exist so far. The rest describes what the crate will hold.
+> **Status: started.** The records for users, memberships, campaigns, factions, systems, planets, routes and lore entries exist so far, without the fields that later milestones need. The rest describes what the crate will hold.
 
 ## What belongs here
 
@@ -46,3 +46,5 @@ From the repository root:
 ```sh
 cargo test -p shared
 ```
+
+This needs Node.js, whose built-in SQLite checks that the records match the tables in [`api/migrations`](../api/migrations).
