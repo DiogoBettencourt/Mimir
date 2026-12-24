@@ -112,6 +112,22 @@ npx wrangler dev
 
 The API listens on <http://localhost:8787/api/>. The first start takes some minutes, because it compiles `worker-build`, Cloudflare's build tool.
 
+### Debug sign-in
+
+To try things out without Discord, start the server with this instead of `npx wrangler dev`:
+
+```sh
+npm run debug
+```
+
+Then open <http://localhost:8080/api/auth/debug>. The terminal of the server prints a code that works once, for 10 minutes. Type it with any player name. Each name is an account of its own, so you can switch between players.
+
+This cannot go online:
+
+- [`build.rs`](build.rs) leaves the code for it out of every normal build, and stops any build with it that is not for `wrangler dev`.
+- It only answers on `localhost`.
+- The tests check that the normal server does not contain it, and that deploying a server with it fails.
+
 ## Test
 
 From `api/`, after `npm ci --ignore-scripts`:

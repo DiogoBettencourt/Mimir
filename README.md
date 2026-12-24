@@ -106,6 +106,8 @@ trunk serve
 
 Open <http://localhost:8080>. Port 8787 answers too, but Discord only leads back to port 8080.
 
+To sign in without Discord while debugging, see [debug sign-in](api/README.md#debug-sign-in).
+
 ### Test
 
 ```sh
