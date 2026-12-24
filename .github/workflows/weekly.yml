@@ -42,6 +42,9 @@ jobs:
       - run: npm audit
         if: ${{ !cancelled() }}
         working-directory: api
+      - run: npm audit
+        if: ${{ !cancelled() }}
+        working-directory: web/browser-test
 
   browsers:
     name: Map in ${{ matrix.browser }}

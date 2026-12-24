@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mimir</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0a09">
+<link rel="icon" href="data:,">
+<link data-trunk rel="css" href="style.css">
+<link data-trunk rel="rust" data-wasm-opt="z">
+</head>
+<body>
+<!-- Shown until the app replaces it. -->
+<div id="start" class="centre">
+  <p role="status">Starting Mimir…</p>
+  <noscript><p>Mimir needs JavaScript.</p></noscript>
+</div>
+<script>
+// The app cannot report its own absence, for example when a file does not load.
+function failed() {
+  const status = document.querySelector('#start [role="status"]');
+  if (status) status.textContent = 'Mimir could not start. Check your connection and reload the page.';
+}
+addEventListener('error', failed, true);
+addEventListener('unhandledrejection', failed);
+</script>
+</body>
+</html>

@@ -5,7 +5,7 @@
 mod error;
 
 use error::Result;
-use serde::Serialize;
+use shared::Health;
 use worker::{Context, Env, Method, Request, Response, event};
 
 #[event(fetch)]
@@ -23,11 +23,6 @@ async fn respond(request: &Request, env: &Env) -> Result<Response> {
         (Method::Get, ["health"]) => health(env).await,
         _ => Err(error::not_found()),
     }
-}
-
-#[derive(Serialize)]
-struct Health {
-    ok: bool,
 }
 
 /// Checks that the Worker runs and that its database has tables.

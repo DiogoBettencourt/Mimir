@@ -1,0 +1,18 @@
+[package]
+name = "web"
+description = "Interface for Mimir"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+console_error_panic_hook = "0.1"
+# The version that Leptos uses, so that the app contains it only once.
+gloo-net = { version = "0.6", default-features = false, features = ["http", "json"] }
+leptos = { version = "0.8", features = ["csr"] }
+leptos_router = "0.8"
+serde = "1"
+shared = { path = "../shared" }

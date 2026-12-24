@@ -12,6 +12,5 @@ publish.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
-serde = { version = "1", features = ["derive"] }
 shared = { path = "../shared" }
 worker = { version = "0.9", features = ["d1"] }

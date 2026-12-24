@@ -20,7 +20,7 @@ updates:
       actions:
         patterns: ["*"]
   - package-ecosystem: npm
-    directories: [/api, /map3d/browser-test]
+    directories: [/api, /map3d/browser-test, /web/browser-test]
     schedule:
       interval: monthly
     cooldown:

@@ -39,7 +39,7 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
         if: ${{ !cancelled() }}
       # The code that only exists in the browser.
-      - run: cargo clippy --locked -p map3d --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo clippy --locked -p map3d -p web --target wasm32-unknown-unknown -- -D warnings
         if: ${{ !cancelled() }}
       - run: cargo test --locked --workspace
         if: ${{ !cancelled() }}
@@ -114,6 +114,44 @@ jobs:
       - run: npm test
         working-directory: api
 
+  web:
+    name: Web app build and browser test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cache/trunk
+            target
+          key: web-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '**/Cargo.toml', 'Cargo.lock') }}
+          restore-keys: web-${{ runner.os }}-
+      - run: rustup toolchain install
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        with:
+          tool: trunk@0.22.3
+          fallback: none
+      # Also downloads the matching wasm-bindgen, and wasm-opt.
+      - run: trunk build --release --locked
+        id: build
+        working-directory: web
+      - run: npm ci --ignore-scripts
+        working-directory: web/browser-test
+      - run: npm test
+        working-directory: web/browser-test
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: web-pictures
+          path: web/browser-test/pictures/
+          if-no-files-found: ignore
+          retention-days: 7
+
   dependencies:
     name: Dependencies
     runs-on: ubuntu-24.04
@@ -177,7 +215,7 @@ jobs:
   all:
     name: All checks
     if: ${{ always() }}
-    needs: [rust, map, server, dependencies, files]
+    needs: [rust, map, server, web, dependencies, files]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:

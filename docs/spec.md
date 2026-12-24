@@ -23,7 +23,7 @@ Out of scope:
 | Images | Cloudflare R2 |
 | Sign-in | Discord OAuth |
 
-The repository is a Cargo workspace with four crates: `shared` (types and rules), `web`, `map3d` and `api`. So far `web` is missing.
+The repository is a Cargo workspace with four crates: `shared` (types and rules), `web`, `map3d` and `api`.
 
 Free-tier limits to design around:
 
@@ -92,7 +92,7 @@ Free-tier limits to design around:
 
 ### Look and feel
 
-- Cogitator terminal style with a boot-up screen, planet scans and sound that can be muted.
+- Cogitator terminal style in near-black, orange and off-white, with a boot-up screen, planet scans and sound that can be muted.
 - Readable and usable on a phone first.
 
 ## Data and rules

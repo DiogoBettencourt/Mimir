@@ -4,12 +4,14 @@
 
 mod campaign;
 mod error;
+mod health;
 mod lore;
 mod map;
 mod planet;
 
 pub use campaign::{Campaign, Membership, Template, User};
 pub use error::{ApiError, ErrorCode};
+pub use health::Health;
 pub use lore::{LoreEntry, LoreKind, Visibility};
 pub use map::{Faction, Route, System};
 pub use planet::{Planet, PlanetKind};
