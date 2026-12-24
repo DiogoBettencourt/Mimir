@@ -1,0 +1,9 @@
+[build]
+target = "index.html"
+
+[serve]
+port = 8080
+
+# The API, from `wrangler dev` in `api`.
+[[proxy]]
+backend = "http://localhost:8787/api"

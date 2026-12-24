@@ -46,7 +46,7 @@ Locally these go in `api/.dev.vars`, which must stay out of git. For the deploye
 
 ## Run
 
-`web/dist/` must exist before the Worker starts, so [build `web`](../web/README.md#build) once first. Until `web` exists, any `index.html` in that folder will do. Then, from `api/`:
+`web/dist/` must exist before the Worker starts, so [build `web`](../web/README.md#build) once first. Then, from `api/`:
 
 ```sh
 npm ci --ignore-scripts

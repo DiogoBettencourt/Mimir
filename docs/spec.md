@@ -23,7 +23,7 @@ Out of scope:
 | Images | Cloudflare R2 |
 | Sign-in | Discord OAuth |
 
-The repository is a Cargo workspace with four crates: `shared` (types and rules), `web`, `map3d` and `api`. So far `web` is missing.
+The repository is a Cargo workspace with four crates: `shared` (types and rules), `web`, `map3d` and `api`.
 
 Free-tier limits to design around:
 
