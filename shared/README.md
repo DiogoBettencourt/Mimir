@@ -2,7 +2,7 @@
 
 Types and game rules used by [`web`](../web/README.md), [`map3d`](../map3d/README.md) and [`api`](../api/README.md).
 
-> **Status: not built yet.** This describes what the crate will hold.
+> **Status: started.** Only the planet record and planet types that [`map3d`](../map3d/README.md) needs exist so far. The rest describes what the crate will hold.
 
 ## What belongs here
 

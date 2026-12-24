@@ -1,0 +1,17 @@
+[workspace]
+members = ["map3d", "shared"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.97.1"
+license = "MIT"
+repository = "https://github.com/DiogoBettencourt/Mimir"
+publish = false
+
+# One unit with full link-time optimisation gives the smallest and fastest file for browsers.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"

@@ -37,7 +37,8 @@ backend = "http://localhost:8787/api"
 [Build `map3d`](../map3d/README.md#build) first. `index.html` copies its output into the finished site:
 
 ```html
-<link data-trunk rel="copy-dir" href="../map3d/pkg" data-target-path="map3d" />
+<link data-trunk rel="copy-dir" href="../map3d/pkg" data-target-path="map3d/pkg" />
+<link data-trunk rel="copy-file" href="../map3d/worker.js" data-target-path="map3d" />
 ```
 
 Then, from `web/`:
