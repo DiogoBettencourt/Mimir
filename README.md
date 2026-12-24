@@ -113,7 +113,17 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-Game logic belongs in `shared` so that it can be tested without a browser or a Cloudflare account. The [Checks workflow](.github/workflows/checks.yml) runs the same commands on every pull request, builds `map3d` for the browser and fails if a hosted file reaches 25 MiB.
+Game logic belongs in `shared` so that it can be tested without a browser or a Cloudflare account. GitHub Actions runs these checks on every pull request:
+
+| Check | What it catches |
+| --- | --- |
+| Formatting, Clippy and tests | The commands above, and Clippy for the browser code |
+| Map build, size and browser test | A map that does not build, takes more than 300 kB, or does not [load and draw in Chrome](map3d/README.md#test) |
+| Dependencies | Licences that do not fit, unknown sources and, when dependencies change, known vulnerabilities. The rules are in [`deny.toml`](deny.toml) |
+| Workflows and links | Mistakes and security problems in the workflows, and broken links between these documents |
+| All checks | Passes only if all of the above did. It is the only one that the `Main` ruleset needs to require, so add new jobs of the [Checks workflow](.github/workflows/checks.yml) to its `needs` list |
+
+Every Monday, the [Weekly checks](.github/workflows/weekly.yml) look for new vulnerabilities and test the map in Firefox and in WebKit, the engine of Safari. Dependabot suggests updates once a month.
 
 ## Deployment
 

@@ -2,3 +2,5 @@ target/
 map3d/pkg/
 web/dist/
 api/.dev.vars
+node_modules/
+map3d/browser-test/pictures/
