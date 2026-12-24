@@ -30,6 +30,10 @@ Database access, network calls, interface code and rendering belong in the other
 | LoreEntry, Event | Text, author, links, visibility |
 | Reward | Renown, resources, relics, achievements |
 
+## Starter map
+
+[`starter.rs`](src/starter.rs) has the map that a Conquest campaign starts from: 9 systems, 19 planets, 12 routes and 4 factions, all of them original. Each faction holds one system at the edge with two planets, and all four are as far from the middle. The tests check this.
+
 ## Rules
 
 - A round moves through four states, and any player can advance it: orders, reveal, battles, resolved.

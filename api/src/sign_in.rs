@@ -117,15 +117,20 @@ async fn finish(request: &Request, env: &Env) -> std::result::Result<String, Fai
         None => {
             let invite = attempt
                 .invite
+                .as_deref()
                 .ok_or(Failure::Problem(SignInProblem::InviteNeeded))?;
             if !may_guess(&database, &person).await? {
                 return Err(Failure::Problem(SignInProblem::TooManyGuesses));
             }
-            admit(env, &database, &person, &invite)
+            admit(env, &database, &person, invite)
                 .await?
                 .ok_or(Failure::Problem(SignInProblem::InviteRefused))?
         }
     };
+    if let Some(invite) = &attempt.invite {
+        // Not every code leads into a campaign, and whoever has an account may sign in anyway.
+        invite::join(&database, &user_id, invite).await?;
+    }
     Ok(session::start(&database, &user_id).await?)
 }
 

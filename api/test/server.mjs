@@ -113,8 +113,9 @@ const hash = (text) => createHash("sha256").update(text).digest("base64url");
 const now = () => Math.floor(Date.now() / 1000);
 
 /** Has a player create an invite code. */
-async function invite(cookie) {
-  const response = await post("/api/invites", { headers: { cookie } });
+async function invite(cookie, campaign) {
+  const path = campaign ? `/api/campaigns/${campaign}/invites` : "/api/invites";
+  const response = await post(path, { headers: { cookie } });
   assert.equal(response.status, 200);
   const { code, expires_at } = await response.json();
   assert.match(code, /^([0-9A-HJKMNP-TV-Z]{4}-){3}[0-9A-HJKMNP-TV-Z]{4}$/);
@@ -762,4 +763,142 @@ test("the log comes in pages", async () => {
   assert.ok(second.length > 10);
   assert.equal(new Set([...first, ...second].map(({ id }) => id)).size, first.length + second.length);
   assert.ok(!JSON.stringify(first).includes("number"));
+});
+
+const start = (body, cookie) =>
+  post("/api/campaigns", { headers: cookie ? { cookie } : {}, body: JSON.stringify(body) });
+
+const enter = (code, cookie) =>
+  post("/api/join", { headers: cookie ? { cookie } : {}, body: JSON.stringify({ code }) });
+
+/** Starts a campaign and returns its ID. */
+async function started(name, cookie) {
+  const response = await start({ name }, cookie);
+  assert.equal(response.status, 200);
+  return (await response.json()).id;
+}
+
+const playersOf = async (id, cookie) =>
+  (await read(`campaigns/${id}`, cookie)).players.map(({ name }) => name);
+
+test("a player starts a campaign from the ready-made map", async () => {
+  const { cookies, ids } = await campaigns();
+  const response = await start({ name: " Ember war ", description: " For\nthe gate " }, cookies.ansel);
+  assert.equal(response.status, 200);
+  const campaign = await response.json();
+  assert.equal(campaign.name, "Ember war");
+  assert.equal(campaign.description, "For\nthe gate");
+  assert.equal(campaign.template, "conquest");
+  assert.deepEqual(await read(`campaigns/${campaign.id}`, cookies.ansel), {
+    campaign, players: [{ id: ids.ansel, name: "Ansel" }],
+  });
+  assert.equal((await read("campaigns", cookies.ansel))[0].id, campaign.id);
+
+  const map = await read(`campaigns/${campaign.id}/map`, cookies.ansel);
+  const sizes = Object.fromEntries(Object.entries(map).map(([name, all]) => [name, all.length]));
+  assert.deepEqual(sizes, { factions: 4, systems: 9, planets: 19, routes: 12 });
+  const held = map.planets.filter(({ controller_id }) => controller_id);
+  assert.equal(held.length, 8);
+  // A second campaign gets things of its own.
+  const other = await read(`campaigns/${await started("Another", cookies.ansel)}/map`, cookies.ansel);
+  assert.ok(!map.planets.some(({ id }) => other.planets.some((planet) => planet.id === id)));
+
+  await assertError(await get(`campaigns/${campaign.id}/map`, cookies.bram), 404, "not_found");
+});
+
+test("a campaign that cannot be started leaves nothing behind", async () => {
+  const { cookies } = await campaigns();
+  const before = await count("campaigns");
+  for (const body of [{}, { name: " " }, { name: "x".repeat(101) }, { name: "x", description: "x".repeat(1001) }]) {
+    await assertError(await start(body, cookies.ansel), 400, "invalid");
+  }
+  await assertError(await start({ name: "x" }), 401, "signed_out");
+  assert.equal(await count("campaigns"), before);
+});
+
+test("the settings can be edited one by one, and each edit undone", async () => {
+  const { cookies } = await campaigns();
+  const id = await started("Settings", cookies.ansel);
+  const edit = (body) => post(`/api/campaigns/${id}`, {
+    method: "PATCH", headers: { cookie: cookies.ansel }, body: JSON.stringify(body),
+  });
+  assert.equal((await edit({ description: "First" })).status, 204);
+  assert.equal((await edit({ name: "Renamed" })).status, 204);
+  await assertError(await edit({ description: "x".repeat(1001) }), 400, "invalid");
+  const [, described] = await read(`campaigns/${id}/changes`, cookies.ansel);
+  assert.deepEqual(described.fields, ["description"]);
+  const undone = await post(`/api/campaigns/${id}/changes/${described.id}/undo`, {
+    headers: { cookie: cookies.ansel },
+  });
+  assert.equal(undone.status, 204);
+  const { campaign } = await read(`campaigns/${id}`, cookies.ansel);
+  assert.deepEqual([campaign.name, campaign.description], ["Renamed", ""]);
+});
+
+test("a campaign code brings one player in", async () => {
+  const { cookies } = await campaigns();
+  const id = await started("Join", cookies.ansel);
+  const code = await invite(cookies.ansel, id);
+  // A member does not use it up.
+  assert.equal((await enter(code, cookies.ansel)).status, 200);
+  const joined = await enter(` ${code.toLowerCase()}`, cookies.bram);
+  assert.deepEqual(await joined.json(), { campaign_id: id });
+  assert.deepEqual(await playersOf(id, cookies.bram), ["Ansel", "bram"]);
+  // Again, as after a lost answer.
+  assert.equal((await enter(code, cookies.bram)).status, 200);
+  await assertError(await enter(code, cookies.cato), 404, "not_found");
+  assert.deepEqual(await playersOf(id, cookies.ansel), ["Ansel", "bram"]);
+});
+
+test("codes that lead into no campaign, or no longer do, bring nobody in", async () => {
+  const { cookies } = await campaigns();
+  const id = await started("Closed", cookies.ansel);
+  const plain = await invite(cookies.ansel);
+  await assertError(await enter(plain, cookies.bram), 404, "not_found");
+  const expired = await invite(cookies.ansel, id);
+  await database.prepare("UPDATE invites SET expires_at = ? WHERE campaign_id = ?").bind(now() - 1, id).run();
+  for (const code of [expired, "", "wrong", "x".repeat(300)]) {
+    await assertError(await enter(code, cookies.bram), 404, "not_found");
+  }
+  await assertError(await enter(5, cookies.bram), 400, "invalid");
+  await assertError(await enter(expired), 401, "signed_out");
+  // The plain code still works for what it is for.
+  assert.ok((await openInvites(cookies.ansel)).some(({ hint }) => plain.startsWith(hint)));
+});
+
+test("two players cannot join with the same code at the same time", async () => {
+  const { cookies } = await campaigns();
+  const id = await started("Race", cookies.ansel);
+  const code = await invite(cookies.ansel, id);
+  const responses = await Promise.all([cookies.bram, cookies.cato].map((c) => enter(code, c)));
+  assert.deepEqual(responses.map(({ status }) => status).sort(), [200, 404]);
+  assert.equal((await playersOf(id, cookies.ansel)).length, 2);
+});
+
+test("a campaign code also signs in: with a new account, or an old one", async () => {
+  const { cookies } = await campaigns();
+  await forgetGuesses();
+  const id = await started("Newcomers", cookies.ansel);
+  const erin = { id: "1234567890123456799", username: "erin", global_name: "Erin" };
+  const cookie = session(await signIn(erin, await invite(cookies.ansel, id)));
+  assert.deepEqual(await playersOf(id, cookie), ["Ansel", "Erin"]);
+  const again = session(await signIn(BRAM, await invite(cookies.ansel, id)));
+  assert.deepEqual(await playersOf(id, again), ["Ansel", "Erin", "bram"]);
+});
+
+test("only members see, create and cancel the codes of a campaign", async () => {
+  const { cookies } = await campaigns();
+  const id = await started("Codes", cookies.ansel);
+  await invite(cookies.ansel, id);
+  const path = `campaigns/${id}/invites`;
+  const [open, ...others] = await read(path, cookies.ansel);
+  assert.equal(others.length, 0);
+  assert.ok(!(await openInvites(cookies.ansel)).some((code) => code.id === open.id));
+  await assertError(await get(path, cookies.cato), 404, "not_found");
+  await assertError(await post(`/api/${path}`, { headers: { cookie: cookies.cato } }), 404, "not_found");
+  const remove = (where, cookie) => post(`/api/${where}/${open.id}`, { method: "DELETE", headers: { cookie } });
+  await assertError(await remove(path, cookies.cato), 404, "not_found");
+  await assertError(await remove("invites", cookies.cato), 404, "not_found");
+  assert.equal((await remove(path, cookies.ansel)).status, 204);
+  assert.deepEqual(await read(path, cookies.ansel), []);
 });

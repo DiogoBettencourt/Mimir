@@ -46,10 +46,12 @@ button, .button {
 button:disabled { opacity: .6; cursor: default; }
 button:hover, .button:hover { background: rgb(255 109 31 / 12%); }
 
-input {
+input, textarea {
   width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--dim); border-radius: 3px;
   background: var(--screen); color: var(--ink); font: inherit;
 }
+
+textarea { padding: 10px 12px; resize: vertical; }
 
 .skip { position: fixed; top: -100px; left: 8px; z-index: 2; padding: 10px; background: var(--screen); }
 .skip:focus { top: 8px; }
@@ -99,6 +101,11 @@ main {
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
   padding: 12px 0; border-top: 1px solid var(--line);
 }
+
+.row-link { flex: 1; display: grid; align-content: center; min-height: 44px; overflow-wrap: anywhere; }
+.rows li.faction { justify-content: start; }
+.colour { flex: none; width: 16px; height: 16px; border-radius: 50%; }
+.written { white-space: pre-line; }
 
 .loading { color: var(--dim); }
 .loading::after { content: "█"; margin-left: 4px; color: var(--accent); animation: blink 1s steps(2, jump-none) infinite; }
