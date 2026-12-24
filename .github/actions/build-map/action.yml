@@ -1,0 +1,43 @@
+name: Build the map
+description: Builds map3d for the browser, with the same steps as in map3d/README.md
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          target
+        key: map-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '**/Cargo.toml', 'Cargo.lock') }}
+        restore-keys: map-${{ runner.os }}-
+    # Installs the version in rust-toolchain.toml.
+    - run: rustup toolchain install
+      shell: bash
+    - name: Read the wasm-bindgen version from Cargo.lock
+      id: bindgen
+      shell: bash
+      run: |
+        version=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p}' Cargo.lock)
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+    - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+      with:
+        tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
+        fallback: none
+    - name: Install wasm-opt
+      shell: bash
+      run: >
+        .github/install.sh
+        https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz
+        2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489
+    - run: cargo build --locked -p map3d --release --target wasm32-unknown-unknown
+      shell: bash
+    - shell: bash
+      run: >
+        wasm-bindgen --target web --out-dir map3d/pkg --out-name map3d
+        target/wasm32-unknown-unknown/release/map3d.wasm
+    - shell: bash
+      run: |
+        wasm-opt -Oz --output map3d/pkg/map3d_opt.wasm map3d/pkg/map3d_bg.wasm
+        mv map3d/pkg/map3d_opt.wasm map3d/pkg/map3d_bg.wasm

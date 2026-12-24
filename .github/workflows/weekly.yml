@@ -1,0 +1,70 @@
+name: Weekly checks
+
+# Slow checks, and checks that can fail without a change to the code. GitHub sends an email when
+# a scheduled run fails.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/weekly.yml
+      - .github/actions/build-map/**
+      - map3d/browser-test/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  vulnerabilities:
+    name: Known vulnerabilities
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        with:
+          tool: cargo-deny
+          fallback: none
+      - run: cargo deny --locked check advisories
+      - run: npm audit
+        if: ${{ !cancelled() }}
+        working-directory: map3d/browser-test
+
+  browsers:
+    name: Map in ${{ matrix.browser }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # WebKit is the engine of Safari.
+        browser: [firefox, webkit]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-map
+      - run: npm ci --ignore-scripts
+        working-directory: map3d/browser-test
+      - run: npx playwright-core install --with-deps ${{ matrix.browser }}
+        working-directory: map3d/browser-test
+      # Firefox needs a screen, and this provides one.
+      - run: xvfb-run --auto-servernum npm test -- ${{ matrix.browser }}
+        working-directory: map3d/browser-test
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: map-pictures-${{ matrix.browser }}
+          path: map3d/browser-test/pictures/
+          if-no-files-found: ignore
+          retention-days: 7

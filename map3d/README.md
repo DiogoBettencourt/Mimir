@@ -34,7 +34,7 @@ The map skips frames on fast screens to save battery, so a 120 Hz screen shows 6
 | Target | Limit | State |
 | --- | --- | --- |
 | Speed | At least 30 frames per second on the test phone, a Nothing Phone 2a in its Android browser | Met: 60 on 24 December 2026, the most the map draws on its 120 Hz screen |
-| Size | Every hosted file under 25 MiB | Met |
+| Size | Everything the map downloads under 300 kB in total, and every hosted file under Cloudflare's 25 MiB | Met: 211 kB |
 
 Sizes on 24 December 2026, after the [build steps](#build) below:
 
@@ -87,6 +87,16 @@ cargo clippy -p map3d --target wasm32-unknown-unknown -- -D warnings
 ```
 
 One test compares generated planets with recorded checksums, because a campaign's planets must never change by accident.
+
+The browser test opens the [built map](#build) in Chrome on a phone-sized screen. It checks that every planet appears, that a tap selects one, and that the map recovers when the browser takes the graphics chip away. It needs Node.js:
+
+```sh
+cd map3d/browser-test
+npm ci
+npm test
+```
+
+To use Edge instead, run `npm test -- msedge`. Pictures of what it saw are saved in `pictures/`. On GitHub they are attached to each run of the checks.
 
 ## Open the test page
 
