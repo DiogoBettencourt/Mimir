@@ -1,0 +1,27 @@
+# One pull request a month for each kind of dependency.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      rust:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directories: [/, /.github/actions/build-map]
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /map3d/browser-test
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7

@@ -1,0 +1,28 @@
+# Rules for dependencies, checked by cargo-deny.
+
+[advisories]
+# Vulnerabilities always count. Packages without a maintainer only count when used directly.
+unmaintained = "workspace"
+yanked = "deny"
+
+[licenses]
+# Licences that fit with MIT. Check a new one before adding it.
+allow = [
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+]
+unused-allowed-license = "allow"
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

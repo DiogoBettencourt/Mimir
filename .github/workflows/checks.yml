@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -21,8 +21,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -32,60 +34,131 @@ jobs:
           restore-keys: rust-${{ runner.os }}-
       # Installs the version in rust-toolchain.toml.
       - run: rustup toolchain install
+      # Every check runs even when an earlier one fails, so that one run shows all problems.
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+        if: ${{ !cancelled() }}
       # The code that only exists in the browser.
       - run: cargo clippy --locked -p map3d --target wasm32-unknown-unknown -- -D warnings
+        if: ${{ !cancelled() }}
       - run: cargo test --locked --workspace
+        if: ${{ !cancelled() }}
 
-  wasm:
-    name: WebAssembly build and size
+  map:
+    name: Map build, size and browser test
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      # Must match the wasm-bindgen version in Cargo.lock. The build fails if it does not.
-      WASM_BINDGEN_VERSION: 0.2.130
-      WASM_BINDGEN_SHA256: 9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f
-      BINARYEN_VERSION: version_133
-      BINARYEN_SHA256: 2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489
+      # Everything a visitor downloads for the map. Raise it on purpose, not by accident.
+      LARGEST_SIZE: 300000
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: wasm-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '**/Cargo.toml', 'Cargo.lock') }}
-          restore-keys: wasm-${{ runner.os }}-
-      - run: rustup toolchain install
-      - name: Install wasm-bindgen and wasm-opt
+          persist-credentials: false
+      - uses: ./.github/actions/build-map
+        id: build
+      - name: Check the size
         run: |
-          fetch() {
-            curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/$2" "$1/$2"
-            echo "$3  $RUNNER_TEMP/$2" | sha256sum --check
-            tar --extract --gzip --file "$RUNNER_TEMP/$2" --directory "$RUNNER_TEMP"
-          }
-          bindgen="wasm-bindgen-$WASM_BINDGEN_VERSION-x86_64-unknown-linux-musl"
-          fetch "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$WASM_BINDGEN_VERSION" \
-            "$bindgen.tar.gz" "$WASM_BINDGEN_SHA256"
-          fetch "https://github.com/WebAssembly/binaryen/releases/download/$BINARYEN_VERSION" \
-            "binaryen-$BINARYEN_VERSION-x86_64-linux.tar.gz" "$BINARYEN_SHA256"
-          echo "$RUNNER_TEMP/$bindgen" >> "$GITHUB_PATH"
-          echo "$RUNNER_TEMP/binaryen-$BINARYEN_VERSION/bin" >> "$GITHUB_PATH"
-      # The same steps as in map3d/README.md.
-      - run: cargo build --locked -p map3d --release --target wasm32-unknown-unknown
-      - run: >
-          wasm-bindgen --target web --out-dir map3d/pkg --out-name map3d
-          target/wasm32-unknown-unknown/release/map3d.wasm
-      - run: |
-          wasm-opt -Oz --output map3d/pkg/map3d_opt.wasm map3d/pkg/map3d_bg.wasm
-          mv map3d/pkg/map3d_opt.wasm map3d/pkg/map3d_bg.wasm
-      - name: Check that every hosted file is under 25 MiB
-        run: |
-          ls -l map3d/index.html map3d/worker.js map3d/pkg
-          too_big=$(find map3d/index.html map3d/worker.js map3d/pkg -type f -size +26214399c)
-          if [ -n "$too_big" ]; then
-            echo "::error::These files reach 25 MiB: $too_big"
+          cd map3d
+          files=(index.html worker.js pkg/map3d.js pkg/map3d_bg.wasm)
+          total=$(cat "${files[@]}" | wc --bytes)
+          {
+            echo "| File | Bytes |"
+            echo "| --- | --- |"
+            stat --format '| %n | %s |' "${files[@]}"
+            echo "| Total, at most $LARGEST_SIZE | $total |"
+          } | tee --append "$GITHUB_STEP_SUMMARY"
+          if [ "$total" -gt "$LARGEST_SIZE" ]; then
+            echo "::error::The map takes $total bytes. The limit is $LARGEST_SIZE."
             exit 1
           fi
+      - run: npm ci --ignore-scripts
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: map3d/browser-test
+      # Uses the Chrome that is already on GitHub's computers.
+      - run: npm test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: map3d/browser-test
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: map-pictures
+          path: map3d/browser-test/pictures/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  dependencies:
+    name: Dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Also the commit before, to see what changed.
+          fetch-depth: 2
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        with:
+          tool: cargo-deny
+          fallback: none
+      - name: Check licences and sources
+        run: cargo deny --locked check licenses bans sources
+      # A newly found vulnerability must not block unrelated work. The weekly checks find those.
+      - name: Check for known vulnerabilities if dependencies changed
+        if: ${{ !cancelled() }}
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- Cargo.lock deny.toml; then
+            echo "No changes."
+          else
+            cargo deny --locked check advisories
+          fi
+
+  files:
+    name: Workflows and links
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        with:
+          tool: zizmor
+          fallback: none
+      - name: Install actionlint and lychee
+        run: |
+          .github/install.sh \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
+            8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          .github/install.sh \
+            https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-unknown-linux-musl.tar.gz \
+            73657a111819a30c47c08352896796f23d64e4eb2b3ed39b6d32149241566fc5
+      - name: Check the workflows for mistakes
+        run: actionlint
+      - name: Check the scripts for mistakes
+        if: ${{ !cancelled() }}
+        run: shellcheck .github/install.sh
+      - name: Check the workflows for security problems
+        if: ${{ !cancelled() }}
+        run: zizmor --offline --min-severity medium .github
+      # Links to other websites are left out, because those can fail for reasons of their own.
+      - name: Check links between files and headings
+        if: ${{ !cancelled() }}
+        run: lychee --offline --include-fragments --no-progress '**/*.md'
+
+  # The only check that the ruleset of the main branch needs to require.
+  all:
+    name: All checks
+    if: ${{ always() }}
+    needs: [rust, map, dependencies, files]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Check that everything passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done
