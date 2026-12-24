@@ -1,0 +1,48 @@
+# shared
+
+Types and game rules used by [`web`](../web/README.md), [`map3d`](../map3d/README.md) and [`api`](../api/README.md).
+
+> **Status: not built yet.** This describes what the crate will hold.
+
+## What belongs here
+
+- The records passed between the API and the browser.
+- Every game rule: round progress, battle outcomes, territory, XP, Renown, resources and catch-up bonuses.
+- Tests for those rules.
+
+Database access, network calls, interface code and rendering belong in the other crates. This crate must compile both natively, for tests, and to `wasm32-unknown-unknown`.
+
+## Records
+
+| Record | Main fields |
+| --- | --- |
+| User, Membership | Discord ID, name, campaign |
+| Campaign | Template, enabled modules, current round |
+| Faction, Team | Name, colour, owner, KTDash link |
+| Operative | XP, scars, kills, status |
+| System, Planet, Route | Position, seed, planet type, controller, visibility |
+| Round, Order | State, player, action, target |
+| Mission | Type, objectives, scoring, consequences |
+| PoolEntry | Kind (mission, twist, secret objective or Nemesis plan), author, content, drawn, revealed |
+| Battle | Mission, planet, players, result, confirmation |
+| LoreEntry, Event | Text, author, links, visibility |
+| Reward | Renown, resources, relics, achievements |
+
+## Rules
+
+- A round moves through four states, and any player can advance it: orders, reveal, battles, resolved.
+- Orders are attack, defence or downtime. Downtime actions are recover, train, scavenge and spy.
+- Orders stay hidden from other players until reveal.
+- Pool entries are drawn at random from those not yet used. The random value is passed in, so tests can repeat a draw.
+- A mission chosen by a player replaces the drawn one, at any time before the battle is played. An unrevealed drawn mission returns to the pool.
+- A battle changes territory or rewards only after a player other than the one who reported it confirms it.
+- Every campaign change produces a log entry, with who made it, so any player can undo it and the map can be replayed.
+- Reward values are campaign data that any player can edit, not constants in the code.
+
+## Test
+
+From the repository root:
+
+```sh
+cargo test -p shared
+```
