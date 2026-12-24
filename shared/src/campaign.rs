@@ -29,6 +29,20 @@ pub struct Campaign {
     pub created_at: i64,
 }
 
+/// A player as the others in the campaign see them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Player {
+    pub id: String,
+    pub name: String,
+}
+
+/// A campaign with everyone who plays in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CampaignDetails {
+    pub campaign: Campaign,
+    pub players: Vec<Player>,
+}
+
 /// Makes a user a player in a campaign. There are no roles.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Membership {

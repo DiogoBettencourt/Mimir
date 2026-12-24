@@ -169,10 +169,10 @@ test("the database refuses rows that point to nothing", async () => {
   await assert.rejects(insert.run(), /FOREIGN KEY/);
 });
 
-test("unknown API addresses and methods are errors, not the web app", async () => {
-  await assertError(await server.fetch("/api/"), 404, "not_found");
-  await assertError(await server.fetch("/api/nothing/here"), 404, "not_found");
-  await assertError(await post("/api/health"), 404, "not_found");
+test("without an account, unknown API addresses are like all others", async () => {
+  await assertError(await server.fetch("/api/"), 401, "signed_out");
+  await assertError(await server.fetch("/api/nothing/here"), 401, "signed_out");
+  await assertError(await post("/api/health"), 401, "signed_out");
 });
 
 test("other addresses give the web files, or else the web app", async () => {
@@ -422,4 +422,137 @@ test("signing out ends the session of this browser only", async () => {
   await assertError(await me(here), 401, "signed_out");
   assert.equal((await me(elsewhere)).status, 200);
   assert.equal((await post("/api/auth/sign-out")).status, 204);
+});
+
+/** Adds a row to a table. */
+const add = (table, row) =>
+  database
+    .prepare(
+      `INSERT INTO ${table} (${Object.keys(row)}) VALUES (${Object.keys(row).map(() => "?")})`,
+    )
+    .bind(...Object.values(row))
+    .run();
+
+/** Ansel, Bram and Dara play in "ours", and Cato in "theirs". Returns their session cookies. */
+async function campaigns() {
+  const people = { ansel: ANSEL, bram: BRAM, cato: CATO, dara: DARA };
+  const cookies = {};
+  const ids = {};
+  for (const [name, person] of Object.entries(people)) {
+    // Only one of Cato and Dara has an account by now.
+    const code = cookies.ansel ? await invite(cookies.ansel) : "";
+    cookies[name] = session(await signIn(person, code));
+    ids[name] = (await (await me(cookies[name])).json()).id;
+  }
+  if (await database.prepare("SELECT 1 FROM campaigns").first()) return { cookies, ids };
+
+  for (const id of ["ours", "theirs"]) {
+    await add("campaigns", { id, name: `The ${id} war`, template: "conquest", created_at: 1 });
+    await add("systems", { id: `${id}-system`, campaign_id: id, name: "Gate", x: 1, y: 0, z: 2.5 });
+    await add("systems", { id: `${id}-other`, campaign_id: id, name: "Reach", x: 0, y: 0, z: 0 });
+    await add("factions", { id: `${id}-faction`, campaign_id: id, name: "Guard", colour: "#ffb040" });
+    await add("routes", { campaign_id: id, system_a_id: `${id}-other`, system_b_id: `${id}-system` });
+    await add("planets", {
+      id: `${id}-planet`, campaign_id: id, system_id: `${id}-system`, controller_id: null,
+      name: "Hoarfall", kind: "ice", seed: 4294967295, x: 0, y: 0, z: 1, radius: 1,
+    });
+  }
+  for (const [name, id] of Object.entries(ids)) {
+    const campaign_id = name === "cato" ? "theirs" : "ours";
+    await add("memberships", { campaign_id, user_id: id, joined_at: 1 });
+  }
+  const entry = (id, campaign_id, author_id, visibility, shared_with_id = null) =>
+    add("lore_entries", {
+      id, campaign_id, author_id, visibility, shared_with_id,
+      kind: "relic", title: `Title of ${id}`, body: `Text of ${id}`, created_at: 1, updated_at: 1,
+    });
+  await entry("public", "ours", ids.ansel, "public");
+  await entry("private", "ours", ids.ansel, "private");
+  await entry("shared", "ours", ids.ansel, "private", ids.bram);
+  // Cato is not in the campaign, whatever an entry says.
+  await entry("leaked", "ours", ids.ansel, "private", ids.cato);
+  await entry("elsewhere", "theirs", ids.cato, "public");
+  return { cookies, ids };
+}
+
+const get = (path, cookie) => server.fetch(`/api/${path}`, { headers: cookie ? { cookie } : {} });
+
+async function read(path, cookie) {
+  const response = await get(path, cookie);
+  assert.equal(response.status, 200, path);
+  return response.json();
+}
+
+const CAMPAIGN_ADDRESSES = ["", "/map", "/lore", "/lore/public", "/lore/private"];
+
+test("campaigns are only for players who are signed in", async () => {
+  await campaigns();
+  for (const path of ["campaigns", ...CAMPAIGN_ADDRESSES.map((rest) => `campaigns/ours${rest}`)]) {
+    await assertError(await get(path), 401, "signed_out");
+  }
+});
+
+test("a campaign of others looks like one that does not exist", async () => {
+  const { cookies } = await campaigns();
+  for (const rest of CAMPAIGN_ADDRESSES) {
+    const theirs = await assertError(await get(`campaigns/ours${rest}`, cookies.cato), 404, "not_found");
+    const none = await assertError(await get(`campaigns/none${rest}`, cookies.cato), 404, "not_found");
+    assert.deepEqual(theirs, none);
+  }
+  const list = await read("campaigns", cookies.cato);
+  assert.deepEqual(list.map(({ id }) => id), ["theirs"]);
+});
+
+test("a member sees the campaign, its players and its map, and nothing of others", async () => {
+  const { cookies, ids } = await campaigns();
+  assert.deepEqual((await read("campaigns", cookies.dara)).map(({ id }) => id), ["ours"]);
+
+  const { campaign, players } = await read("campaigns/ours", cookies.dara);
+  assert.equal(campaign.name, "The ours war");
+  assert.deepEqual(players, [
+    { id: ids.ansel, name: "Ansel" },
+    { id: ids.dara, name: "Dara" },
+    { id: ids.bram, name: "bram" },
+  ]);
+
+  const map = await read("campaigns/ours/map", cookies.dara);
+  assert.deepEqual(Object.keys(map).sort(), ["factions", "planets", "routes", "systems"]);
+  assert.equal(map.systems.length, 2);
+  assert.equal(map.planets[0].seed, 4294967295);
+  assert.doesNotMatch(JSON.stringify(map), /theirs/);
+});
+
+test("private lore is only for its author and the player it is shared with", async () => {
+  const { cookies } = await campaigns();
+  const visible = {
+    ansel: ["leaked", "private", "public", "shared"],
+    bram: ["public", "shared"],
+    dara: ["public"],
+  };
+  for (const [name, expected] of Object.entries(visible)) {
+    const list = await read("campaigns/ours/lore", cookies[name]);
+    assert.deepEqual(list.map(({ id }) => id).sort(), expected, name);
+    for (const id of expected) {
+      const entry = await read(`campaigns/ours/lore/${id}`, cookies[name]);
+      assert.equal(entry.body, `Text of ${id}`);
+    }
+  }
+});
+
+test("a hidden entry looks like one that does not exist", async () => {
+  const { cookies } = await campaigns();
+  const none = await assertError(await get("campaigns/ours/lore/none", cookies.dara), 404, "not_found");
+  for (const id of ["private", "shared", "leaked", "elsewhere"]) {
+    const response = await get(`campaigns/ours/lore/${id}`, cookies.dara);
+    assert.deepEqual(await assertError(response, 404, "not_found"), none);
+  }
+});
+
+test("unknown addresses and methods are errors for players too", async () => {
+  const { cookies } = await campaigns();
+  for (const path of ["", "nothing/here", "campaigns/ours/nothing", "campaigns/ours/lore/public/more"]) {
+    await assertError(await get(path, cookies.ansel), 404, "not_found");
+  }
+  const headers = { cookie: cookies.ansel };
+  await assertError(await post("/api/campaigns/ours/map", { headers }), 404, "not_found");
 });

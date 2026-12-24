@@ -20,6 +20,17 @@ pub enum Visibility {
     Private,
 }
 
+/// A lore entry in a list, without its text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoreSummary {
+    pub id: String,
+    pub author_id: String,
+    pub kind: LoreKind,
+    pub title: String,
+    pub visibility: Visibility,
+    pub updated_at: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoreEntry {
     pub id: String,

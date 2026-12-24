@@ -1,9 +1,9 @@
 //! Invite codes, which let players bring in new ones.
 
 use crate::error::{self, Result};
-use crate::{now, secret, session};
-use shared::{NewInvite, OpenInvite};
-use worker::{Env, Request, Response, ResponseBuilder};
+use crate::{now, secret};
+use shared::{NewInvite, OpenInvite, User};
+use worker::{D1Database, Response, ResponseBuilder};
 
 /// 30 days, so that a group that plays once a week has time to use it.
 const SECONDS: i64 = 30 * 24 * 60 * 60;
@@ -12,9 +12,7 @@ const SECONDS: i64 = 30 * 24 * 60 * 60;
 const LETTERS: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 /// The codes that still work. Every player can see and cancel all of them.
-pub async fn list(request: &Request, env: &Env) -> Result<Response> {
-    let database = env.d1("DB")?;
-    session::user(request, &database).await?;
+pub async fn list(database: &D1Database) -> Result<Response> {
     let invites: Vec<OpenInvite> = database
         .prepare(
             "SELECT invites.id, invites.hint, users.name AS created_by, invites.expires_at
@@ -30,9 +28,7 @@ pub async fn list(request: &Request, env: &Env) -> Result<Response> {
 }
 
 /// Creates a code. This is the only time that anyone sees it.
-pub async fn create(request: &Request, env: &Env) -> Result<Response> {
-    let database = env.d1("DB")?;
-    let user = session::user(request, &database).await?;
+pub async fn create(database: &D1Database, user: &User) -> Result<Response> {
     let code = to_code(secret::bytes()?);
     let now = now();
     let expires_at = now + SECONDS;
@@ -45,7 +41,7 @@ pub async fn create(request: &Request, env: &Env) -> Result<Response> {
             secret::random()?.into(),
             hash(&code).into(),
             code[..4].into(),
-            user.id.into(),
+            (&user.id).into(),
             (now as f64).into(),
             (expires_at as f64).into(),
         ])?
@@ -55,9 +51,7 @@ pub async fn create(request: &Request, env: &Env) -> Result<Response> {
 }
 
 /// Cancels a code that nobody has used yet.
-pub async fn cancel(request: &Request, env: &Env, id: &str) -> Result<Response> {
-    let database = env.d1("DB")?;
-    session::user(request, &database).await?;
+pub async fn cancel(database: &D1Database, id: &str) -> Result<Response> {
     let cancelled: Option<String> = database
         .prepare("DELETE FROM invites WHERE id = ? AND used_by_id IS NULL RETURNING id")
         .bind(&[id.into()])?

@@ -11,9 +11,9 @@ mod map;
 mod planet;
 
 pub use access::{Invite, InviteGuess, NewInvite, OpenInvite, Session, SignInProblem};
-pub use campaign::{Campaign, Membership, Template, User};
+pub use campaign::{Campaign, CampaignDetails, Membership, Player, Template, User};
 pub use error::{ApiError, ErrorCode};
 pub use health::Health;
-pub use lore::{LoreEntry, LoreKind, Visibility};
-pub use map::{Faction, Route, System};
+pub use lore::{LoreEntry, LoreKind, LoreSummary, Visibility};
+pub use map::{CampaignMap, Faction, Route, System};
 pub use planet::{Planet, PlanetKind};
