@@ -1,14 +1,14 @@
-/* Cogitator terminal: green text on a dark screen. Phone first. */
+/* Cogitator terminal: off-white and orange on a near-black screen. Phone first. */
 
 :root {
   color-scheme: dark;
-  --screen: #030704;
-  --panel: #07120c;
-  --line: #2c5140;
-  --ink: #c9f5d8;
-  --dim: #8fb8a0;
-  --glow: #5dffa0;
-  --warning: #ffb454;
+  --screen: #0b0a09;
+  --panel: #171411;
+  --line: #54402f;
+  --ink: #f3ede3;
+  --dim: #b8ab9a;
+  --accent: #ff6d1f;
+  --problem: #ff8a8a;
   --bar: 56px;
 }
 
@@ -24,25 +24,25 @@ body {
 /* Faint lines, as on an old screen. They stay behind the text, so that it stays sharp. */
 body::before {
   content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background: repeating-linear-gradient(rgb(93 255 160 / 4%) 0 1px, transparent 1px 4px);
+  background: repeating-linear-gradient(rgb(255 109 31 / 4%) 0 1px, transparent 1px 4px);
 }
 
 h1, h2, p { margin: 0; overflow-wrap: anywhere; }
-h1 { font-size: 24px; line-height: 1.2; color: var(--glow); text-shadow: 0 0 12px rgb(93 255 160 / 40%); }
+h1 { font-size: 24px; line-height: 1.2; color: var(--accent); text-shadow: 0 0 12px rgb(255 109 31 / 40%); }
 /* The empty text keeps screen readers from reading the sign aloud. */
 h1::before { content: "> " / ""; color: var(--dim); }
 h2 { font-size: 18px; line-height: 1.3; }
 
-a { color: var(--glow); }
-:focus-visible { outline: 2px solid var(--glow); outline-offset: 2px; }
+a { color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Only receives focus from the link that skips to it. */
 main:focus { outline: none; }
 
 button {
-  min-height: 44px; padding: 0 16px; border: 1px solid var(--glow); border-radius: 3px;
-  background: transparent; color: var(--glow); font: inherit; cursor: pointer;
+  min-height: 44px; padding: 0 16px; border: 1px solid var(--accent); border-radius: 3px;
+  background: transparent; color: var(--accent); font: inherit; cursor: pointer;
 }
-button:hover { background: rgb(93 255 160 / 12%); }
+button:hover { background: rgb(255 109 31 / 12%); }
 
 .skip { position: fixed; top: -100px; left: 8px; z-index: 2; padding: 10px; background: var(--screen); }
 .skip:focus { top: 8px; }
@@ -64,7 +64,7 @@ nav a {
 }
 nav a:hover { color: var(--ink); }
 nav a:focus-visible { outline-offset: -4px; }
-nav a[aria-current="page"] { color: var(--glow); border-top-color: var(--glow); }
+nav a[aria-current="page"] { color: var(--accent); border-top-color: var(--accent); }
 
 main {
   display: grid; gap: 16px; max-width: 72ch; margin: 0 auto;
@@ -78,11 +78,11 @@ main {
 .panel button { margin-top: 8px; }
 .empty { border-style: dashed; }
 .empty p { color: var(--dim); }
-.problem { border-color: var(--warning); }
-.problem h2 { color: var(--warning); }
+.problem { border-color: var(--problem); }
+.problem h2 { color: var(--problem); }
 
 .loading { color: var(--dim); }
-.loading::after { content: "█"; margin-left: 4px; color: var(--glow); animation: blink 1s steps(2, jump-none) infinite; }
+.loading::after { content: "█"; margin-left: 4px; color: var(--accent); animation: blink 1s steps(2, jump-none) infinite; }
 @keyframes blink { to { opacity: 0; } }
 
 .centre { display: grid; place-content: center; min-height: 100dvh; padding: 24px; text-align: center; }

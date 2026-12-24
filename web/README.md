@@ -28,7 +28,7 @@ Use `Load` for everything that comes from the API, so that no screen forgets the
 - **No secrets in the browser.** Show what the API returns. Never fetch hidden content and hide it here, because players can read anything the browser receives.
 - **No game rules here.** Use the ones in [`shared`](../shared/README.md).
 
-The look is a cogitator terminal, with a boot-up screen, planet scans and sound that can be muted. Browsers block audio until the user interacts with the page, so start sound only after a tap or click.
+The look is a cogitator terminal in near-black, orange and off-white, with a boot-up screen, planet scans and sound that can be muted. Browsers block audio until the user interacts with the page, so start sound only after a tap or click.
 
 ## Run
 
