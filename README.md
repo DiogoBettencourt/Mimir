@@ -2,7 +2,7 @@
 
 Mimir is an invite-only web app for running Kill Team campaigns with friends. It combines a 3D star map, shared lore, campaign rounds, battle results and operative progression, and is designed to run on free hosting tiers.
 
-> **Status: early prototype.** Only the 3D map prototype in [`map3d`](map3d/README.md) and the types it needs from `shared` exist so far. The other setup, deployment and backup steps below describe the planned layout. They start working as each crate lands, and should be corrected here if the code ends up different.
+> **Status: early prototype.** Only the 3D map prototype in [`map3d`](map3d/README.md), the first [database tables](api/migrations) and their types in [`shared`](shared/README.md) exist so far. The other setup, deployment and backup steps below describe the planned layout. They start working as each crate lands, and should be corrected here if the code ends up different.
 
 ## What it does
 
@@ -61,7 +61,7 @@ The [technical spec](docs/spec.md) describes every planned feature. Data lives i
 ### Requirements
 
 - [Rust](https://www.rust-lang.org/tools/install) through rustup, which installs the version pinned in [`rust-toolchain.toml`](rust-toolchain.toml)
-- [Node.js](https://nodejs.org/) 22.19 or newer, to run Wrangler, Cloudflare's command-line tool
+- [Node.js](https://nodejs.org/) 22.19 or newer, to run the database tests and Wrangler, Cloudflare's command-line tool
 - [Binaryen](https://github.com/WebAssembly/binaryen), which provides `wasm-opt`
 - On Windows, the C++ build tools that Rust [needs for linking](https://rust-lang.github.io/rustup/installation/windows-msvc.html). Any edition of Visual Studio with the "Desktop development with C++" workload has them. For `map3d` and `shared`, Rust's GNU version also works and needs no Visual Studio: run `rustup set default-host x86_64-pc-windows-gnu` before installing the toolchain.
 - A Discord account, to create the sign-in application
@@ -241,6 +241,8 @@ Milestone 0 also has [speed and size targets](map3d/README.md#targets). Both are
 | A setup code admits the first account | Invite codes come from existing players, so the first one needs another way in |
 | The app draws story content from a shared secret pool | Everyone can contribute, and nobody has to know what comes next |
 | Players can choose a mission instead of the drawn one | A group can play the mission it wants without restarting its campaign |
+| Database IDs are random text | Numbers that count up would reveal how many hidden entries exist |
+| The database refuses to delete something that is still in use | Deleting related rows along with it would leave changes that the log cannot undo |
 | Wrangler manages Cloudflare | workers-rs uses it, and it can export D1 |
 
 ### Open questions

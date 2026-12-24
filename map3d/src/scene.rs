@@ -42,7 +42,7 @@ pub struct Body {
 impl Body {
     fn new(planet: Planet) -> Self {
         Self {
-            position: planet.position.into(),
+            position: Vec3::new(planet.x, planet.y, planet.z),
             radius: planet.radius,
             look: Look::of(planet.kind),
             tilt: Quat::from_rotation_z(0.15 + 0.3 * unit(mix(planet.seed))),
@@ -109,12 +109,18 @@ impl Look {
 
 /// Placeholder map, until the API provides one.
 pub fn bodies() -> Vec<Body> {
-    let body = |name: &str, kind, seed, position, radius| {
+    let body = |name: &str, kind, seed, [x, y, z]: [f32; 3], radius| {
         Body::new(Planet {
+            id: name.to_owned(),
+            campaign_id: String::new(),
+            system_id: String::new(),
+            controller_id: None,
             name: name.to_owned(),
             kind,
             seed,
-            position,
+            x,
+            y,
+            z,
             radius,
         })
     };
