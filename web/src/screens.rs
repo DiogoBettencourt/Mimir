@@ -42,6 +42,9 @@ fn explain(problem: SignInProblem) -> &'static str {
         SignInProblem::InviteRefused => {
             "This invite code does not work. It may be mistyped, used or expired."
         }
+        SignInProblem::TooManyGuesses => {
+            "You have tried too many invite codes. Wait an hour, then try again."
+        }
         SignInProblem::Failed => "Something went wrong between Mimir and Discord. Try again.",
     }
 }
@@ -51,6 +54,11 @@ pub fn Home() -> impl IntoView {
     view! {
         <Screen title="Terminal">
             <Load what="the server's state" from=health show=connected />
+            <section class="panel">
+                <h2>"Players"</h2>
+                <p>"New players need an invite code."</p>
+                <A href="/invites" attr:class="button">"Invite a player"</A>
+            </section>
             <Account />
         </Screen>
     }

@@ -2,9 +2,11 @@
 
 mod api;
 mod components;
+mod invites;
 mod screens;
 
 use components::Load;
+use invites::Invites;
 use leptos::prelude::*;
 use leptos_router::components::{A, Redirect, Route, Router, Routes};
 use leptos_router::path;
@@ -72,6 +74,7 @@ fn enter(user: Option<User>) -> impl IntoView {
             <Route path=path!("/") view=Home />
             <Route path=path!("/map") view=Map />
             <Route path=path!("/codex") view=Codex />
+            <Route path=path!("/invites") view=Invites />
             <Route path=path!("/sign-in") view=|| view! { <Redirect path="/" /> } />
         </Routes>
     }

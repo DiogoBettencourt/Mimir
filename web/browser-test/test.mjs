@@ -45,7 +45,7 @@ before(async () => {
   const index = await readFile(new URL("index.html", APP));
   server = createServer(async (request, response) => {
     const { pathname } = new URL(request.url, "http://localhost");
-    if (pathname.startsWith("/api/")) return api[pathname.slice(5)](response, request);
+    if (pathname.startsWith("/api/")) return (api[`${request.method} ${pathname.slice(5)}`] ?? api[pathname.slice(5)])(response, request);
     try {
       const file = await readFile(new URL(`.${pathname}`, APP));
       return response.writeHead(200, { "content-type": TYPES[extname(pathname)] }).end(file);
@@ -88,7 +88,7 @@ async function inspect(name) {
   await page.setViewportSize({ width: 320, height: 568 });
   const { wide, small } = await page.evaluate(() => ({
     wide: document.documentElement.scrollWidth > innerWidth,
-    small: [...document.querySelectorAll("button, input, nav a")]
+    small: [...document.querySelectorAll("button, .button, input, nav a")]
       .filter((element) => Math.min(element.offsetWidth, element.offsetHeight) < 44)
       .map(({ textContent }) => textContent),
   }));
@@ -241,6 +241,47 @@ test("signing out leads to the sign-in screen, or says why not", async () => {
   };
   await button.tap();
   await heading("Sign in", 1).waitFor();
+  assert.deepEqual(problems, []);
+});
+
+test("a player creates, copies and cancels invite codes", async () => {
+  const code = "A1B2-C3D4-E5F6-G7H8";
+  const expires_at = Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60 - 60;
+  let open = [];
+  api["GET invites"] = (response) => send(response, 200, open);
+  api["POST invites"] = (response) => {
+    open = [{ id: "one", hint: "A1B2", created_by: "Ansel", expires_at }];
+    send(response, 200, { code, expires_at });
+  };
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto(address);
+  await page.getByRole("link", { name: "Invite a player" }).tap();
+  await heading("Invites", 1).waitFor();
+  await page.getByText("There are none.").waitFor();
+
+  await page.getByRole("button", { name: "Create a code" }).tap();
+  await page.getByText(code).waitFor();
+  await page.getByText("By Ansel, 6 days left").waitFor();
+  await inspect("invites");
+  await page.getByRole("button", { name: "Copy the code" }).tap();
+  await page.getByText("Copied.").waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), code);
+
+  const gone = { code: "not_found", message: "This code is already used or cancelled." };
+  api["DELETE invites/one"] = (response) => send(response, 404, gone);
+  const cancel = page.getByRole("button", { name: "Cancel the code A1B2" });
+  await cancel.tap();
+  await page.getByRole("alert").getByText(gone.message).waitFor();
+  api["DELETE invites/one"] = (response) => {
+    open = [];
+    response.writeHead(204).end();
+  };
+  await cancel.tap();
+  await page.getByText("There are none.").waitFor();
+
+  api["POST invites"] = (response) => response.writeHead(502).end();
+  await page.getByRole("button", { name: "Create a code" }).tap();
+  await page.getByRole("alert").getByText("The server did not answer.").waitFor();
   assert.deepEqual(problems, []);
 });
 

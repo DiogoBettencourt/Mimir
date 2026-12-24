@@ -38,12 +38,13 @@ a { color: var(--accent); }
 /* Only receives focus from the link that skips to it. */
 main:focus { outline: none; }
 
-button {
+.button { display: inline-grid; place-content: center; text-decoration: none; }
+button, .button {
   min-height: 44px; padding: 0 16px; border: 1px solid var(--accent); border-radius: 3px;
   background: transparent; color: var(--accent); font: inherit; cursor: pointer;
 }
 button:disabled { opacity: .6; cursor: default; }
-button:hover { background: rgb(255 109 31 / 12%); }
+button:hover, .button:hover { background: rgb(255 109 31 / 12%); }
 
 input {
   width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--dim); border-radius: 3px;
@@ -81,7 +82,7 @@ main {
   display: grid; gap: 8px; justify-items: start; padding: 16px;
   border: 1px solid var(--line); border-radius: 3px; background: var(--panel);
 }
-.panel button { margin-top: 8px; }
+.panel > button, .panel > .button { margin-top: 8px; }
 .empty { border-style: dashed; }
 .empty p { color: var(--dim); }
 .problem { border-color: var(--problem); }
@@ -89,6 +90,15 @@ main {
 
 .hint { color: var(--dim); font-size: 14px; }
 .wrong { color: var(--problem); }
+
+.new-code { display: grid; gap: 8px; }
+.code { font-size: 20px; color: var(--accent); user-select: all; }
+
+.rows { width: 100%; margin: 0; padding: 0; list-style: none; }
+.rows li {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 12px 0; border-top: 1px solid var(--line);
+}
 
 .loading { color: var(--dim); }
 .loading::after { content: "█"; margin-left: 4px; color: var(--accent); animation: blink 1s steps(2, jump-none) infinite; }

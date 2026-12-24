@@ -12,12 +12,39 @@ pub struct Session {
 /// An invite code, which admits one new account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Invite {
+    pub id: String,
     pub code_hash: String,
+    /// The first letters of the code, so that players can tell codes apart.
+    pub hint: String,
     pub created_by_id: String,
     pub created_at: i64,
     pub expires_at: i64,
     pub used_by_id: Option<String>,
     pub used_at: Option<i64>,
+}
+
+/// A try at an invite code by someone without an account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InviteGuess {
+    pub discord_id: String,
+    pub guessed_at: i64,
+}
+
+/// An invite code that still works, as players see it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenInvite {
+    pub id: String,
+    pub hint: String,
+    /// The name of a player.
+    pub created_by: String,
+    pub expires_at: i64,
+}
+
+/// An invite code that was just created. Only this answer contains the code itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewInvite {
+    pub code: String,
+    pub expires_at: i64,
 }
 
 /// Why signing in did not work. The API adds its code to the address of the sign-in screen.
@@ -31,16 +58,19 @@ pub enum SignInProblem {
     InviteNeeded,
     /// The invite code is wrong, used or expired.
     InviteRefused,
+    /// Too many codes in a short time.
+    TooManyGuesses,
     /// A fault in the server or in Discord. Its cause is only in the server's log.
     Failed,
 }
 
 impl SignInProblem {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Cancelled,
         Self::Expired,
         Self::InviteNeeded,
         Self::InviteRefused,
+        Self::TooManyGuesses,
         Self::Failed,
     ];
 
@@ -50,6 +80,7 @@ impl SignInProblem {
             Self::Expired => "expired",
             Self::InviteNeeded => "invite_needed",
             Self::InviteRefused => "invite_refused",
+            Self::TooManyGuesses => "too_many_guesses",
             Self::Failed => "failed",
         }
     }

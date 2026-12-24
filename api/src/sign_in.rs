@@ -5,7 +5,9 @@
 
 use crate::discord::{self, Person};
 use crate::error::Result;
-use crate::{cookie, now, secret, session};
+use crate::{cookie, invite, now, secret, session};
+use base64::Engine;
+use base64::prelude::BASE64_URL_SAFE_NO_PAD;
 use shared::SignInProblem;
 use worker::{
     D1Database, Env, Request, Response, ResponseBuilder, Url, console_error, console_warn,
@@ -14,13 +16,24 @@ use worker::{
 /// How long the player can take on Discord's page.
 const ATTEMPT_SECONDS: i64 = 10 * 60;
 
+/// More than any code has. A longer one might not fit in a cookie.
+const LONGEST_CODE: usize = 200;
+
+/// How often someone without an account can try a code in `GUESS_SECONDS`.
+const GUESSES: i32 = 5;
+const GUESS_SECONDS: i64 = 60 * 60;
+
 /// Leads the browser to Discord. The form can contain an invite code.
 pub async fn start(request: &mut Request, env: &Env) -> Result<Response> {
     let invite = match request.form_data().await {
         Ok(form) => form.get_field("invite").unwrap_or_default(),
         Err(_) => String::new(),
     };
-    Ok(leave(request, env, invite.trim()).or_else(|error| {
+    let invite = invite.trim();
+    if invite.len() > LONGEST_CODE {
+        return Ok(back_to_sign_in(SignInProblem::InviteRefused)?);
+    }
+    Ok(leave(request, env, invite).or_else(|error| {
         console_error!("{error}");
         back_to_sign_in(SignInProblem::Failed)
     })?)
@@ -30,7 +43,7 @@ fn leave(request: &Request, env: &Env, invite: &str) -> worker::Result<Response>
     let attempt = Attempt {
         state: secret::random()?,
         verifier: secret::random()?,
-        invite_hash: (!invite.is_empty()).then(|| secret::hash(invite)),
+        invite: (!invite.is_empty()).then(|| invite.to_owned()),
     };
     let page = discord::page(
         env,
@@ -103,8 +116,11 @@ async fn finish(request: &Request, env: &Env) -> std::result::Result<String, Fai
         Some(id) => id,
         None => {
             let invite = attempt
-                .invite_hash
+                .invite
                 .ok_or(Failure::Problem(SignInProblem::InviteNeeded))?;
+            if !may_guess(&database, &person).await? {
+                return Err(Failure::Problem(SignInProblem::TooManyGuesses));
+            }
             admit(env, &database, &person, &invite)
                 .await?
                 .ok_or(Failure::Problem(SignInProblem::InviteRefused))?
@@ -122,6 +138,28 @@ async fn known(database: &D1Database, person: &Person) -> worker::Result<Option<
         .await
 }
 
+/// Counts a try at a code, and says whether it is allowed.
+async fn may_guess(database: &D1Database, person: &Person) -> worker::Result<bool> {
+    let now = now();
+    let statements = vec![
+        database
+            .prepare("DELETE FROM invite_guesses WHERE guessed_at <= ?")
+            .bind(&[((now - GUESS_SECONDS) as f64).into()])?,
+        database
+            .prepare(
+                "INSERT INTO invite_guesses (discord_id, guessed_at)
+                 SELECT ?1, ?2
+                 WHERE (SELECT count(*) FROM invite_guesses WHERE discord_id = ?1) < ?3
+                 RETURNING discord_id",
+            )
+            .bind(&[(&person.id).into(), (now as f64).into(), GUESSES.into()])?,
+    ];
+    #[derive(serde::Deserialize)]
+    struct Guess {}
+    let results = database.batch(statements).await?;
+    Ok(!results[1].results::<Guess>()?.is_empty())
+}
+
 /// Creates an account if the code is an unused invite code, or the setup code while there are no
 /// accounts. Returns its ID.
 ///
@@ -131,11 +169,12 @@ async fn admit(
     env: &Env,
     database: &D1Database,
     person: &Person,
-    code_hash: &str,
+    code: &str,
 ) -> worker::Result<Option<String>> {
     let id = secret::random()?;
     let now = now() as f64;
-    let setup = is_setup_code(env, code_hash);
+    let setup = is_setup_code(env, code);
+    let code_hash = invite::hash(code);
     let statements = vec![
         database
             .prepare(
@@ -153,25 +192,26 @@ async fn admit(
                 (&person.name).into(),
                 now.into(),
                 setup.into(),
-                code_hash.into(),
+                (&code_hash).into(),
             ])?,
         database
             .prepare(
                 "UPDATE invites SET used_by_id = ?1, used_at = ?2
                  WHERE code_hash = ?3 AND EXISTS (SELECT 1 FROM users WHERE id = ?1)",
             )
-            .bind(&[(&id).into(), now.into(), code_hash.into()])?,
+            .bind(&[(&id).into(), now.into(), (&code_hash).into()])?,
     ];
     database.batch(statements).await?;
     // Finds the account too if the same person got in twice at the same time.
     known(database, person).await
 }
 
-fn is_setup_code(env: &Env, code_hash: &str) -> bool {
-    env.secret("SETUP_CODE").is_ok_and(|code| {
-        let code = code.to_string();
-        let code = code.trim();
-        !code.is_empty() && secret::hash(code) == code_hash
+fn is_setup_code(env: &Env, code: &str) -> bool {
+    env.secret("SETUP_CODE").is_ok_and(|setup| {
+        let setup = setup.to_string();
+        let setup = setup.trim();
+        // How long it takes to compare hashes says nothing about the code.
+        !setup.is_empty() && secret::hash(setup) == secret::hash(code)
     })
 }
 
@@ -182,23 +222,25 @@ struct Attempt {
     state: String,
     /// Discord gets its hash first, and wants to see it with the code.
     verifier: String,
-    invite_hash: Option<String>,
+    /// The code itself. If it were the hash, then the hashes in a backup would work as codes.
+    invite: Option<String>,
 }
 
 impl Attempt {
     fn to_text(&self) -> String {
-        let invite_hash = self.invite_hash.as_deref().unwrap_or_default();
-        format!("{}.{}.{invite_hash}", self.state, self.verifier)
+        let invite = BASE64_URL_SAFE_NO_PAD.encode(self.invite.as_deref().unwrap_or_default());
+        format!("{}.{}.{invite}", self.state, self.verifier)
     }
 
     fn from_text(text: &str) -> Option<Self> {
         let mut parts = text.split('.');
         let mut next = || parts.next().map(str::to_owned);
-        let (state, verifier, invite_hash) = (next()?, next()?, next()?);
+        let (state, verifier, invite) = (next()?, next()?, next()?);
+        let invite = String::from_utf8(BASE64_URL_SAFE_NO_PAD.decode(invite).ok()?).ok()?;
         (!state.is_empty()).then_some(Self {
             state,
             verifier,
-            invite_hash: Some(invite_hash).filter(|hash| !hash.is_empty()),
+            invite: Some(invite).filter(|invite| !invite.is_empty()),
         })
     }
 }
@@ -233,16 +275,16 @@ mod tests {
 
     #[test]
     fn an_attempt_survives_its_cookie() {
-        for invite_hash in [None, Some("hash".to_owned())] {
+        for invite in [None, Some("a.code; é".to_owned())] {
             let attempt = Attempt {
                 state: "state".into(),
                 verifier: "verifier".into(),
-                invite_hash,
+                invite,
             };
             assert_eq!(Attempt::from_text(&attempt.to_text()), Some(attempt));
         }
         // Without a state, a callback without one would match.
-        assert_eq!(Attempt::from_text("..hash"), None);
+        assert_eq!(Attempt::from_text("..Y29kZQ"), None);
         assert_eq!(Attempt::from_text("state"), None);
         assert_eq!(Attempt::from_text(""), None);
     }
