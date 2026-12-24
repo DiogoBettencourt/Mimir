@@ -5,6 +5,8 @@
 mod access;
 mod campaign;
 mod cookie;
+#[cfg(debug_login)]
+mod debug;
 mod discord;
 mod error;
 mod invite;
@@ -40,6 +42,13 @@ async fn respond(request: &mut Request, env: &Env) -> Result<Response> {
 
     let path = request.path();
     let parts: Vec<&str> = path.split('/').skip(2).collect();
+    #[cfg(debug_login)]
+    if parts == ["auth", "debug"] && debug::is_local(request) {
+        return match method {
+            Method::Post => debug::sign_in(request, env).await,
+            _ => debug::page(),
+        };
+    }
     match (&method, parts.as_slice()) {
         (Method::Get, ["health"]) => health(env).await,
         (Method::Post, ["auth", "discord"]) => sign_in::start(request, env).await,

@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -23,6 +23,7 @@ let server;
 let database;
 
 before(async () => {
+  delete process.env.MIMIR_DEBUG_LOGIN;
   install();
   web = await mkdtemp(join(tmpdir(), "mimir-web-"));
   await writeFile(join(web, "index.html"), PAGE);
@@ -148,6 +149,15 @@ async function assertError(response, status, code) {
   assert.ok(body.message);
   return body;
 }
+
+test("the debug sign-in is not part of the server", async () => {
+  // This is what `wrangler deploy` would send too. The tests in debug.mjs find the text.
+  const built = await readFile(new URL("../build/index_bg.wasm", import.meta.url));
+  assert.ok(!built.includes("debug sign-in"));
+  assert.ok(!built.includes("Debug code"));
+  // The same answer as for any other address that does not exist.
+  await assertError(await server.fetch("/api/auth/debug"), 401, "signed_out");
+});
 
 test("a fault is reported without its details", async () => {
   // The tables do not exist yet.
