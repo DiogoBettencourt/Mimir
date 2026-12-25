@@ -1,0 +1,173 @@
+//! The campaign's star map, drawn flat.
+
+use crate::api;
+use crate::campaign::Open;
+use crate::components::Load;
+use leptos::prelude::*;
+use shared::{CampaignMap, Faction, Planet, PlanetKind, System};
+
+/// Percent of the chart that stays free at the sides, and above and below, for the names of the
+/// systems.
+const MARGINS: (f32, f32) = (13.0, 8.0);
+
+#[component]
+pub fn StarMap() -> impl IntoView {
+    let open = expect_context::<Open>();
+    Effect::new(move |_| open.set_title("Map"));
+    let description = move || {
+        let text = open.0.with(|open| open.campaign.description.clone());
+        (!text.is_empty()).then(|| view! { <p class="written">{text}</p> })
+    };
+    view! {
+        {description}
+        <Load what="the map" from=move || api::map(open.id()) show=chart />
+    }
+}
+
+fn chart(map: CampaignMap) -> impl IntoView {
+    let place = places(&map.systems);
+    let lines = map.routes.iter().filter_map(|route| {
+        let find = |id: &str| map.systems.iter().position(|system| system.id == id);
+        let (x1, y1) = place[find(&route.system_a_id)?];
+        let (x2, y2) = place[find(&route.system_b_id)?];
+        Some(view! { <line x1=x1 y1=y1 x2=x2 y2=y2 /> })
+    });
+    let lines = lines.collect_view();
+    let selected = RwSignal::new(0);
+    let systems = map.systems.iter().enumerate().map(|(index, system)| {
+        let (x, y) = place[index];
+        let style = format!("left: {x}%; top: {y}%");
+        let colours = colours(&map, system);
+        view! {
+            <button type="button" class="system" style=style
+                aria-pressed=move || (selected.get() == index).to_string()
+                on:click=move |_| selected.set(index)
+            >
+                <span class="star" style:background=colours></span>
+                <span class="label">{system.name.clone()}</span>
+            </button>
+        }
+    });
+    let systems = systems.collect_view();
+    let factions = map.factions.iter().map(|faction| {
+        let held = |planet: &&Planet| planet.controller_id.as_ref() == Some(&faction.id);
+        let count = match map.planets.iter().filter(held).count() {
+            1 => "1 planet".to_owned(),
+            count => format!("{count} planets"),
+        };
+        view! {
+            <li>
+                <span class="colour" style:background-color=faction.colour.clone()></span>
+                <span class="grow">{faction.name.clone()}</span>
+                <span class="end">{count}</span>
+            </li>
+        }
+    });
+    let factions = factions.collect_view();
+    view! {
+        <div class="galaxy">
+            <div class="chart" role="group" aria-label="Star map">
+                <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">{lines}</svg>
+                {systems}
+            </div>
+            <div class="galaxy-side part">
+                <section class="wide" aria-live="polite">
+                    {move || map.systems.get(selected.get()).map(|system| planets(&map, system))}
+                </section>
+                <section class="wide">
+                    <h2>"Factions"</h2>
+                    <ul class="rows">{factions}</ul>
+                </section>
+            </div>
+        </div>
+    }
+}
+
+/// Where the systems go on the chart, in percent from its left and top.
+fn places(systems: &[System]) -> Vec<(f32, f32)> {
+    let range = |value: fn(&System) -> f32| {
+        let values = systems.iter().map(value);
+        let low = values.clone().fold(f32::INFINITY, f32::min);
+        let high = values.fold(f32::NEG_INFINITY, f32::max);
+        (low, high)
+    };
+    let scale = |value: f32, (low, high): (f32, f32), margin: f32| match high - low {
+        size if size > 0.0 => margin + (value - low) / size * (100.0 - 2.0 * margin),
+        _ => 50.0,
+    };
+    let (across, down) = (range(|system| system.x), range(|system| system.z));
+    systems
+        .iter()
+        .map(|system| {
+            (
+                scale(system.x, across, MARGINS.0),
+                scale(system.z, down, MARGINS.1),
+            )
+        })
+        .collect()
+}
+
+fn holder<'a>(map: &'a CampaignMap, planet: &Planet) -> Option<&'a Faction> {
+    let id = planet.controller_id.as_ref()?;
+    map.factions.iter().find(|faction| &faction.id == id)
+}
+
+fn planets_of<'a>(map: &'a CampaignMap, system: &'a System) -> impl Iterator<Item = &'a Planet> {
+    map.planets
+        .iter()
+        .filter(|planet| planet.system_id == system.id)
+}
+
+/// A disc with a slice for each planet, in the colour of who holds it.
+fn colours(map: &CampaignMap, system: &System) -> String {
+    let all: Vec<_> = planets_of(map, system)
+        .map(|planet| holder(map, planet).map_or("var(--unclaimed)", |faction| &faction.colour))
+        .collect();
+    let size = 360.0 / all.len().max(1) as f32;
+    let slices: Vec<_> = all
+        .iter()
+        .enumerate()
+        .map(|(index, colour)| {
+            let start = index as f32 * size;
+            format!("{colour} {start}deg {}deg", start + size)
+        })
+        .collect();
+    match slices.is_empty() {
+        true => "var(--unclaimed)".to_owned(),
+        false => format!("conic-gradient({})", slices.join(", ")),
+    }
+}
+
+/// The system that is selected.
+fn planets(map: &CampaignMap, system: &System) -> impl IntoView + use<> {
+    let rows = planets_of(map, system).map(|planet| {
+        let held = match holder(map, planet) {
+            Some(faction) => format!("Held by {}", faction.name),
+            None => "Unclaimed".to_owned(),
+        };
+        view! {
+            <li>
+                <span class=format!("planet {}", look(planet.kind))></span>
+                <div class="grow">
+                    <p>{planet.name.clone()}</p>
+                    <p class="hint">{format!("{}. {held}", planet.kind.label())}</p>
+                </div>
+            </li>
+        }
+    });
+    let rows = rows.collect_view();
+    view! {
+        <h2>{system.name.clone()}</h2>
+        <ul class="rows">{rows}</ul>
+    }
+}
+
+fn look(kind: PlanetKind) -> &'static str {
+    match kind {
+        PlanetKind::Hive => "hive",
+        PlanetKind::Death => "death",
+        PlanetKind::Ice => "ice",
+        PlanetKind::Desert => "desert",
+        PlanetKind::Forge => "forge",
+    }
+}
