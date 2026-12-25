@@ -92,7 +92,7 @@ Free-tier limits to design around:
 
 ### Look and feel
 
-- Cogitator terminal style in near-black, orange and off-white, with a boot-up screen, planet scans and sound that can be muted.
+- Plain and calm, in near-black, off-white and orange, with one main action per screen, a boot-up screen, planet scans and sound that can be muted.
 - Readable and usable on a phone first.
 
 ## Data and rules

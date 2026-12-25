@@ -4,30 +4,31 @@ use crate::api::Problem;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
+/// Shows the title in the browser tab.
+pub fn set_title(title: &str) {
+    document().set_title(&format!("{title} · Mimir"));
+}
+
 /// A screen with its title, which the browser tab shows too.
 #[component]
 pub fn Screen(title: &'static str, children: Children) -> impl IntoView {
-    document().set_title(&format!("{title} · Mimir"));
+    set_title(title);
     view! {
-        <h1>{title}</h1>
-        {children()}
+        <div class="screen">
+            <h1>{title}</h1>
+            {children()}
+        </div>
     }
 }
 
-/// Says that there is nothing to show, and why. The children are what the player can do about it.
+/// The first letter of a player's name, which only decorates the name next to it.
 #[component]
-pub fn Empty(
-    title: &'static str,
-    text: &'static str,
-    #[prop(optional)] children: Option<Children>,
-) -> impl IntoView {
-    view! {
-        <section class="panel empty">
-            <h2>{title}</h2>
-            <p>{text}</p>
-            {children.map(|children| children())}
-        </section>
-    }
+pub fn Initial(name: String) -> impl IntoView {
+    let letter = name
+        .chars()
+        .next()
+        .map(|one| one.to_uppercase().to_string());
+    view! { <span class="initial" aria-hidden="true">{letter}</span> }
 }
 
 /// Loads something, and shows that it is loading, what went wrong or, with `show`, the result.
@@ -60,12 +61,48 @@ where
         }
         Some(Ok(value)) => show(value).into_any(),
         Some(Err(problem)) => view! {
-            <section class="panel problem" role="alert">
+            <section class="part" role="alert">
                 <h2>{format!("Could not load {what}")}</h2>
                 <p>{problem.message()}</p>
                 <button type="button" on:click=move |_| load()>"Try again"</button>
             </section>
         }
         .into_any(),
+    }
+}
+
+/// A form that is being sent, and what went wrong.
+#[derive(Clone, Copy, Default)]
+pub struct Sending {
+    pub busy: RwSignal<bool>,
+    problem: RwSignal<Option<String>>,
+}
+
+impl Sending {
+    pub fn send<T: 'static>(
+        self,
+        request: impl Future<Output = Result<T, Problem>> + 'static,
+        done: impl FnOnce(T) + 'static,
+    ) {
+        self.busy.set(true);
+        self.problem.set(None);
+        spawn_local(async move {
+            let result = request.await;
+            // Nothing happens if the player has left the screen by now.
+            if self.busy.try_set(false).is_some() {
+                return;
+            }
+            match result {
+                Ok(value) => done(value),
+                Err(problem) => self.problem.set(Some(problem.message())),
+            }
+        });
+    }
+
+    pub fn problem(self) -> impl IntoView {
+        move || {
+            let text = self.problem.get()?;
+            Some(view! { <p class="wrong" role="alert">{text}</p> })
+        }
     }
 }
