@@ -3,18 +3,48 @@
 use glam::{Vec2, Vec3};
 
 use crate::{
-    camera::{Eye, FIELD_OF_VIEW, OrbitCamera},
+    camera::{Extent, Eye, FIELD_OF_VIEW, OrbitCamera},
     gesture::{Gesture, GestureTracker},
-    scene::Body,
+    scene::{Body, Galaxy},
 };
 
 /// Smallest area around a planet that reacts to a tap, in CSS pixels from its centre.
 const TOUCH_RADIUS: f32 = 26.0;
+/// The same for a star. It reaches to the name below it.
+const STAR_TOUCH_RADIUS: f32 = 38.0;
+/// Size of a star, for touches and for its name.
+const STAR_SIZE: f32 = 0.8;
+/// Seconds that the camera moves towards a star, or away from it, before the view changes.
+const FLIGHT: f32 = 0.4;
 /// Speed of the steady turn used for measurements, in radians per second.
 const SPIN_SPEED: f32 = 0.5;
 
+/// What a tap did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tap {
+    /// It hit a star. The map does not go there by itself.
+    Star(usize),
+    /// It selected another planet, or none.
+    Planet,
+}
+
+/// On the way into a system, or back to the galaxy.
+struct Flight {
+    to: Option<usize>,
+    seconds: f32,
+}
+
 pub struct Map {
+    pub galaxy: Galaxy,
+    /// The planets of the system that was visited last.
     pub bodies: Vec<Body>,
+    /// Whose planets those are.
+    visited: Option<usize>,
+    /// The system on the screen, or none for the galaxy.
+    system: Option<usize>,
+    flight: Option<Flight>,
+    /// Whether the camera jumps instead of flying, for players who get sick from movement.
+    pub calm: bool,
     /// Which parts of the sky are drawn. Both can be turned off to compare speed.
     pub air: bool,
     pub clouds: bool,
@@ -32,11 +62,17 @@ pub struct Map {
 }
 
 impl Map {
-    pub fn new(bodies: Vec<Body>, screen: Vec2) -> Self {
+    /// Starts with a view of the galaxy.
+    pub fn new(galaxy: Galaxy, screen: Vec2) -> Self {
         let aspect = screen.x / screen.y;
-        let mut camera = OrbitCamera::overview(aspect);
+        let mut camera = OrbitCamera::overview(size_of(&galaxy), aspect);
         Self {
-            bodies,
+            galaxy,
+            bodies: Vec::new(),
+            visited: None,
+            system: None,
+            flight: None,
+            calm: false,
             air: true,
             clouds: true,
             spinning: false,
@@ -50,12 +86,97 @@ impl Map {
         }
     }
 
+    /// The system on the screen, or none for the galaxy.
+    pub fn system(&self) -> Option<usize> {
+        self.system
+    }
+
+    pub fn is_flying(&self) -> bool {
+        self.flight.is_some()
+    }
+
+    /// Goes into a system, or without one back to the galaxy. Returns whether `bodies` changed.
+    pub fn enter(&mut self, system: Option<usize>) -> bool {
+        let system = system.filter(|index| *index < self.galaxy.stars.len());
+        let heading = self.flight.as_ref().map_or(self.system, |flight| flight.to);
+        if system == heading {
+            return false;
+        }
+        self.selection = None;
+        match (self.system, system) {
+            (None, Some(index)) => self.camera.approach(self.galaxy.stars[index].position),
+            _ => self.camera.back_off(),
+        }
+        self.flight = Some(Flight {
+            to: system,
+            seconds: if self.calm { 0.0 } else { FLIGHT },
+        });
+        let new = system.is_some() && system != self.visited;
+        if new {
+            self.visited = system;
+            self.bodies = system.map_or_else(Vec::new, |index| self.galaxy.bodies(index));
+        }
+        new
+    }
+
+    fn arrive(&mut self, system: Option<usize>) {
+        let left = self.system;
+        self.system = system;
+        let (extent, aspect) = (self.extent(), self.aspect());
+        self.camera = match (left, system) {
+            (Some(left), None) => {
+                OrbitCamera::leaving(self.galaxy.stars[left].position, extent, aspect)
+            }
+            _ => OrbitCamera::arriving(extent, aspect),
+        };
+    }
+
+    fn extent(&self) -> Extent {
+        match self.system {
+            None => size_of(&self.galaxy),
+            Some(_) => {
+                let bodies = self.bodies.iter();
+                Extent::of(bodies.map(|body| (body.position, body.radius)), true)
+            }
+        }
+    }
+
+    /// Where the names of the stars or planets on the screen go: below each, in CSS pixels.
+    /// Nothing for those that are behind the camera, or while it flies.
+    pub fn names(&self) -> impl Iterator<Item = Option<Vec2>> {
+        let view = self.eye.view();
+        let scale = self.screen.y / 2.0 / (FIELD_OF_VIEW / 2.0).tan();
+        let flying = self.is_flying();
+        self.balls().map(move |(place, size)| {
+            let seen = view.transform_point3(place);
+            let depth = -seen.z;
+            (!flying && depth > 0.5).then(|| {
+                let below = Vec2::new(seen.x, size - seen.y) / depth * scale;
+                self.screen / 2.0 + below
+            })
+        })
+    }
+
+    /// The stars or planets on the screen.
+    fn balls(&self) -> impl Iterator<Item = (Vec3, f32)> {
+        let inside = self.system.is_some();
+        let stars = self.galaxy.stars.iter().filter(move |_| !inside);
+        let bodies = self.bodies.iter().filter(move |_| inside);
+        stars
+            .map(|star| (star.position, STAR_SIZE))
+            .chain(bodies.map(|body| (body.position, body.radius)))
+    }
+
+    /// The planet in focus.
     pub fn selection(&self) -> Option<usize> {
         self.selection
     }
 
     /// Focuses on a planet, or on the whole system.
     pub fn select(&mut self, index: Option<usize>) {
+        if self.system.is_none() || self.is_flying() {
+            return;
+        }
         self.selection = index.filter(|index| *index < self.bodies.len());
         self.frame_selection();
     }
@@ -76,29 +197,41 @@ impl Map {
     }
 
     pub fn move_to(&mut self, id: u64, position: Vec2) {
-        if let Some(gesture) = self.tracker.move_to(id, position) {
+        if let Some(gesture) = self.tracker.move_to(id, position)
+            && !self.is_flying()
+        {
             self.camera.apply(gesture);
         }
     }
 
-    /// Lifts a finger. Returns whether that selected something else.
-    pub fn release(&mut self, id: u64) -> bool {
+    /// Lifts a finger. Returns what that did, if anything.
+    pub fn release(&mut self, id: u64) -> Option<Tap> {
         let Some(Gesture::Tap(position)) = self.tracker.release(id) else {
-            return false;
+            return None;
         };
+        if self.is_flying() {
+            return None;
+        }
         let pixel = 2.0 * (FIELD_OF_VIEW / 2.0).tan() / self.screen.y;
-        // A tap on empty space goes back to the whole system.
+        let touch = match self.system {
+            None => STAR_TOUCH_RADIUS,
+            Some(_) => TOUCH_RADIUS,
+        };
         let hit = pick(
             self.eye.position,
             self.eye.direction(position, self.screen),
-            self.bodies.iter().map(|body| (body.position, body.radius)),
-            pixel * TOUCH_RADIUS,
+            self.balls(),
+            pixel * touch,
         );
-        let changed = hit != self.selection;
-        if changed {
-            self.select(hit);
+        if self.system.is_none() {
+            return hit.map(Tap::Star);
         }
-        changed
+        // A tap on empty space goes back to the whole system.
+        let changed = hit != self.selection;
+        changed.then(|| {
+            self.select(hit);
+            Tap::Planet
+        })
     }
 
     pub fn cancel(&mut self, id: u64) {
@@ -115,6 +248,17 @@ impl Map {
         if self.spinning {
             self.camera.orbit(Vec2::X * SPIN_SPEED * seconds);
         }
+        if let Some(flight) = &mut self.flight {
+            flight.seconds -= seconds;
+            if flight.seconds <= 0.0 {
+                let to = flight.to;
+                self.flight = None;
+                self.arrive(to);
+            }
+        }
+        if self.calm {
+            self.camera.arrive();
+        }
         self.eye = self.camera.advance(seconds);
     }
 
@@ -123,12 +267,18 @@ impl Map {
     }
 
     fn frame_selection(&mut self) {
-        let aspect = self.aspect();
+        let (extent, aspect) = (self.extent(), self.aspect());
         match self.selection.map(|index| &self.bodies[index]) {
             Some(body) => self.camera.show_planet(body.position, body.radius, aspect),
-            None => self.camera.show_system(aspect),
+            None => self.camera.show_all(extent, aspect),
         }
     }
+}
+
+fn size_of(galaxy: &Galaxy) -> Extent {
+    let stars = galaxy.stars.iter();
+    // It always has the same side in front, like a map on paper.
+    Extent::of(stars.map(|star| (star.position, STAR_SIZE)), false)
 }
 
 /// Finds the sphere under a ray. When none is hit directly, takes the closest one within `slack`,
@@ -161,8 +311,16 @@ mod tests {
 
     const PHONE: Vec2 = Vec2::new(412.0, 915.0);
 
+    fn galaxy() -> Map {
+        let mut map = Map::new(scene::sample(), PHONE);
+        settle(&mut map);
+        map
+    }
+
+    /// In a system with three planets.
     fn settled() -> Map {
-        let mut map = Map::new(scene::bodies(), PHONE);
+        let mut map = galaxy();
+        assert!(map.enter(Some(8)));
         settle(&mut map);
         map
     }
@@ -173,21 +331,86 @@ mod tests {
         }
     }
 
-    /// Where a planet appears on the screen.
-    fn on_screen(map: &Map, index: usize) -> Vec2 {
-        let seen = map.eye.view().transform_point3(map.bodies[index].position);
+    /// Where something appears on the screen.
+    fn on_screen(map: &Map, place: Vec3) -> Vec2 {
+        let seen = map.eye.view().transform_point3(place);
         let half = (FIELD_OF_VIEW / 2.0).tan();
         let across = Vec2::new(seen.x, -seen.y) / -seen.z / half;
         (map.screen + across * map.screen.y) / 2.0
     }
 
+    fn tap(map: &mut Map, place: Vec2) -> Option<Tap> {
+        map.press(1, place);
+        map.release(1)
+    }
+
+    #[test]
+    fn a_tap_on_a_star_or_its_name_finds_the_star() {
+        let mut map = galaxy();
+        let names: Vec<_> = map.names().collect();
+        for (index, name) in names.into_iter().enumerate() {
+            let star = on_screen(&map, map.galaxy.stars[index].position);
+            assert_eq!(tap(&mut map, star), Some(Tap::Star(index)));
+            let name = name.unwrap() + Vec2::Y * 10.0;
+            assert_eq!(tap(&mut map, name), Some(Tap::Star(index)));
+        }
+        assert_eq!(tap(&mut map, Vec2::new(5.0, 5.0)), None);
+    }
+
+    #[test]
+    fn a_visit_leads_into_a_system_and_back() {
+        let mut map = galaxy();
+        assert!(map.enter(Some(0)));
+        assert!(map.is_flying() && map.system().is_none());
+        assert!(map.names().all(|name| name.is_none()));
+        settle(&mut map);
+        assert_eq!((map.system(), map.names().count()), (Some(0), 2));
+        assert!(!map.enter(Some(0)));
+        map.select(Some(1));
+        assert!(!map.enter(None));
+        settle(&mut map);
+        assert_eq!((map.system(), map.selection()), (None, None));
+        assert_eq!(map.names().count(), 9);
+        // Its planets are still there, but not those of others.
+        assert!(!map.enter(Some(0)));
+        assert!(map.enter(Some(3)));
+        assert!(!map.enter(Some(99)));
+    }
+
+    #[test]
+    fn a_calm_map_does_not_fly() {
+        let mut map = galaxy();
+        map.calm = true;
+        map.enter(Some(0));
+        map.advance(0.02);
+        let eye = map.eye;
+        assert_eq!(map.system(), Some(0));
+        map.advance(0.02);
+        assert_eq!(map.eye, eye);
+    }
+
+    #[test]
+    fn every_name_is_on_the_screen() {
+        for screen in [PHONE, Vec2::new(360.0, 340.0), Vec2::new(900.0, 560.0)] {
+            for system in [None, Some(0), Some(5), Some(8)] {
+                let mut map = Map::new(scene::sample(), screen);
+                map.enter(system);
+                settle(&mut map);
+                for name in map.names() {
+                    let name = name.unwrap();
+                    assert!(name.cmpgt(Vec2::splat(20.0)).all(), "{screen} {name}");
+                    assert!(name.cmplt(screen - 20.0).all(), "{screen} {name}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_tap_selects_the_planet_under_it() {
-        for index in 0..scene::bodies().len() {
+        for index in 0..3 {
             let mut map = settled();
-            let place = on_screen(&map, index);
-            map.press(1, place);
-            assert!(map.release(1));
+            let place = on_screen(&map, map.bodies[index].position);
+            assert_eq!(tap(&mut map, place), Some(Tap::Planet));
             assert_eq!(map.selection(), Some(index));
         }
     }
@@ -197,19 +420,18 @@ mod tests {
         let mut map = settled();
         map.select(Some(1));
         settle(&mut map);
-        map.press(1, Vec2::new(5.0, 5.0));
-        assert!(map.release(1));
+        assert_eq!(tap(&mut map, Vec2::new(5.0, 5.0)), Some(Tap::Planet));
         assert_eq!(map.selection(), None);
     }
 
     #[test]
     fn a_drag_from_a_planet_selects_nothing() {
         let mut map = settled();
-        let place = on_screen(&map, 0);
+        let place = on_screen(&map, map.bodies[0].position);
         map.press(1, place);
         map.move_to(1, place + Vec2::X * 40.0);
         map.move_to(1, place);
-        assert!(!map.release(1));
+        assert_eq!(map.release(1), None);
         assert_eq!(map.selection(), None);
     }
 

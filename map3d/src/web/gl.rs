@@ -3,8 +3,9 @@
 use js_sys::{Float32Array, Object, Uint8Array};
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
-    HtmlCanvasElement, WebGl2RenderingContext as Gl, WebGlContextAttributes, WebGlPowerPreference,
-    WebGlProgram, WebGlShader, WebGlTexture, WebGlUniformLocation, WebGlVertexArrayObject,
+    HtmlCanvasElement, WebGl2RenderingContext as Gl, WebGlBuffer, WebGlContextAttributes,
+    WebGlPowerPreference, WebGlProgram, WebGlShader, WebGlTexture, WebGlUniformLocation,
+    WebGlVertexArrayObject,
 };
 
 /// From the extension KHR_parallel_shader_compile.
@@ -92,16 +93,25 @@ pub fn compiles_in_parallel(gl: &Gl) -> bool {
 pub struct Shape {
     pub vertex_array: WebGlVertexArrayObject,
     pub count: i32,
+    buffers: [WebGlBuffer; 2],
 }
 
 impl Shape {
+    pub fn delete(self, gl: &Gl) {
+        gl.delete_vertex_array(Some(&self.vertex_array));
+        for buffer in &self.buffers {
+            gl.delete_buffer(Some(buffer));
+        }
+    }
+
     /// `sizes` holds how many numbers each part of a corner has.
     pub fn new(gl: &Gl, corners: &Float32Array, sizes: &[i32], indices: &[u16]) -> Option<Self> {
         let vertex_array = gl.create_vertex_array()?;
+        let buffers = [gl.create_buffer()?, gl.create_buffer()?];
         gl.bind_vertex_array(Some(&vertex_array));
-        gl.bind_buffer(Gl::ARRAY_BUFFER, Some(&gl.create_buffer()?));
+        gl.bind_buffer(Gl::ARRAY_BUFFER, Some(&buffers[0]));
         gl.buffer_data_with_array_buffer_view(Gl::ARRAY_BUFFER, corners, Gl::STATIC_DRAW);
-        gl.bind_buffer(Gl::ELEMENT_ARRAY_BUFFER, Some(&gl.create_buffer()?));
+        gl.bind_buffer(Gl::ELEMENT_ARRAY_BUFFER, Some(&buffers[1]));
         // SAFETY: the view is copied before anything else can move this memory.
         let view = unsafe { js_sys::Uint16Array::view(indices) };
         gl.buffer_data_with_array_buffer_view(Gl::ELEMENT_ARRAY_BUFFER, &view, Gl::STATIC_DRAW);
@@ -117,6 +127,7 @@ impl Shape {
         Some(Self {
             vertex_array,
             count: indices.len() as i32,
+            buffers,
         })
     }
 }

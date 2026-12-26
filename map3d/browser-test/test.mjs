@@ -13,6 +13,7 @@ const PICTURES = new URL("./pictures/", import.meta.url);
 const TYPES = {
   ".html": "text/html",
   ".js": "text/javascript",
+  ".json": "application/json",
   ".wasm": "application/wasm",
 };
 const SCREEN = { width: 412, height: 915 };
@@ -138,7 +139,8 @@ try {
       await page.evaluate(async (index) => {
         (await import("./pkg/map3d.js")).selectPlanet(index);
       }, index);
-      const type = await page.evaluate(() => window.mapEvents.at(-1).type);
+      const type = await page.evaluate(() =>
+        window.mapEvents.findLast(({ type }) => type.endsWith("selected")).type);
       if (type === "deselected") break;
       const { name } = await event("selected");
       await page.getByRole("heading", { name }).waitFor();
@@ -171,10 +173,48 @@ try {
     await panel.waitFor({ state: "hidden" });
   });
 
+  await step("the galaxy shows its stars, and a tap flies to one", async () => {
+    await page.getByRole("button", { name: "Galaxy" }).tap();
+    await event("entered");
+    await settle();
+    const { lit } = await look("galaxy");
+    assert.ok(lit > 0.02, "the galaxy cannot be seen");
+    const galaxy = page.getByRole("button", { name: "Galaxy" });
+    search: for (let y = 200; y <= 700; y += 40) {
+      for (let x = 40; x < SCREEN.width; x += 40) {
+        await page.touchscreen.tap(x, y);
+        if (await galaxy.isEnabled()) break search;
+      }
+    }
+    const { index } = await event("entered");
+    assert.ok(index >= 0, "no tap reached a star");
+    await event("complete");
+    await settle();
+    await look("other-system");
+  });
+
+  await step("the map can rest, and show another campaign elsewhere", async () => {
+    await page.evaluate(async () => {
+      const map = await import("./pkg/map3d.js");
+      map.pause();
+      const place = document.getElementById("stage");
+      const other = place.cloneNode();
+      const sample = await (await fetch("sample.json")).json();
+      sample.systems.length = 2;
+      place.replaceWith(other);
+      window.mapEvents.length = 0;
+      map.open(other, JSON.stringify(sample), true);
+    });
+    await event("ready");
+    await look("two-stars");
+    await page.evaluate(async () => (await import("./pkg/map3d.js")).enterSystem(0));
+    await event("complete");
+  });
+
   await step("the map comes back after the graphics chip was taken away", async () => {
     await page.evaluate(async () => {
       window.mapEvents.length = 0;
-      const gl = document.getElementById("map").getContext("webgl2");
+      const gl = document.querySelector("canvas").getContext("webgl2");
       const chip = gl.getExtension("WEBGL_lose_context");
       const lost = new Promise((next) => {
         gl.canvas.addEventListener("webglcontextlost", next, { once: true });

@@ -8,6 +8,9 @@
 <link rel="icon" href="data:,">
 <link data-trunk rel="css" href="style.css">
 <link data-trunk rel="rust" data-wasm-opt="z">
+<link data-trunk rel="copy-dir" href="../map3d/pkg" data-target-path="map3d/pkg">
+<link data-trunk rel="copy-file" href="../map3d/load.js" data-target-path="map3d">
+<link data-trunk rel="copy-file" href="../map3d/worker.js" data-target-path="map3d">
 </head>
 <body>
 <!-- Shown until the app replaces it. -->
@@ -23,6 +26,8 @@ function failed() {
 }
 addEventListener('error', failed, true);
 addEventListener('unhandledrejection', failed);
+// The map screen calls this, so that nothing else has to wait for the 3D map.
+const loadMap = async () => (await import('/map3d/load.js')).load();
 </script>
 </body>
 </html>

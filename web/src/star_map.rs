@@ -1,8 +1,9 @@
-//! The campaign's star map, drawn flat.
+//! The campaign's star map: in 3D, or drawn flat on devices that cannot show that.
 
 use crate::api;
 use crate::campaign::Open;
 use crate::components::Load;
+use crate::space::{self, Space};
 use leptos::prelude::*;
 use shared::{CampaignMap, Faction, Planet, PlanetKind, System};
 
@@ -14,13 +15,23 @@ const MARGINS: (f32, f32) = (13.0, 8.0);
 pub fn StarMap() -> impl IntoView {
     let open = expect_context::<Open>();
     Effect::new(move |_| open.set_title("Map"));
+    space::prepare();
     let description = move || {
         let text = open.0.with(|open| open.campaign.description.clone());
         (!text.is_empty()).then(|| view! { <p class="written">{text}</p> })
     };
     view! {
         {description}
-        <Load what="the map" from=move || api::map(open.id()) show=chart />
+        <Load what="the map" from=move || api::map(open.id()) show=show />
+    }
+}
+
+fn show(map: CampaignMap) -> impl IntoView {
+    let map = StoredValue::new(map);
+    let flat = RwSignal::new(false);
+    move || match flat.get() {
+        false => view! { <Space map flat /> }.into_any(),
+        true => chart(map.get_value()).into_any(),
     }
 }
 
@@ -49,6 +60,24 @@ fn chart(map: CampaignMap) -> impl IntoView {
         }
     });
     let systems = systems.collect_view();
+    let factions = factions(&map);
+    view! {
+        <div class="galaxy">
+            <div class="chart" role="group" aria-label="Star map">
+                <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">{lines}</svg>
+                {systems}
+            </div>
+            <div class="galaxy-side part">
+                <div class="wide" aria-live="polite">
+                    {move || map.systems.get(selected.get()).map(|system| planets(&map, system, None))}
+                </div>
+                {factions}
+            </div>
+        </div>
+    }
+}
+
+pub fn factions(map: &CampaignMap) -> impl IntoView + use<> {
     let factions = map.factions.iter().map(|faction| {
         let held = |planet: &&Planet| planet.controller_id.as_ref() == Some(&faction.id);
         let count = match map.planets.iter().filter(held).count() {
@@ -65,21 +94,10 @@ fn chart(map: CampaignMap) -> impl IntoView {
     });
     let factions = factions.collect_view();
     view! {
-        <div class="galaxy">
-            <div class="chart" role="group" aria-label="Star map">
-                <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">{lines}</svg>
-                {systems}
-            </div>
-            <div class="galaxy-side part">
-                <section class="wide" aria-live="polite">
-                    {move || map.systems.get(selected.get()).map(|system| planets(&map, system))}
-                </section>
-                <section class="wide">
-                    <h2>"Factions"</h2>
-                    <ul class="rows">{factions}</ul>
-                </section>
-            </div>
-        </div>
+        <section class="wide">
+            <h2>"Factions"</h2>
+            <ul class="rows">{factions}</ul>
+        </section>
     }
 }
 
@@ -112,7 +130,11 @@ fn holder<'a>(map: &'a CampaignMap, planet: &Planet) -> Option<&'a Faction> {
     map.factions.iter().find(|faction| &faction.id == id)
 }
 
-fn planets_of<'a>(map: &'a CampaignMap, system: &'a System) -> impl Iterator<Item = &'a Planet> {
+/// The planets of a system, in the order that `map3d` has them in too.
+pub fn planets_of<'a>(
+    map: &'a CampaignMap,
+    system: &'a System,
+) -> impl Iterator<Item = &'a Planet> {
     map.planets
         .iter()
         .filter(|planet| planet.system_id == system.id)
@@ -138,27 +160,46 @@ fn colours(map: &CampaignMap, system: &System) -> String {
     }
 }
 
-/// The system that is selected.
-fn planets(map: &CampaignMap, system: &System) -> impl IntoView + use<> {
-    let rows = planets_of(map, system).map(|planet| {
+/// Which planet of a system is selected, and how to select another.
+type Focus = (RwSignal<Option<usize>>, Callback<Option<usize>>);
+
+/// A system's planets. With `focus`, each is a button that selects its place in the list, or nothing
+/// if it was selected before.
+pub fn planets(map: &CampaignMap, system: &System, focus: Option<Focus>) -> impl IntoView + use<> {
+    let rows = planets_of(map, system).enumerate().map(|(index, planet)| {
         let held = match holder(map, planet) {
             Some(faction) => format!("Held by {}", faction.name),
             None => "Unclaimed".to_owned(),
         };
-        view! {
-            <li>
-                <span class=format!("planet {}", look(planet.kind))></span>
-                <div class="grow">
-                    <p>{planet.name.clone()}</p>
-                    <p class="hint">{format!("{}. {held}", planet.kind.label())}</p>
-                </div>
-            </li>
-        }
+        let row = view! {
+            <span class=format!("planet {}", look(planet.kind))></span>
+            <span class="grow">
+                <span class="title">{planet.name.clone()}</span>
+                <span class="hint">{format!("{}. {held}", planet.kind.label())}</span>
+            </span>
+        };
+        let row = match focus {
+            None => row.into_any(),
+            Some((selected, select)) => {
+                let on = move || selected.get() == Some(index);
+                view! {
+                    <button type="button" class="row" aria-pressed=move || on().to_string()
+                        on:click=move |_| select.run((!on()).then_some(index))
+                    >
+                        {row}
+                    </button>
+                }
+                .into_any()
+            }
+        };
+        view! { <li>{row}</li> }
     });
     let rows = rows.collect_view();
     view! {
-        <h2>{system.name.clone()}</h2>
-        <ul class="rows">{rows}</ul>
+        <section class="wide">
+            <h2>{system.name.clone()}</h2>
+            <ul class="rows">{rows}</ul>
+        </section>
     }
 }
 

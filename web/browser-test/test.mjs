@@ -54,7 +54,9 @@ before(async () => {
   });
   await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
   address = `http://127.0.0.1:${server.address().port}`;
-  browser = await chromium.launch({ channel: process.env.BROWSER ?? "chrome" });
+  // Draws on the processor, so that the 3D map does not depend on the computer.
+  const args = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+  browser = await chromium.launch({ channel: process.env.BROWSER ?? "chrome", args });
 });
 
 after(async () => {
@@ -147,21 +149,128 @@ test("the sections of a campaign", async () => {
   assert.deepEqual(problems, []);
 });
 
-test("the map shows the planets of the selected system", async () => {
+const name = (text) => page.locator(".names .label", { hasText: text });
+
+/** Taps the star above its name, as a finger does: the names let touches through to the map. */
+async function tapStar(text) {
+  await name(text).waitFor();
+  const { x, y, width } = await name(text).boundingBox();
+  await page.touchscreen.tap(x + width / 2, y - 12);
+}
+
+/** How many different colours the middle of the map has, about. */
+async function colours() {
+  const { x, y, width, height } = await page.locator(".sky").boundingBox();
+  const clip = { x: x + width / 4, y: y + height / 4, width: width / 2, height: height / 2 };
+  const picture = await page.screenshot({ clip });
+  return page.evaluate(async (base64) => {
+    const bytes = Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0));
+    const image = await createImageBitmap(new Blob([bytes]));
+    const canvas = new OffscreenCanvas(image.width, image.height).getContext("2d");
+    canvas.drawImage(image, 0, 0);
+    const { data } = canvas.getImageData(0, 0, image.width, image.height);
+    const found = new Set();
+    for (let at = 0; at < data.length; at += 4) found.add((data[at] >> 4) * 256 + (data[at + 1] >> 4) * 16 + (data[at + 2] >> 4));
+    return found.size;
+  }, picture.toString("base64"));
+}
+
+test("a tap on the 3D map leads to a system, its planets and back", async () => {
   serveCampaign();
   await page.goto(`${address}/campaigns/war`);
-  await page.getByText("Forge world. Held by Ashen Concord").waitFor();
+  await name("Embergate").waitFor();
   await page.getByText("1 planet", { exact: true }).waitFor();
   await inspect("map");
-  await page.getByRole("button", { name: "Hollow Lantern" }).tap();
-  await page.getByText("Ice world. Unclaimed").waitFor();
-  assert.equal(await page.getByText("Cindermaw").count(), 0);
-  assert.equal(await page.locator(".system[aria-pressed=true]").textContent(), "Hollow Lantern");
+  await tapStar("Embergate");
+  await heading("Embergate", 2).waitFor();
+  await page.getByText("Forge world. Held by Ashen Concord").waitFor();
+  await name("Cindermaw").waitFor();
+  assert.equal(await page.getByText("Hoarfall").count(), 0);
+  await inspect("system");
+
+  const planet = page.getByRole("button", { name: "Cindermaw" });
+  await planet.tap();
+  await page.locator('.row[aria-pressed="true"]').waitFor();
+  await page.waitForFunction(() => !document.querySelector(".space .loading"));
+  await assert.doesNotReject(async () => {
+    // The planet appears once it is generated.
+    for (let tries = 0; (await colours()) < 60; tries++) {
+      if (tries > 40) throw new Error("the planet cannot be seen");
+      await page.waitForTimeout(200);
+    }
+  });
+  await inspect("planet");
+  await page.getByRole("button", { name: "← Embergate" }).tap();
+  await page.locator('.row[aria-pressed="false"]').waitFor();
+  await page.getByRole("button", { name: "← All systems" }).tap();
+  await name("Hollow Lantern").waitFor();
+  await heading("Factions", 2).waitFor();
+  assert.deepEqual(problems, []);
+});
+
+test("the 3D map comes back after leaving it, and the page can still scroll", async () => {
+  serveCampaign();
+  api["GET campaigns/war/invites"] = (response) => send(response, 200, []);
+  await page.goto(`${address}/campaigns/war`);
+  for (let visit = 0; visit < 3; visit++) {
+    await tapStar("Hollow Lantern");
+    await page.getByText("Ice world. Unclaimed").waitFor();
+    await section("Players").tap();
+    await page.getByText("Bram").waitFor();
+    assert.equal(await page.locator("canvas").count(), 0);
+    await section("Map").tap();
+  }
+  await name("Embergate").waitFor();
+  assert.equal(await page.locator("canvas").count(), 1);
+  for (const size of [PHONE, { width: 320, height: 568 }, { width: 800, height: 360 }]) {
+    await page.setViewportSize(size);
+    const { y, height } = await page.locator(".space").boundingBox();
+    assert.ok(height < size.height * 0.75, "no room is left to scroll the page by");
+    assert.ok(y >= 0);
+  }
   await page.setViewportSize({ width: 1280, height: 800 });
   assert.ok((await page.getByRole("navigation").boundingBox()).y < 250);
   await page.screenshot({ path: fileURLToPath(new URL("wide.png", PICTURES)) });
   assert.deepEqual(problems, []);
 });
+
+test("the keyboard leads through the 3D map", async () => {
+  serveCampaign();
+  await page.goto(`${address}/campaigns/war`);
+  await name("Embergate").focus();
+  await page.keyboard.press("Enter");
+  await page.getByText("Cindermaw").first().waitFor();
+  await page.waitForFunction(() => document.activeElement.textContent === "← All systems");
+  await page.keyboard.press("Enter");
+  await name("Hollow Lantern").waitFor();
+  await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), "Embergate");
+  assert.deepEqual(problems, []);
+});
+
+for (const [reason, prevent] of [
+  ["without WebGL2", () => page.addInitScript(() => {
+    const real = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+      return kind === "webgl2" ? null : real.call(this, kind, ...rest);
+    };
+  })],
+  ["when the 3D map does not load", () => page.route("**/map3d_bg.wasm", (route) => route.abort())],
+]) {
+  test(`the map is flat ${reason}`, async () => {
+    serveCampaign();
+    await prevent();
+    await page.goto(`${address}/campaigns/war`);
+    await page.getByText("Forge world. Held by Ashen Concord").waitFor();
+    await inspect("flat");
+    await page.getByRole("button", { name: "Hollow Lantern" }).tap();
+    await page.getByText("Ice world. Unclaimed").waitFor();
+    assert.equal(await page.getByText("Cindermaw").count(), 0);
+    assert.equal(await page.locator(".system[aria-pressed=true]").textContent(), "Hollow Lantern");
+    assert.equal(await page.locator("canvas").count(), 0);
+    assert.deepEqual(problems, []);
+  });
+}
 
 test("an address opens its screen, or says that there is none", async () => {
   serveCampaign();
@@ -200,7 +309,7 @@ test("a screen shows that it is loading, what went wrong, and tries again", asyn
 test("the keyboard reaches everything, with a visible focus", async () => {
   serveCampaign();
   await page.goto(`${address}/campaigns/war`);
-  await page.getByText("Cindermaw").waitFor();
+  await name("Embergate").waitFor();
   const names = ["Skip to content", "Campaigns", "Account", "Map", "Players", "Settings", "Embergate", "Hollow Lantern"];
   for (const name of names) {
     await page.keyboard.press("Tab");

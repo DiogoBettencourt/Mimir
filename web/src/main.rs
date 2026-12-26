@@ -6,6 +6,7 @@ mod campaign;
 mod campaigns;
 mod components;
 mod players;
+mod space;
 mod star_map;
 
 use account::{Account, SignIn};

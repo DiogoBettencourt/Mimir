@@ -20,7 +20,7 @@ body { color: var(--ink); font: 15px/1.45 ui-monospace, "Roboto Mono", Consolas,
 
 #stage { position: fixed; inset: 0; }
 /* Without this, the browser scrolls or zooms the page instead of passing touches to the map. */
-#map { display: block; width: 100%; height: 100%; touch-action: none; outline: none; user-select: none; -webkit-user-select: none; }
+#stage canvas { display: block; width: 100%; height: 100%; touch-action: none; outline: none; user-select: none; -webkit-user-select: none; }
 
 button {
   min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 3px;
@@ -77,7 +77,7 @@ progress::-moz-progress-bar { background: var(--ink); }
 </style>
 </head>
 <body>
-<div id="stage"><canvas id="map" aria-label="3D map of a star system"></canvas></div>
+<div id="stage" role="img" aria-label="3D star map"></div>
 
 <header>
   <h1>MIMIR</h1>
@@ -90,8 +90,9 @@ progress::-moz-progress-bar { background: var(--ink); }
     <div><h2 id="name"></h2><p id="kind"></p></div>
     <button id="back" type="button">System</button>
   </section>
-  <p id="hint">Tap a planet. Drag to orbit, pinch to zoom.</p>
+  <p id="hint">Tap a star or planet. Drag to orbit, pinch to zoom.</p>
   <div id="tools">
+    <button id="galaxy" type="button">Galaxy</button>
     <button id="atmosphere" type="button" aria-pressed="true">Air</button>
     <button id="clouds" type="button" aria-pressed="true">Clouds</button>
     <button id="measure" type="button" disabled>Loading planets</button>
@@ -104,7 +105,10 @@ progress::-moz-progress-bar { background: var(--ink); }
 </div>
 
 <script type="module">
-const WASM = new URL('./pkg/map3d_bg.wasm', import.meta.url);
+import { load } from './load.js';
+
+/** The system in the sample that opens first. It has the most planets. */
+const SYSTEM = 8;
 const MEASURE_SECONDS = 16;
 
 const $ = (id) => document.getElementById(id);
@@ -123,20 +127,9 @@ function fail(message) {
   $('loading').classList.remove('done');
 }
 
-/** Starts helpers that generate planets. Without them, the map does that itself, only slower. */
-function startWorkers() {
-  const count = Math.min(Math.max((navigator.hardwareConcurrency ?? 2) - 2, 1), 3);
-  try {
-    return Array.from({ length: count }, () =>
-      new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }));
-  } catch {
-    return [];
-  }
-}
-
 /** Downloads the map while showing progress. */
-async function download() {
-  const response = await fetch(WASM);
+async function download(address) {
+  const response = await fetch(address);
   if (!response.ok) throw new Error(`The map file could not be loaded (${response.status}).`);
   // When the file is sent compressed, its length does not match the bytes that arrive here.
   const compressed = response.headers.get('content-encoding');
@@ -185,6 +178,10 @@ window.addEventListener('map3d', ({ detail }) => {
     case 'failed':
       fail(detail.message);
       break;
+    case 'entered':
+      $('planet').hidden = true;
+      $('galaxy').disabled = detail.index === undefined;
+      break;
     case 'selected':
       $('name').textContent = detail.name;
       $('kind').textContent = `${detail.kind}, seed ${detail.seed}`;
@@ -199,6 +196,7 @@ window.addEventListener('map3d', ({ detail }) => {
 });
 
 $('back').addEventListener('click', () => map?.selectPlanet());
+$('galaxy').addEventListener('click', () => map?.enterSystem());
 
 for (const [id, show] of [['atmosphere', 'showAtmosphere'], ['clouds', 'showClouds']]) {
   $(id).addEventListener('click', () => {
@@ -282,22 +280,14 @@ window.addEventListener('error', ({ message }) => {
   fail(`The map stopped working: ${message}`);
 });
 
-if (!document.createElement('canvas').getContext('webgl2')) {
-  fail('This browser has no WebGL2, which the 3D map needs.');
-} else {
-  try {
-    const workers = startWorkers();
-    const module = await import('./pkg/map3d.js');
-    const compiled = await WebAssembly.compileStreaming(download());
-    await module.default({ module_or_path: compiled });
-    map = module;
-    for (const worker of workers) {
-      map.addWorker(worker);
-      worker.postMessage(compiled);
-    }
-  } catch (error) {
-    if (!failed) fail(`The map could not start: ${error.message ?? error}`);
-  }
+try {
+  const sample = fetch(new URL('./sample.json', import.meta.url));
+  const loaded = await load(download);
+  loaded.open($('stage'), await (await sample).text(), false);
+  map = loaded;
+  map.enterSystem(SYSTEM);
+} catch (error) {
+  if (!failed) fail(`The map could not start: ${error.message ?? error}`);
 }
 </script>
 </body>

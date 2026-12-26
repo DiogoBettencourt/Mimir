@@ -1,4 +1,4 @@
-//! The camera: orbiting, zooming and moving between the system and one planet.
+//! The camera: orbiting, zooming and moving between everything and one planet.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -14,14 +14,15 @@ const MIN_PITCH: f32 = -1.2;
 /// How quickly the camera catches up with where it should be, per second.
 const FOLLOW_SPEED: f32 = 9.0;
 
-/// Half the size of the system as seen in the overview, along its long and short sides.
-const SYSTEM_HALF_LENGTH: f32 = 9.5;
-const SYSTEM_HALF_WIDTH: f32 = 4.4;
-/// How far down the screen the near side of the system may reach, from the middle (0) to the
-/// bottom (1). The rest is for the buttons, which take up more of a wide, short screen.
-const NEAR_SIDE_TALL: f32 = 0.8;
-const NEAR_SIDE_WIDE: f32 = 0.55;
+/// How far down the screen the near side may reach in the overview, from the middle (0) to the
+/// bottom (1), and how far to the sides. The rest is for the names.
+const NEAR_SIDE: f32 = 0.78;
+const SIDES: f32 = 0.8;
 const OVERVIEW_PITCH: f32 = 0.85;
+/// How much closer the camera is when it leaves a star than in the overview, and how much further
+/// away when it arrives.
+const LEAVING: f32 = 0.3;
+const ARRIVING: f32 = 1.9;
 /// Share of the screen that a focused planet takes up, measured along the shorter side.
 const FOCUS_FILL: f32 = 0.62;
 
@@ -31,6 +32,32 @@ struct View {
     yaw: f32,
     pitch: f32,
     distance: f32,
+}
+
+/// How much there is to see in an overview, from the middle to the edges.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Extent {
+    pub x: f32,
+    pub z: f32,
+    /// Whether the camera may look along X, if that fits the screen better.
+    pub turns: bool,
+}
+
+impl Extent {
+    /// Of balls with a place and a radius.
+    pub fn of(balls: impl Iterator<Item = (Vec3, f32)>, turns: bool) -> Self {
+        // So that the star of an empty system does not fill the screen.
+        let least = Self {
+            x: 4.0,
+            z: 4.0,
+            turns,
+        };
+        balls.fold(least, |all, (place, radius)| Self {
+            x: all.x.max(place.x.abs() + radius),
+            z: all.z.max(place.z.abs() + radius),
+            turns,
+        })
+    }
 }
 
 /// Where the player looks from.
@@ -67,10 +94,9 @@ pub struct OrbitCamera {
 }
 
 impl OrbitCamera {
-    /// A view of the whole system. The system is longer than it is wide, so tall screens look
-    /// along it and wide screens look across it.
-    pub fn overview(aspect: f32) -> Self {
-        let view = overview(aspect);
+    /// A view of everything.
+    pub fn overview(extent: Extent, aspect: f32) -> Self {
+        let view = overview(extent, aspect);
         Self {
             current: view,
             target: view,
@@ -78,9 +104,39 @@ impl OrbitCamera {
         }
     }
 
-    pub fn show_system(&mut self, aspect: f32) {
+    /// An overview that starts further away.
+    pub fn arriving(extent: Extent, aspect: f32) -> Self {
+        let mut camera = Self::overview(extent, aspect);
+        camera.current.distance *= ARRIVING;
+        camera
+    }
+
+    /// An overview that starts close to one place.
+    pub fn leaving(place: Vec3, extent: Extent, aspect: f32) -> Self {
+        let mut camera = Self::overview(extent, aspect);
+        camera.current.focus = place;
+        camera.current.distance *= LEAVING;
+        camera
+    }
+
+    /// Moves close to a place in the overview.
+    pub fn approach(&mut self, place: Vec3) {
+        self.target.focus = place;
+        self.target.distance *= LEAVING * 0.5;
+    }
+
+    pub fn back_off(&mut self) {
+        self.target.distance *= ARRIVING;
+    }
+
+    /// Goes where it should be at once.
+    pub fn arrive(&mut self) {
+        self.current = self.target;
+    }
+
+    pub fn show_all(&mut self, extent: Extent, aspect: f32) {
         let yaw = self.target.yaw;
-        self.target = overview(aspect);
+        self.target = overview(extent, aspect);
         // Take the short way round instead of unwinding every turn the player has made.
         self.target.yaw = nearest_turn(self.target.yaw, yaw);
         self.zoom_limits = overview_limits(self.target.distance);
@@ -131,21 +187,22 @@ impl OrbitCamera {
     }
 }
 
-fn overview(aspect: f32) -> View {
-    let tall = aspect < 1.0;
+fn overview(extent: Extent, aspect: f32) -> View {
     let half_height = (FIELD_OF_VIEW / 2.0).tan();
-    let half_width = half_height * aspect;
-    let (across, towards, near_side) = if tall {
-        (SYSTEM_HALF_WIDTH, SYSTEM_HALF_LENGTH, NEAR_SIDE_TALL)
+    let half_width = half_height * aspect * SIDES;
+    // Tall screens look along the longer side, and wide screens look across it.
+    let turn = extent.turns && (aspect < 1.0) == (extent.x > extent.z);
+    let (across, towards) = if turn {
+        (extent.z, extent.x)
     } else {
-        (SYSTEM_HALF_LENGTH, SYSTEM_HALF_WIDTH, NEAR_SIDE_WIDE)
+        (extent.x, extent.z)
     };
     // The near side is closer to the camera, so it looks larger and sits lower on the screen.
     let (down, closer) = (Vec2::from_angle(OVERVIEW_PITCH) * towards).yx().into();
-    let distance = (across / half_width).max(down / (half_height * near_side) + closer);
+    let distance = (across / half_width).max(down / (half_height * NEAR_SIDE) + closer);
     View {
         focus: Vec3::ZERO,
-        yaw: if tall { 0.0 } else { FRAC_PI_2 },
+        yaw: if turn { FRAC_PI_2 } else { 0.0 },
         pitch: OVERVIEW_PITCH,
         distance,
     }
@@ -164,6 +221,12 @@ fn nearest_turn(angle: f32, reference: f32) -> f32 {
 mod tests {
     use super::*;
 
+    const SYSTEM: Extent = Extent {
+        x: 4.4,
+        z: 9.5,
+        turns: true,
+    };
+
     fn settle(camera: &mut OrbitCamera) -> Eye {
         for _ in 0..200 {
             camera.advance(0.05);
@@ -174,7 +237,7 @@ mod tests {
     #[test]
     fn a_focused_planet_is_centred() {
         let planet = Vec3::new(3.0, 0.0, -4.0);
-        let mut camera = OrbitCamera::overview(0.45);
+        let mut camera = OrbitCamera::overview(SYSTEM, 0.45);
         camera.show_planet(planet, 1.0, 0.45);
         let eye = settle(&mut camera);
         let towards = (planet - eye.position).normalize();
@@ -182,21 +245,26 @@ mod tests {
     }
 
     #[test]
-    fn the_overview_leaves_room_for_the_buttons() {
-        for (aspect, near_side, limit) in [
-            (0.45, Vec3::Z * SYSTEM_HALF_LENGTH, NEAR_SIDE_TALL),
-            (2.2, Vec3::X * SYSTEM_HALF_WIDTH, NEAR_SIDE_WIDE),
-        ] {
-            let view = settle(&mut OrbitCamera::overview(aspect));
-            let point = view.view().transform_point3(near_side);
-            let height = point.y / -point.z / (FIELD_OF_VIEW / 2.0).tan();
-            assert!((-limit - 0.01..0.0).contains(&height), "{aspect}: {height}");
+    fn the_overview_shows_every_side() {
+        for aspect in [0.45, 0.8, 1.2, 2.2] {
+            for turns in [false, true] {
+                let extent = Extent { turns, ..SYSTEM };
+                let eye = settle(&mut OrbitCamera::overview(extent, aspect));
+                let half = (FIELD_OF_VIEW / 2.0).tan();
+                for side in [Vec3::X * extent.x, Vec3::Z * extent.z] {
+                    for place in [side, -side] {
+                        let seen = eye.view().transform_point3(place) / half;
+                        let (x, y) = (seen.x / -seen.z / aspect, seen.y / -seen.z);
+                        assert!(x.abs() < 0.9 && y.abs() < 0.8, "{aspect}: {x}, {y}");
+                    }
+                }
+            }
         }
     }
 
     #[test]
     fn zoom_stays_outside_the_planet() {
-        let mut camera = OrbitCamera::overview(1.5);
+        let mut camera = OrbitCamera::overview(SYSTEM, 1.5);
         camera.show_planet(Vec3::ZERO, 1.0, 1.5);
         camera.apply(Gesture::Zoom(0.0001));
         assert!(settle(&mut camera).position.length() > 1.5);
@@ -204,10 +272,10 @@ mod tests {
 
     #[test]
     fn returning_to_the_system_takes_the_short_way_round() {
-        let mut camera = OrbitCamera::overview(0.45);
+        let mut camera = OrbitCamera::overview(SYSTEM, 0.45);
         camera.orbit(Vec2::new(TAU * 3.0 + 0.2, 0.0));
         let before = camera.target.yaw;
-        camera.show_system(0.45);
+        camera.show_all(SYSTEM, 0.45);
         assert!((camera.target.yaw - before).abs() < 0.3);
     }
 }

@@ -1,9 +1,12 @@
 //! Runs the map in a browser: frames, input, and messages to and from the page.
 //!
-//! The page listens for `map3d` events on `window` and calls the functions exported here.
+//! The page calls [`open`] with a place and a campaign's map, and listens for `map3d` events on
+//! `window`. There is one canvas for as long as the page lives, because browsers only allow a few.
+//! It moves to the place that was opened last, and rests after [`pause`].
 
 mod bake;
 mod gl;
+mod read;
 mod renderer;
 
 use std::{
@@ -14,18 +17,18 @@ use std::{
 use glam::Vec2;
 use js_sys::{Array, Object, Reflect};
 use wasm_bindgen::prelude::*;
-use web_sys::{HtmlCanvasElement, MessageEvent, PointerEvent, WheelEvent, Window, Worker};
+use web_sys::{
+    Element, HtmlCanvasElement, HtmlElement, MessageEvent, PointerEvent, WheelEvent, Window, Worker,
+};
 
 use crate::{
-    map::Map,
+    map::{Map, Tap},
     pace::{FrameGate, Measurement, Refresh, RenderScale, Speed},
-    scene,
+    scene::Galaxy,
 };
 use bake::{Bakery, FINE_PARTS, Progress};
 use renderer::Renderer;
 
-/// Element that the map draws in.
-const CANVAS: &str = "map";
 /// Milliseconds per frame that the page itself may spend on generating planets: while someone is
 /// moving the map, and once nobody has for a while.
 const BAKE_TIME: f64 = 8.0;
@@ -49,6 +52,8 @@ enum Event {
     },
     /// Every planet has its fine textures.
     Complete,
+    /// The map goes into a system, or back to the galaxy.
+    Entered(Option<usize>),
     /// The selection changed.
     Selected,
     Measured(Vec<Speed>),
@@ -60,7 +65,14 @@ enum Event {
 struct App {
     window: Window,
     canvas: HtmlCanvasElement,
+    /// Holds an element for the name of each star or planet on the screen, which the map moves.
+    names: Option<Element>,
     map: Map,
+    running: bool,
+    /// Whether drawing does not work on this device.
+    broken: bool,
+    /// Whether the browser will call for the next frame.
+    waiting: bool,
     /// Missing while the browser has taken the graphics chip away.
     renderer: Option<Renderer>,
     bakery: Bakery,
@@ -92,20 +104,50 @@ thread_local! {
 }
 
 #[wasm_bindgen(start)]
-fn start() -> Result<(), JsValue> {
-    std::panic::set_hook(Box::new(|info| wasm_bindgen::throw_str(&info.to_string())));
-    let Some(window) = web_sys::window() else {
-        // This is a worker, which only generates planets.
-        return Ok(());
-    };
-    let canvas: HtmlCanvasElement = window
-        .document()
-        .and_then(|document| document.get_element_by_id(CANVAS))
-        .ok_or("no canvas")?
-        .dyn_into()?;
+fn start() {
+    std::panic::set_hook(Box::new(|info| {
+        let message = info.to_string();
+        send(&failure(&message));
+        wasm_bindgen::throw_str(&message);
+    }));
+}
 
+/// Shows a campaign's map, given as the JSON of `CampaignMap`, starting with the galaxy. It fills
+/// `place`. A `calm` map jumps instead of flying.
+#[wasm_bindgen]
+pub fn open(place: &Element, map: &str, calm: bool) -> Result<(), JsValue> {
+    let map = read::campaign_map(map)?;
+    let galaxy = Galaxy::new(map);
+    let create = |canvas: &HtmlCanvasElement| {
+        let mut map = Map::new(galaxy, size_of(canvas));
+        map.calm = calm;
+        map
+    };
+    let window = web_sys::window().ok_or("no window")?;
+    let mut known = APP.take();
+    if let Some(app) = &mut known {
+        place.append_child(&app.canvas)?;
+        app.map = create(&app.canvas);
+        app.visit();
+        app.drawn = false;
+        let resumed = app.resume();
+        let broken = app.broken;
+        APP.set(known);
+        return match broken {
+            true => Err("The map stopped working earlier.".into()),
+            false => resumed,
+        };
+    }
+
+    let document = window.document().ok_or("no document")?;
+    let canvas: HtmlCanvasElement = document.create_element("canvas")?.unchecked_into();
+    place.append_child(&canvas)?;
     let mut app = App {
-        map: Map::new(scene::bodies(), size_of(&canvas)),
+        map: create(&canvas),
+        broken: false,
+        names: None,
+        running: false,
+        waiting: false,
         renderer: None,
         bakery: Bakery::default(),
         shown: 0,
@@ -121,11 +163,38 @@ fn start() -> Result<(), JsValue> {
         window,
         canvas,
     };
-    app.start_drawing()?;
-    app.listen()?;
-    request_frame(&app.window)?;
+    let started = app
+        .start_drawing()
+        .map_err(JsValue::from)
+        .and_then(|()| app.listen())
+        .and_then(|()| app.resume());
+    if started.is_err() {
+        app.canvas.remove();
+        return started;
+    }
     APP.set(Some(app));
     Ok(())
+}
+
+/// Stops drawing until the next [`open`].
+#[wasm_bindgen]
+pub fn pause() {
+    with_app(|app| {
+        app.running = false;
+        app.names = None;
+    });
+}
+
+/// Sets the element whose children are the names of the stars or planets on the screen.
+#[wasm_bindgen(js_name = setNames)]
+pub fn set_names(names: Option<Element>) {
+    with_app(|app| app.names = names);
+}
+
+/// Goes into a system by its place in the list. Without a number, goes back to the galaxy.
+#[wasm_bindgen(js_name = enterSystem)]
+pub fn enter_system(index: Option<usize>) {
+    with_app(|app| app.enter(index));
 }
 
 /// Runs something on the app, and tells the page what came of it.
@@ -142,14 +211,18 @@ fn with_app(change: impl FnOnce(&mut App)) {
         )
     });
     for detail in messages.unwrap_or_default() {
-        let init = web_sys::CustomEventInit::new();
-        init.set_detail(&detail);
-        if let (Some(window), Ok(event)) = (
-            web_sys::window(),
-            web_sys::CustomEvent::new_with_event_init_dict("map3d", &init),
-        ) {
-            let _ = window.dispatch_event(&event);
-        }
+        send(&detail);
+    }
+}
+
+fn send(detail: &Object) {
+    let init = web_sys::CustomEventInit::new();
+    init.set_detail(detail);
+    if let (Some(window), Ok(event)) = (
+        web_sys::window(),
+        web_sys::CustomEvent::new_with_event_init_dict("map3d", &init),
+    ) {
+        let _ = window.dispatch_event(&event);
     }
 }
 
@@ -169,25 +242,79 @@ fn size_of(canvas: &HtmlCanvasElement) -> Vec2 {
 impl App {
     fn start_drawing(&mut self) -> Result<(), String> {
         let gl = gl::context(&self.canvas)?;
-        self.renderer = Some(Renderer::new(gl, &self.map.bodies)?);
+        self.renderer = Some(Renderer::new(gl)?);
+        self.visit();
+        Ok(())
+    }
+
+    /// Starts on the planets of another system.
+    fn visit(&mut self) {
+        if let Some(renderer) = &mut self.renderer {
+            renderer.visit(&self.map.bodies);
+        }
         self.shown = 0;
         self.sharpened = 0;
         self.bakery.start(&self.map.bodies);
+    }
+
+    fn enter(&mut self, system: Option<usize>) {
+        if self.map.enter(system) {
+            self.visit();
+        }
+        self.events.push(Event::Entered(system));
+    }
+
+    fn resume(&mut self) -> Result<(), JsValue> {
+        self.running = true;
+        if !self.waiting {
+            self.waiting = true;
+            request_frame(&self.window)?;
+        }
         Ok(())
+    }
+
+    /// Moves the names to their stars or planets.
+    fn place_names(&self) {
+        let Some(names) = &self.names else {
+            return;
+        };
+        let names = names.children();
+        for (index, place) in (0..).zip(self.map.names()) {
+            let Some(name) = names.item(index) else {
+                break;
+            };
+            let style = name.unchecked_into::<HtmlElement>().style();
+            // These only fail for styles that cannot be changed.
+            let _ = match place {
+                None => style.set_property("visibility", "hidden"),
+                Some(Vec2 { x, y }) => style
+                    .set_property("transform", &format!("translate({x:.1}px, {y:.1}px)"))
+                    .and_then(|()| style.set_property("visibility", "visible")),
+            };
+        }
     }
 
     /// The browser has a new picture to show.
     fn tick(&mut self, now: f64) {
-        if let Err(error) = request_frame(&self.window) {
+        self.waiting = false;
+        if !self.running {
+            return;
+        }
+        if let Err(error) = self.resume() {
             self.events.push(Event::Failed(format!("{error:?}")));
         }
         self.refresh.tick(now);
         if let Some(gap) = self.gate.open(now)
             && let Err(message) = self.draw(now, gap)
         {
-            self.renderer = None;
-            self.events.push(Event::Failed(message));
+            self.fail(message);
         }
+    }
+
+    fn fail(&mut self, message: String) {
+        self.renderer = None;
+        self.broken = true;
+        self.events.push(Event::Failed(message));
     }
 
     fn draw(&mut self, now: f64, gap: f64) -> Result<(), String> {
@@ -200,6 +327,7 @@ impl App {
             && renderer.is_ready()?
         {
             renderer.draw(&self.map, size);
+            self.place_names();
             if !self.drawn {
                 self.drawn = true;
                 self.events.push(Event::Ready);
@@ -314,8 +442,10 @@ impl App {
             app.map.move_to(id(&event), place(&event));
         })?;
         self.on("pointerup", move |app, event: PointerEvent| {
-            if app.map.release(id(&event)) {
-                app.events.push(Event::Selected);
+            match app.map.release(id(&event)) {
+                Some(Tap::Star(index)) => app.enter(Some(index)),
+                Some(Tap::Planet) => app.events.push(Event::Selected),
+                None => {}
             }
         })?;
         self.on("pointercancel", move |app, event: PointerEvent| {
@@ -343,7 +473,7 @@ impl App {
         })?;
         self.on("webglcontextrestored", |app, _: web_sys::Event| {
             if let Err(message) = app.start_drawing() {
-                app.events.push(Event::Failed(message));
+                app.fail(message);
             }
         })
     }
@@ -378,6 +508,13 @@ impl App {
             ]),
             Event::Interrupted => object([("type", "interrupted".into())]),
             Event::Complete => object([("type", "complete".into())]),
+            Event::Entered(system) => object([
+                ("type", "entered".into()),
+                (
+                    "index",
+                    system.map_or(JsValue::UNDEFINED, |index| (index as u32).into()),
+                ),
+            ]),
             Event::Selected => match self.map.selection() {
                 None => object([("type", "deselected".into())]),
                 Some(index) => {
@@ -410,12 +547,13 @@ impl App {
                     ("refresh", self.refresh.rate().into()),
                 ])
             }
-            Event::Failed(message) => object([
-                ("type", "failed".into()),
-                ("message", message.as_str().into()),
-            ]),
+            Event::Failed(message) => failure(message),
         }
     }
+}
+
+fn failure(message: &str) -> Object {
+    object([("type", "failed".into()), ("message", message.into())])
 }
 
 fn now_in(window: &Window) -> f64 {

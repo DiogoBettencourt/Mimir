@@ -1,9 +1,10 @@
-//! The star system: what is in it, and the shapes of everything that is not a planet.
+//! The galaxy and its star systems: what is in them, and the shapes of everything that is not a
+//! planet.
 
 use std::f32::consts::TAU;
 
 use glam::{Quat, Vec2, Vec3, Vec4};
-use shared::{Planet, PlanetKind};
+use shared::{CampaignMap, Planet, PlanetKind};
 
 use crate::noise::{mix, unit};
 
@@ -20,7 +21,22 @@ pub const SUN_CORE: f32 = 0.3;
 pub const SUN_COLOUR: Vec4 = Vec4::new(1.0, 0.62, 0.25, 1.0);
 pub const STARS_COLOUR: Vec4 = Vec4::new(0.85, 0.92, 1.0, 1.0);
 pub const ORBIT_COLOUR: Vec4 = Vec4::new(0.30, 0.42, 0.50, 0.7);
-pub const SELECTION_COLOUR: Vec4 = Vec4::new(0.25, 1.0, 0.55, 1.0);
+pub const SELECTION_COLOUR: Vec4 = Vec4::new(1.0, 0.95, 0.88, 1.0);
+/// Radius of the light around a star of the galaxy, and of the ring that shows who holds it. Each
+/// further faction gets a ring around that.
+pub const STAR_RADIUS: f32 = 1.5;
+pub const HOLDER_RADIUS: f32 = 0.72;
+pub const HOLDER_STEP: f32 = 0.2;
+/// How much of a holder's ring is solid.
+pub const HOLDER_WIDTH: f32 = 0.16;
+/// Half the width of a route, and how far it stays away from its stars.
+pub const ROUTE_HALF_WIDTH: f32 = 0.035;
+const ROUTE_GAP: f32 = 0.95;
+/// Distance from the middle of the galaxy to its edge. Every map is scaled to it.
+const GALAXY_SIZE: f32 = 9.0;
+/// Of stars and routes that no single faction holds.
+const NEUTRAL: Vec4 = Vec4::new(0.62, 0.58, 0.52, 1.0);
+
 /// Half the width of an orbit line.
 pub const ORBIT_HALF_WIDTH: f32 = 0.022;
 /// Size of the selection ring, compared to the planet.
@@ -36,15 +52,18 @@ pub struct Body {
     pub position: Vec3,
     pub radius: f32,
     pub look: Look,
+    /// The colour of its orbit: that of the faction that holds it, if any.
+    pub orbit: Vec4,
     tilt: Quat,
 }
 
 impl Body {
-    fn new(planet: Planet) -> Self {
+    fn new(planet: Planet, holder: Option<Vec4>) -> Self {
         Self {
             position: Vec3::new(planet.x, planet.y, planet.z),
             radius: planet.radius,
             look: Look::of(planet.kind),
+            orbit: holder.map_or(ORBIT_COLOUR, |colour| colour.truncate().extend(1.0)),
             tilt: Quat::from_rotation_z(0.15 + 0.3 * unit(mix(planet.seed))),
             planet,
         }
@@ -107,28 +126,143 @@ impl Look {
     }
 }
 
-/// Placeholder map, until the API provides one.
-pub fn bodies() -> Vec<Body> {
-    let body = |name: &str, kind, seed, [x, y, z]: [f32; 3], radius| {
-        Body::new(Planet {
-            id: name.to_owned(),
-            campaign_id: String::new(),
-            system_id: String::new(),
-            controller_id: None,
-            name: name.to_owned(),
-            kind,
-            seed,
-            x,
-            y,
-            z,
-            radius,
-        })
+/// A system, as seen from far away.
+pub struct Star {
+    pub position: Vec3,
+    pub colour: Vec4,
+    /// The colours of the factions that hold planets here, each once.
+    pub holders: Vec<Vec4>,
+}
+
+/// A warp route between two stars.
+pub struct Road {
+    pub ends: [Vec3; 2],
+    pub colour: Vec4,
+}
+
+/// The whole map of a campaign.
+pub struct Galaxy {
+    map: CampaignMap,
+    pub stars: Vec<Star>,
+    pub roads: Vec<Road>,
+}
+
+impl Galaxy {
+    /// The systems keep their order, so that the page can name them by their place in the list.
+    pub fn new(map: CampaignMap) -> Self {
+        let place = places(&map);
+        let stars: Vec<Star> = map
+            .systems
+            .iter()
+            .zip(place)
+            .map(|(system, position)| {
+                let mut holders: Vec<Vec4> = Vec::new();
+                let mut unclaimed = false;
+                for planet in map.planets.iter().filter(|one| one.system_id == system.id) {
+                    match holder(&map, planet) {
+                        Some(colour) if !holders.contains(&colour) => holders.push(colour),
+                        Some(_) => {}
+                        None => unclaimed = true,
+                    }
+                }
+                let colour = match holders.as_slice() {
+                    [one] if !unclaimed => *one,
+                    _ => NEUTRAL,
+                };
+                Star {
+                    position,
+                    colour,
+                    holders,
+                }
+            })
+            .collect();
+        let find = |id: &str| {
+            let index = map.systems.iter().position(|system| system.id == id)?;
+            Some(&stars[index])
+        };
+        let roads = map
+            .routes
+            .iter()
+            .filter_map(|route| {
+                let (a, b) = (find(&route.system_a_id)?, find(&route.system_b_id)?);
+                let gap = (b.position - a.position).normalize_or_zero() * ROUTE_GAP;
+                let near = a.position.distance(b.position) <= 2.0 * ROUTE_GAP;
+                let shared = a.colour == b.colour && a.colour != NEUTRAL;
+                (!near).then(|| Road {
+                    ends: [a.position + gap, b.position - gap],
+                    colour: if shared { a.colour } else { NEUTRAL * 0.45 },
+                })
+            })
+            .collect();
+        Self { map, stars, roads }
+    }
+
+    /// The planets of a system, in the order of the map.
+    pub fn bodies(&self, system: usize) -> Vec<Body> {
+        let Some(system) = self.map.systems.get(system) else {
+            return Vec::new();
+        };
+        self.map
+            .planets
+            .iter()
+            .filter(|planet| planet.system_id == system.id)
+            .map(|planet| Body::new(planet.clone(), holder(&self.map, planet)))
+            .collect()
+    }
+}
+
+/// Where the stars go: around the middle, and always about as far apart, whatever numbers the
+/// campaign uses.
+fn places(map: &CampaignMap) -> Vec<Vec3> {
+    let places: Vec<Vec3> = map
+        .systems
+        .iter()
+        .map(|system| Vec3::new(system.x, system.y, system.z))
+        .collect();
+    let low = places.iter().copied().reduce(Vec3::min).unwrap_or_default();
+    let high = places.iter().copied().reduce(Vec3::max).unwrap_or_default();
+    let middle = (low + high) / 2.0;
+    let size = ((high - low) / 2.0).max_element();
+    let scale = if size > 0.0 { GALAXY_SIZE / size } else { 1.0 };
+    places
+        .iter()
+        .map(|place| (place - middle) * scale)
+        .collect()
+}
+
+fn holder(map: &CampaignMap, planet: &Planet) -> Option<Vec4> {
+    let id = planet.controller_id.as_ref()?;
+    let faction = map.factions.iter().find(|faction| &faction.id == id)?;
+    light_of(&faction.colour)
+}
+
+/// Turns a colour such as `#ffb040` into linear light.
+fn light_of(colour: &str) -> Option<Vec4> {
+    let digits = colour
+        .strip_prefix('#')
+        .filter(|digits| digits.len() == 6)?;
+    let number = u32::from_str_radix(digits, 16).ok()?;
+    let channel = |shift: u32| {
+        let value = (number >> shift & 0xff) as f32 / 255.0;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
     };
-    vec![
-        body("Cindermaw", PlanetKind::Forge, 11, [2.1, 0.0, 3.3], 1.15),
-        body("Vesper Hold", PlanetKind::Hive, 27, [-1.9, 0.0, -5.0], 1.45),
-        body("Hoarfall", PlanetKind::Ice, 5, [-1.5, 0.0, 7.7], 1.3),
-    ]
+    Some(Vec4::new(channel(16), channel(8), channel(0), 1.0))
+}
+
+/// The starter map, as a campaign has it.
+#[cfg(test)]
+pub fn sample() -> Galaxy {
+    let mut count = 0;
+    let map = shared::starter_map("campaign", || {
+        count += 1;
+        Ok::<_, std::convert::Infallible>(format!("id-{count}"))
+    });
+    let Ok(map) = map;
+    Galaxy::new(map)
 }
 
 /// A corner of something that shines by itself.
@@ -217,17 +351,20 @@ pub fn ring(radius: f32, width: f32, axis: Vec3) -> Glow {
     glow
 }
 
-/// Rings along the paths of the planets.
-pub fn orbits(bodies: &[Body]) -> Glow {
-    let mut all = Glow::default();
-    for body in bodies {
-        // glow.vert gives the lines their width.
-        let ring = ring(body.position.length(), 0.0, Vec3::Y);
-        let first = all.corners.len() as u16;
-        all.corners.extend(ring.corners);
-        all.indices.extend(ring.indices.iter().map(|i| first + i));
+/// A ring along the path of a planet.
+pub fn orbit(body: &Body) -> Glow {
+    // glow.vert gives the line its width.
+    ring(body.position.length(), 0.0, Vec3::Y)
+}
+
+/// A line from -1 to 1 along X, which is brightest along its middle.
+pub fn line() -> Glow {
+    let mut glow = Glow::default();
+    for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+        glow.push(Vec3::new(x, y, 0.0), Vec2::new(0.0, y), 1.0);
     }
-    all
+    glow.indices.extend([0, 1, 2, 0, 2, 3]);
+    glow
 }
 
 #[cfg(test)]
@@ -236,7 +373,7 @@ mod tests {
 
     #[test]
     fn every_triangle_uses_corners_that_exist() {
-        for glow in [stars(), disc(), ring(1.0, 0.1, Vec3::Z), orbits(&bodies())] {
+        for glow in [stars(), disc(), ring(1.0, 0.1, Vec3::Z), line()] {
             assert!(glow.indices.len().is_multiple_of(3));
             let highest = glow.indices.iter().max().copied().unwrap();
             assert_eq!(usize::from(highest) + 1, glow.corners.len());
@@ -245,15 +382,52 @@ mod tests {
 
     #[test]
     fn orbits_pass_through_their_planets() {
-        let bodies = bodies();
-        let orbits = orbits(&bodies);
-        for body in &bodies {
-            let nearest = orbits
+        for body in sample().bodies(8) {
+            let nearest = orbit(&body)
                 .corners
                 .iter()
                 .map(|corner| Vec3::from(corner.position).distance(body.position))
                 .fold(f32::MAX, f32::min);
             assert!(nearest < 0.3, "{nearest}");
         }
+    }
+
+    #[test]
+    fn a_galaxy_has_the_colours_of_its_holders() {
+        let galaxy = sample();
+        assert_eq!((galaxy.stars.len(), galaxy.roads.len()), (9, 12));
+        let first = &galaxy.stars[0];
+        assert_eq!(first.holders, [light_of("#ffb040").unwrap()]);
+        assert_eq!(first.colour, first.holders[0]);
+        assert_eq!(galaxy.bodies(0)[0].orbit, first.colour);
+        // Nobody holds the middle.
+        assert!(galaxy.stars[8].holders.is_empty());
+        assert_eq!(galaxy.stars[8].colour, NEUTRAL);
+        assert_eq!(galaxy.bodies(8).len(), 3);
+        assert!(galaxy.bodies(99).is_empty());
+    }
+
+    #[test]
+    fn every_galaxy_gets_the_same_size() {
+        let Galaxy { mut map, .. } = sample();
+        for system in &mut map.systems {
+            system.x = system.x * 1000.0 + 5000.0;
+            system.z *= 1000.0;
+        }
+        let far = |galaxy: &Galaxy| {
+            let across = galaxy.stars.iter().map(|star| star.position.x.abs());
+            across.fold(0.0, f32::max)
+        };
+        assert!((far(&Galaxy::new(map.clone())) - GALAXY_SIZE).abs() < 0.01);
+        map.systems.truncate(1);
+        assert_eq!(Galaxy::new(map).stars[0].position, Vec3::ZERO);
+    }
+
+    #[test]
+    fn broken_colours_count_as_none() {
+        for colour in ["", "red", "#fff", "#gggggg", "#ééé"] {
+            assert_eq!(light_of(colour), None);
+        }
+        assert_eq!(light_of("#ffffff"), Some(Vec4::ONE));
     }
 }

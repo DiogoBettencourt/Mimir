@@ -49,6 +49,7 @@ struct GlowProgram {
 /// What the graphics chip knows about one planet. Parts are missing until they are generated.
 #[derive(Default)]
 struct PlanetParts {
+    orbit: Option<Shape>,
     ground: Option<Shape>,
     colour: Option<WebGlTexture>,
     normal: Option<WebGlTexture>,
@@ -56,6 +57,15 @@ struct PlanetParts {
 }
 
 impl PlanetParts {
+    fn delete(self, gl: &Gl) {
+        for shape in [self.orbit, self.ground].into_iter().flatten() {
+            shape.delete(gl);
+        }
+        for texture in [self.colour, self.normal, self.clouds] {
+            gl.delete_texture(texture.as_ref());
+        }
+    }
+
     fn is_complete(&self) -> bool {
         self.ground.is_some() && self.normal.is_some() && self.clouds.is_some()
     }
@@ -89,15 +99,17 @@ pub struct Renderer {
     halo: Shape,
     stars: Shape,
     sun: Shape,
-    orbits: Shape,
     selection: Shape,
+    /// Shows who holds a star.
+    holder: Shape,
+    line: Shape,
     /// Planets to draw this frame, nearest first. Kept, so that no frame needs new memory.
     placed: Vec<Placed>,
 }
 
 impl Renderer {
     /// Starts compiling the shaders and uploads everything except the planets.
-    pub fn new(gl: Gl, bodies: &[Body]) -> Result<Self, String> {
+    pub fn new(gl: Gl) -> Result<Self, String> {
         let parallel = compiles_in_parallel(&gl);
         let planet = |air: bool, clouds: bool| {
             let program = Program::start(
@@ -145,11 +157,12 @@ impl Renderer {
                 halo_shape(&gl)?,
                 glow_shape(&gl, &scene::stars())?,
                 glow_shape(&gl, &scene::disc())?,
-                glow_shape(&gl, &scene::orbits(bodies))?,
                 glow_shape(&gl, &scene::ring(1.0, 0.035, Vec3::Z))?,
+                glow_shape(&gl, &scene::ring(1.0, scene::HOLDER_WIDTH, Vec3::Z))?,
+                glow_shape(&gl, &scene::line())?,
             ])
         };
-        let [halo, stars, sun, orbits, selection] =
+        let [halo, stars, sun, selection, holder, line] =
             shapes().ok_or("The graphics chip is out of memory.")?;
 
         let [r, g, b] = scene::CLEAR_COLOUR;
@@ -167,16 +180,30 @@ impl Renderer {
             planet_programs,
             halo_program,
             glow_program,
-            planets: bodies.iter().map(|_| PlanetParts::default()).collect(),
+            planets: Vec::new(),
             planet_indices,
             full_count,
             halo,
             stars,
             sun,
-            orbits,
             selection,
-            placed: Vec::with_capacity(bodies.len()),
+            holder,
+            line,
+            placed: Vec::new(),
         })
+    }
+
+    /// Makes room for these planets, instead of those before.
+    pub fn visit(&mut self, bodies: &[Body]) {
+        let gl = &self.gl;
+        for planet in self.planets.drain(..) {
+            planet.delete(gl);
+        }
+        let orbits = bodies.iter().map(|body| PlanetParts {
+            orbit: glow_shape(gl, &scene::orbit(body)),
+            ..PlanetParts::default()
+        });
+        self.planets.extend(orbits);
     }
 
     /// Whether every shader is compiled. Fails when one does not work on this device.
@@ -257,7 +284,8 @@ impl Renderer {
         let clip = projection * view;
 
         self.placed.clear();
-        for (index, body) in map.bodies.iter().enumerate() {
+        let bodies = map.bodies.iter().filter(|_| map.system().is_some());
+        for (index, body) in bodies.enumerate() {
             if !self.planets[index].is_complete() {
                 continue;
             }
@@ -325,6 +353,11 @@ impl Renderer {
         gl.disable(Gl::CULL_FACE);
         gl.depth_mask(false);
         self.draw_glow(&self.stars, clip, scene::STARS_COLOUR, 0.0);
+        if map.system().is_none() {
+            self.draw_galaxy(map, clip, 2.0 * half / height as f32);
+            gl.depth_mask(true);
+            return;
+        }
         let sun_depth = -view.transform_point3(Vec3::ZERO).z;
         if map.air {
             self.draw_halos(|placed| placed.depth >= sun_depth);
@@ -339,7 +372,11 @@ impl Renderer {
         gl.uniform4fv_with_f32_array(self.glow_program.line.as_ref(), line.as_ref());
         let pixel = 2.0 * half / height as f32;
         gl.uniform1f(self.glow_program.pixel.as_ref(), pixel);
-        self.draw_glow(&self.orbits, clip, scene::ORBIT_COLOUR, 0.0);
+        for (parts, body) in self.planets.iter().zip(&map.bodies) {
+            if let Some(orbit) = &parts.orbit {
+                self.draw_glow(orbit, clip, body.orbit, 0.0);
+            }
+        }
         gl.uniform4f(self.glow_program.line.as_ref(), 0.0, 0.0, 0.0, 0.0);
         if map.air {
             self.draw_halos(|placed| placed.depth < sun_depth);
@@ -351,6 +388,39 @@ impl Renderer {
             self.draw_glow(&self.selection, ring, scene::SELECTION_COLOUR, 0.0);
         }
         gl.depth_mask(true);
+    }
+
+    /// `pixel` is the size of a pixel one unit away.
+    fn draw_galaxy(&self, map: &Map, clip: Mat4, pixel: f32) {
+        let eye = map.eye.position;
+        for road in &map.galaxy.roads {
+            let [from, to] = road.ends;
+            let middle = (from + to) / 2.0;
+            let to_eye = eye - middle;
+            let along = (to - from) / 2.0;
+            // Turned towards the eye, and never thinner than the screen can show.
+            let width = scene::ROUTE_HALF_WIDTH.max(1.2 * pixel * to_eye.length());
+            let across = along.cross(to_eye).normalize_or_zero();
+            let place = Mat4::from_cols(
+                along.extend(0.0),
+                (across * width).extend(0.0),
+                to_eye.normalize_or_zero().extend(0.0),
+                middle.extend(1.0),
+            );
+            self.draw_glow(&self.line, clip * place, road.colour, 0.0);
+        }
+        for star in &map.galaxy.stars {
+            let facing = |size: f32| {
+                let size = Vec3::splat(size);
+                clip * Mat4::from_scale_rotation_translation(size, map.eye.rotation, star.position)
+            };
+            let light = facing(scene::STAR_RADIUS);
+            self.draw_glow(&self.sun, light, star.colour, scene::SUN_CORE);
+            for (step, colour) in (0..).zip(&star.holders) {
+                let size = scene::HOLDER_RADIUS + scene::HOLDER_STEP * step as f32;
+                self.draw_glow(&self.holder, facing(size), *colour, 0.0);
+            }
+        }
     }
 
     fn draw_halos(&self, wanted: impl Fn(&Placed) -> bool) {
