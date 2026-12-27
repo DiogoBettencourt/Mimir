@@ -7,7 +7,7 @@ Mimir's server: a Cloudflare Worker written in Rust with [workers-rs](https://gi
 ## Rules for this crate
 
 - **Check access on every request.** The user must be signed in and belong to the campaign. All members can edit everything they can see; there are no roles.
-- **Filter hidden content here.** Secret lore must never be sent to a player who can't see them.
+- **Filter hidden content here.** Secret lore must never be sent to a player who can't see it.
 - **Log every campaign change**, with who made it, so any player can undo it and the map can be replayed.
 - **Draw from the secret pool here**, never in the browser, if Mimir [gets one](../docs/spec.md#to-be-decided). Keep the draw out of the change log that players see until the entry is revealed. If a player chooses a mission instead, return an unrevealed drawn one to the pool without showing it.
 - **Apply battle results only when confirmed** by a player other than the one who reported them.

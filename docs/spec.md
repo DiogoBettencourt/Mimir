@@ -81,7 +81,7 @@ Free-tier limits to design around:
 
 ### Look and feel
 
-- The visual design is still being chosen. It is not a terminal.
+- The visual design is still being chosen. The terminal look of the first plan is dropped. Planet scans, a boot-up screen and sound that can be muted are ideas to check against the new design.
 - Readable and usable on a phone first.
 
 ## To be decided
