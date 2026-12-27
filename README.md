@@ -1,31 +1,35 @@
 # Mimir
 
-Mimir is an invite-only web app for running Kill Team campaigns with friends. It combines a 3D star map, shared lore, campaign rounds, battle results and operative progression, and is designed to run on free hosting tiers.
+Mimir is an invite-only web app that gives a group of friends the lore of their Kill Team campaign away from the tabletop. It combines a 3D star map, a shared codex, a chronicle of the campaign and the histories of its operatives, and is designed to run on free hosting tiers.
+
+The game itself stays on the tabletop. Players record who won after a game, which becomes part of the story and can change who holds a planet.
 
 > **Status: early prototype.** Only the 3D map prototype in [`map3d`](map3d/README.md), the first [database tables](api/migrations), their types in [`shared`](shared/README.md), a [server](api/README.md) that handles sign-in and invite codes and can show, rename and undo changes to existing campaigns, and an [interface](web/README.md) with screens for those and otherwise empty screens exist so far. The other setup, deployment and backup steps below describe the planned layout. They start working as each crate lands, and should be corrected here if the code ends up different.
 
 ## What it does
 
-- **Map:** systems and planets joined by warp routes and coloured by controlling faction, with fog of war and a replay of past borders.
+- **Map:** a star system with many planets, coloured by the faction that holds them. Each planet opens its story, and a replay shows past borders.
 - **Story:** a codex of planets, factions, characters, relics and events, plus a chronicle of battle reports and written entries. Entries can be public, or private to the author and one other player.
-- **Rounds and battles:** players submit secret orders, any player moves the round on to reveal them, games are played on the tabletop, and results are reported and confirmed.
-- **Secret pool:** everyone adds missions, twists, secret objectives and Nemesis plans, and the app draws from them in secret. Players can also choose a specific mission instead.
-- **Teams:** operatives gain XP, scars, kill tallies, nicknames and rivalries. Each team links to its KTDash roster; Mimir does not copy datacards.
-- **Builders:** campaigns and missions can be created without code.
-- **Rewards:** Renown, planet resources, achievements, bounties and relics, with values any player can edit.
+- **Battles:** after a game on the tabletop, one player reports what happened and another confirms it. The battle joins the chronicle, and the planet can change hands.
+- **Teams:** each operative has a history of battles, scars, kills, nicknames and rivalries, and the fallen have a memorial. Each team links to its KTDash roster; Mimir does not copy datacards.
+- **Campaign builder:** campaigns can be created without code.
+
+Some features from the first plan, such as Renown, fog of war and missions, are [to be decided](docs/spec.md#to-be-decided).
 
 Out of scope: chat, private messages, in-app diplomacy, scheduling, RSVPs, notifications, painting features, and a custom roster builder unless KTDash proves not to be enough.
 
 ### Access
 
-Mimir is built for groups of friends who trust each other, so there is no game master (GM) role. Every player can edit everything they can see: the map, lore, teams, missions, rounds, rewards and campaign settings. Nothing needs approval, except that another player confirms each battle result.
+Mimir is built for groups of friends who trust each other, so there is no game master (GM) role. Every player can edit everything they can see: the map, lore, teams, battles and campaign settings. Nothing needs approval, except that another player confirms each battle result.
 
 Two things keep this safe and fun:
 
 - **Undo:** every change is logged with who made it, and any player can undo it.
-- **Secrets:** orders stay hidden until reveal, and private lore is visible only to its author and the player it is shared with. Unscouted planets stay hidden too.
+- **Secrets:** private lore is visible only to its author and the player it is shared with.
 
 ### Secret pool
+
+> Whether Mimir gets missions and a secret pool is [to be decided](docs/spec.md#to-be-decided). This section and the next describe the plan so far.
 
 With no GM, the app keeps the surprises:
 
@@ -49,7 +53,7 @@ New accounts need an invite code, which any player can create. The very first ac
 
 | Crate | Purpose | Built with |
 | --- | --- | --- |
-| [`shared`](shared/README.md) | Types and game rules used by the other crates | Rust |
+| [`shared`](shared/README.md) | Types and rules used by the other crates | Rust |
 | [`web`](web/README.md) | Interface: every screen except the 3D view | Leptos, client-side rendered |
 | [`map3d`](map3d/README.md) | 3D star map, loaded only on the map screen | Rust and WebGL2, compiled to WebAssembly |
 | [`api`](api/README.md) | Sign-in, access checks, data and campaign changes | Cloudflare Workers with workers-rs |
@@ -119,7 +123,7 @@ cargo test --workspace
 The [server](api/README.md#test) and the [interface](web/README.md#test) have tests of their own, which run them in Cloudflare's local runtime and in a browser.
 
 
-Game logic belongs in `shared` so that it can be tested without a browser or a Cloudflare account. GitHub Actions runs these checks on every pull request:
+The rules belong in `shared` so that they can be tested without a browser or a Cloudflare account. GitHub Actions runs these checks on every pull request:
 
 | Check | What it catches |
 | --- | --- |
@@ -198,7 +202,7 @@ Back up regularly, and always before a release or a database migration.
 npx wrangler d1 export mimir --remote --output=./mimir-backup.sql
 ```
 
-The export blocks other database requests while it runs, so do it when nobody is playing. It contains private lore and secret orders: store it somewhere private and never commit it. D1 cannot export a database that contains virtual tables, such as FTS5 search tables.
+The export blocks other database requests while it runs, so do it when nobody is playing. It contains private lore: store it somewhere private and never commit it. D1 cannot export a database that contains virtual tables, such as FTS5 search tables.
 
 **Images.** Wrangler copies only one R2 object at a time. Use [rclone](https://rclone.org/s3/#cloudflare-r2) with an R2 API token to copy the whole bucket:
 
@@ -224,15 +228,15 @@ Work on one milestone at a time, in order, and stop for review after each.
 | 0. 3D prototype | Three generated planets in one system can be clicked on a phone | In progress |
 | 1. Foundation | Invited users can sign in, explore the map and write lore | |
 | 2. Battles | A confirmed result changes the map and chronicle | |
-| 3. Campaign loop | A full round runs, with XP and Renown | |
-| 4. Depth | Fog of war, secrets, resources, events and Nemesis work | |
-| 5. Builders | A new campaign and mission can be made without code | |
+| 3. Operatives | Every operative has a history that battles add to | |
+| 4. Depth | Secrets, events, story arcs and recurring villains work | |
+| 5. Builders | A new campaign can be made without code | |
 
 Milestone 0 also has [speed and size targets](map3d/README.md#targets). Both are met.
 
 ## Working on the project
 
-- Keep game logic in `shared` and cover it with tests.
+- Keep the rules in `shared` and cover them with tests.
 - Check current documentation for Leptos, workers-rs and Cloudflare limits before adding a dependency.
 - Agree changes to the stack, paid services and out-of-scope features before starting them.
 - Where the [spec](docs/spec.md) is silent, pick the simplest option and record it below.
@@ -246,13 +250,14 @@ Milestone 0 also has [speed and size targets](map3d/README.md#targets). Both are
 | One Worker serves the API and the web files | One deployment and one address, so no cross-origin setup |
 | `map3d` has its own small WebGL2 renderer instead of the Bevy engine | On the test phone it runs at 60 frames per second. A Bevy version ran at 21, below the target of 30. [The comparison](map3d/README.md#why-not-an-engine) has the numbers |
 | Trunk builds `web` | It is the tool the Leptos book uses for client-side rendering |
+| Mimir holds the lore, and the game stays on the tabletop | The app is for what players enjoy between games. Rounds, secret orders, downtime, resources and catch-up bonuses were dropped for this |
 | No GM role; every player can edit everything they can see | Players trust each other, and changes can be undone |
 | Signing in lasts 30 days, then Discord confirms it again | Short enough for a lost phone, and signing in again takes one tap |
 | An invite code admits one account and works for 30 days | A code that leaks lets in one person at most, and a group that meets once a week has time to use it |
 | Players have their Discord name, updated when they sign in | They need not choose one, and friends recognise it |
 | A setup code admits the first account | Invite codes come from existing players, so the first one needs another way in |
-| The app draws story content from a shared secret pool | Everyone can contribute, and nobody has to know what comes next |
-| Players can choose a mission instead of the drawn one | A group can play the mission it wants without restarting its campaign |
+| The app draws from a shared secret pool, if it [gets one](docs/spec.md#to-be-decided) | Everyone can contribute, and nobody has to know what comes next |
+| Players can choose a mission instead of the drawn one, if there is a pool | A group can play the mission it wants without restarting its campaign |
 | Undo refuses if the same field was changed again | Undoing silently over someone's later edit would lose it. Undoing the later change first is always possible |
 | Database IDs are random text | Numbers that count up would reveal how many hidden entries exist |
 | The database refuses to delete something that is still in use | Deleting related rows along with it would leave changes that the log cannot undo |

@@ -1,13 +1,13 @@
 # shared
 
-Types and game rules used by [`web`](../web/README.md), [`map3d`](../map3d/README.md) and [`api`](../api/README.md).
+Types and rules used by [`web`](../web/README.md), [`map3d`](../map3d/README.md) and [`api`](../api/README.md).
 
 > **Status: started.** The API's error format, its health check, the reasons why signing in can fail, what the API gives about campaigns, maps, lore and changes, and the records for users, sessions, invites, guesses at invites, memberships, campaigns, factions, systems, planets, routes and lore entries exist so far, without the fields that later milestones need. The rest describes what the crate will hold.
 
 ## What belongs here
 
 - The records passed between the API and the browser.
-- Every game rule: round progress, battle outcomes, territory, XP, Renown, resources and catch-up bonuses.
+- Every rule of the app: who may see what, when a battle counts, what it changes on the map and in the histories, and what an undo does. The rules of the game itself stay on the tabletop.
 - Tests for those rules.
 
 Database access, network calls, interface code and rendering belong in the other crates. This crate must compile both natively, for tests, and to `wasm32-unknown-unknown`.
@@ -19,27 +19,19 @@ Database access, network calls, interface code and rendering belong in the other
 | User, Membership | Discord ID, name, campaign |
 | Change | Player, time, what changed, the record before and after |
 | Session, Invite | Hash of the secret, user, expiry |
-| Campaign | Template, enabled modules, current round |
+| Campaign | Name, template |
 | Faction, Team | Name, colour, owner, KTDash link |
-| Operative | XP, scars, kills, status |
+| Operative | Name, scars, kills, nicknames, rivalries, status |
 | System, Planet, Route | Position, seed, planet type, controller, visibility |
-| Round, Order | State, player, action, target |
-| Mission | Type, objectives, scoring, consequences |
-| PoolEntry | Kind (mission, twist, secret objective or Nemesis plan), author, content, drawn, revealed |
-| Battle | Mission, planet, players, result, confirmation |
+| Battle | Planet, teams, winner, story, who reported and confirmed it, new holder of the planet |
 | LoreEntry, Event | Text, author, links, visibility |
-| Reward | Renown, resources, relics, achievements |
+
+Missions, pool entries and rewards such as Renown are [to be decided](../docs/spec.md#to-be-decided).
 
 ## Rules
 
-- A round moves through four states, and any player can advance it: orders, reveal, battles, resolved.
-- Orders are attack, defence or downtime. Downtime actions are recover, train, scavenge and spy.
-- Orders stay hidden from other players until reveal.
-- Pool entries are drawn at random from those not yet used. The random value is passed in, so tests can repeat a draw.
-- A mission chosen by a player replaces the drawn one, at any time before the battle is played. An unrevealed drawn mission returns to the pool.
-- A battle changes territory or rewards only after a player other than the one who reported it confirms it.
+- A battle changes the map, the chronicle and the histories of operatives only after a player other than the one who reported it confirms it.
 - Every campaign change produces a log entry, with who made it, so any player can undo it and the map can be replayed.
-- Reward values are campaign data that any player can edit, not constants in the code.
 
 ## Test
 

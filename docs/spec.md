@@ -4,10 +4,15 @@ What Mimir should do and how it is built. The [README](../README.md) covers setu
 
 ## Scope
 
-An invite-only web app, open source under the [MIT licence](../LICENSE), for running Kill Team campaigns among friends, hosted on free tiers. It covers a 3D star map, lore, battles, campaign rounds, operative progression, rewards, and campaign and mission building.
+An invite-only web app, open source under the [MIT licence](../LICENSE), that gives a group of friends the lore of their Kill Team campaign away from the tabletop. It is hosted on free tiers. It covers a 3D star map, a codex, a chronicle, the histories of teams and operatives, and the battles that were played.
+
+**The game is played on the tabletop, not in Mimir.** After a game, players record who won. The result becomes part of the story and can change who holds a planet. When a new idea is a move, a choice or a cost that decides how the game goes, it does not belong here.
+
+Some planned features sit between lore and gameplay. They are listed under [To be decided](#to-be-decided) and should not be built before that.
 
 Out of scope:
 
+- Playing the campaign in the app: rounds and turns, secret orders, downtime actions, resources to spend, fortifying, battle perks and catch-up bonuses.
 - Chat, private messages, in-app diplomacy, scheduling, RSVPs and notifications.
 - Painting progress, galleries, monthly votes and painting rewards.
 - A custom roster builder, unless KTDash proves not to be enough.
@@ -33,7 +38,7 @@ Free-tier limits to design around:
 
 ## Access
 
-- There is no game master. Every player can edit everything they can see, and nothing needs approval except a battle result, which another player confirms.
+- There is no game master. Every player can edit everything they can see, and nothing needs approval except the result of a battle, which another player confirms.
 - Every change is logged with who made it, and any player can undo it.
 - Sign-in uses Discord only, so the app stores no passwords.
 - New accounts need an invite code, which any player can create. Each code admits one account and expires after 30 days. A setup code admits the first account.
@@ -43,65 +48,62 @@ Free-tier limits to design around:
 
 ### Map
 
-- Systems and planets joined by warp routes, coloured by controlling faction.
-- Each planet has lore, battle history, a control bonus and effects on games played there.
-- Fog of war until scouted, and a replay slider for past borders.
+- The way to explore the lore: choosing a planet opens its story.
+- Planets coloured by the faction that holds them. A new campaign has one star system with many planets, enough for 4 players. Several systems, joined by warp routes, stay possible.
+- Each planet has lore and the history of its battles and rulers.
+- A replay slider shows past borders.
 
 ### Story
 
 - Codex entries for planets, factions, characters, relics and events, with images and cross-links.
-- An entry is public, or private to its author and one other player. Conquest or scouting can reveal secrets.
-- A chronicle combines battle reports and written entries.
-- Branching arcs, NPC factions, global events, secret objectives and in-world document styles.
+- An entry is public, or private to its author and one other player. An author can make a private entry public, or tie it to a planet so that it is revealed when the planet changes hands.
+- A chronicle tells the campaign from its start, and combines battle reports and written entries.
+- Story arcs, events that touch many planets, and factions that no player leads. Players write them, also in answer to battles.
+- Recurring villains, called Nemesis leaders: characters whose page grows with every battle they survive.
+- Relics with a history of who held them.
+- Entries can look like documents from the setting. Bulletins sum up what happened lately, and a finale closes the campaign's story.
+- Votes let the group decide where the story goes.
 
-### Rounds and battles
+### Battles
 
-- Players submit secret attack, defence and downtime orders. Downtime actions are recover, train, scavenge and spy.
-- Any player moves the round on. After reveal, games are played on the tabletop, and results are reported and confirmed.
-
-### Secret pool
-
-- Any player adds missions, twists, secret objectives and Nemesis plans. Until one is drawn and revealed, only its author can see it.
-- The app draws at random and tells nobody what it drew. A secret objective is shown only to the player it is for.
-- The pool ships with ready-made original entries.
-- Any player can choose a battle's mission instead, at any time before it is played. A drawn mission that was still secret goes back into the pool unseen. Twists and secret objectives can still be drawn, or turned off for that battle.
+- Battles are played on the tabletop. Afterwards, a player reports the planet, the teams, who won and what happened, on a phone at the table if they like.
+- Once another player confirms the report, it appears in the chronicle and on the pages of the planet, the teams and the operatives. If the winner took the planet, the map changes too.
+- Battles can be reported at any time and in any number. The app does not say whose turn it is or which battle comes next.
 
 ### Teams
 
-- Each team links to its KTDash roster. Mimir does not copy datacards.
-- Operatives gain XP, scars, kill tallies, nicknames and rivalries. The fallen appear on a memorial.
+- Each team links to its KTDash roster, which stays the place for rules and game values. Mimir does not copy datacards.
+- Each operative has a history: battles, kills, scars, nicknames and rivalries. The fallen appear on a memorial.
 
 ### Campaign builder
 
-- A campaign has a template, switchable modules, a map, factions, a number of rounds and victory conditions.
-- Templates are Conquest, Narrative, Nemesis, Invasion, Relic crusade and Escalation. Build Conquest first.
-- Nemesis leaders survive, gain traits from wins and return for revenge.
-
-### Mission builder
-
-- Types are assassination, sabotage, rescue, extraction, defence, boarding action and boss fight.
-- A mission sets killzone, deployment zones, objective markers, turn limit, scoring, twists, event cards and consequences.
-- Missions are saved to a library, attached to planets or generated.
-
-### Rewards
-
-- Renown comes from playing, writing lore and hosting, and unlocks titles, banners and map icons.
-- Planet resources pay for scouting, fortifying and capped battle perks.
-- Achievements, bounties, stealable relics, round bulletins, votes and a season finale.
-- Trailing players get catch-up bonuses. Any player can edit the reward values.
+- Players create a campaign without code: its name, map, planets, factions and opening story.
 
 ### Look and feel
 
-- Cogitator terminal style in near-black, orange and off-white, with a boot-up screen, planet scans and sound that can be muted.
+- The visual design is still being chosen. It is not a terminal.
 - Readable and usable on a phone first.
+
+## To be decided
+
+These were planned when Mimir also ran the gameplay. Each could stay, change into something about the story, or go.
+
+| Feature | As it was planned |
+| --- | --- |
+| Operative XP | A number that grows with each confirmed battle, next to the operative's history |
+| Renown, achievements and bounties | Renown comes from playing, writing lore and hosting, and unlocks titles, banners and map icons. Players place and claim bounties. Any player can edit the values |
+| Fog of war | Planets stay hidden from players who have not scouted them. Scouting was an order, so this needs another way to discover planets |
+| Winning | Victory conditions, standings and a winner. Campaign templates set them: Conquest, Narrative, Nemesis, Invasion, Relic crusade and Escalation |
+| Missions for the tabletop | A [secret pool](../README.md#secret-pool) of missions, twists, secret objectives and Nemesis plans that the app draws from, a mission library, a builder and a generator. Mission types are assassination, sabotage, rescue, extraction, defence, boarding action and boss fight. A mission sets killzone, deployment zones, objective markers, turn limit, scoring, twists, event cards and consequences |
+| Effects on tabletop games | Planets and events that change the rules of a game played there |
 
 ## Data and rules
 
-The records and game rules are listed in [`shared`](../shared/README.md), which will implement them.
+The records and rules are listed in [`shared`](../shared/README.md), which will implement them.
 
 ## Screens
 
-Sign-in, galaxy map, system view, planet page, codex, chronicle, team, operative, round and orders, battle report, mission library, secret pool and campaign settings.
+Sign-in, galaxy map, system view, planet page, codex, chronicle, team, operative, battle report and campaign settings. The mission library and secret pool are [to be decided](#to-be-decided).
 
 ## 3D map
 

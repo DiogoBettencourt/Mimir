@@ -6,7 +6,7 @@ Mimir's interface, written in Rust with [Leptos](https://leptos.dev/) and render
 
 ## Screens
 
-Sign-in, galaxy map, system view, planet page, codex, chronicle, team, operative, round and orders, battle report, mission library, secret pool and campaign settings.
+Sign-in, galaxy map, system view, planet page, codex, chronicle, team, operative, battle report and campaign settings. A mission library and secret pool are [to be decided](../docs/spec.md#to-be-decided).
 
 ## How it is built up
 
@@ -27,9 +27,9 @@ Use `Load` for everything that comes from the API, so that no screen forgets the
 - **Phone first.** Every screen must be readable and usable on a phone.
 - **3D is optional.** Load `map3d` only on the map screen. Menus and lore must work without it, and weak devices get a plain 2D map.
 - **No secrets in the browser.** Show what the API returns. Never fetch hidden content and hide it here, because players can read anything the browser receives.
-- **No game rules here.** Use the ones in [`shared`](../shared/README.md).
+- **No rules here.** Use the ones in [`shared`](../shared/README.md).
 
-The look is a cogitator terminal in near-black, orange and off-white, with a boot-up screen, planet scans and sound that can be muted. Browsers block audio until the user interacts with the page, so start sound only after a tap or click.
+The look so far is a terminal in near-black, orange and off-white. It will be replaced, and the new design is still being chosen. Browsers block audio until the user interacts with the page, so start sound only after a tap or click.
 
 ## Run
 

@@ -10,7 +10,7 @@ Mimir's 3D star map, written in Rust and compiled to WebAssembly. It draws with 
 - Planets generated in the browser from a seed and a type: hive, death, ice, desert or forge. The same seed and type must always give the same planet.
 - Noise-based terrain, with atmosphere and cloud shaders, and effects for storms and battle scars.
 
-It draws only the map data it is given. Fog of war is applied by the API, so unscouted content never reaches this crate.
+It draws only the map data it is given. The API leaves out whatever a player may not see, so hidden content never reaches this crate.
 
 ## How it is built up
 
