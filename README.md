@@ -1,17 +1,17 @@
 # Mimir
 
-Mimir is an invite-only web app that gives a group of friends the lore of their Kill Team campaign away from the tabletop. It combines a 3D star map, a shared codex, a chronicle of the campaign and the histories of its operatives, and is designed to run on free hosting tiers.
+Mimir is an invite-only web app for a group of friends who play Kill Team campaigns. The games are the main focus: Mimir records them and gives them a story, with a 3D star map, a chronicle, a shared codex and the histories of the operatives who fought. It is designed to run on free hosting tiers.
 
-The game itself stays on the tabletop. Players record who won after a game, which becomes part of the story and can change who holds a planet.
+The games themselves are played on the tabletop. Afterwards, players record who won, which becomes part of the story and can change who holds a planet.
 
 > **Status: early prototype.** Only the 3D map prototype in [`map3d`](map3d/README.md), the first [database tables](api/migrations), their types in [`shared`](shared/README.md), a [server](api/README.md) that handles sign-in and invite codes and can show, rename and undo changes to existing campaigns, and an [interface](web/README.md) with screens for those and otherwise empty screens exist so far. The other setup, deployment and backup steps below describe the planned layout. They start working as each crate lands, and should be corrected here if the code ends up different.
 
 ## What it does
 
-- **Map:** a star system with many planets, coloured by the faction that holds them. Each planet opens its story, and a replay shows past borders.
-- **Story:** a codex of planets, factions, characters, relics and events, plus a chronicle of battle reports and written entries. Entries can be public, or private to the author and one other player.
 - **Battles:** after a game on the tabletop, one player reports what happened and another confirms it. The battle joins the chronicle, and the planet can change hands.
 - **Teams:** each operative has a history of battles, scars, kills, nicknames and rivalries, and the fallen have a memorial. Each team links to its KTDash roster; Mimir does not copy datacards.
+- **Map:** a star system with many planets, coloured by the faction that holds them. Each planet opens its story, and a replay shows past borders.
+- **Story:** a codex of planets, factions, characters, relics and events, plus a chronicle of battle reports and written entries. Entries can be public, or private to the author and one other player.
 - **Campaign builder:** campaigns can be created without code.
 
 Some features from the first plan, such as Renown, fog of war and missions, are [to be decided](docs/spec.md#to-be-decided).
@@ -227,9 +227,9 @@ Work on one milestone at a time, in order, and stop for review after each.
 | --- | --- | --- |
 | 0. 3D prototype | Three generated planets in one system can be clicked on a phone | In progress |
 | 1. Foundation | Invited users can sign in, explore the map and write lore | |
-| 2. Battles | A confirmed result changes the map and chronicle | |
-| 3. Operatives | Every operative has a history that battles add to | |
-| 4. Depth | Secrets, events, story arcs and recurring villains work | |
+| 2. Battles | A game played on the tabletop can be recorded, and its result changes the map and chronicle | |
+| 3. Operatives | Every operative has a history that their games add to | |
+| 4. Depth | Secrets, events, story arcs and recurring villains tie the games together | |
 | 5. Builders | A new campaign can be made without code | |
 
 Milestone 0 also has [speed and size targets](map3d/README.md#targets). Both are met.
@@ -250,7 +250,7 @@ Milestone 0 also has [speed and size targets](map3d/README.md#targets). Both are
 | One Worker serves the API and the web files | One deployment and one address, so no cross-origin setup |
 | `map3d` has its own small WebGL2 renderer instead of the Bevy engine | On the test phone it runs at 60 frames per second. A Bevy version ran at 21, below the target of 30. [The comparison](map3d/README.md#why-not-an-engine) has the numbers |
 | Trunk builds `web` | It is the tool the Leptos book uses for client-side rendering |
-| Mimir holds the lore, and the game stays on the tabletop | The app is for what players enjoy between games. Rounds, secret orders, downtime, resources and catch-up bonuses were dropped for this |
+| Mimir records the Kill Team games and tells their story, but does not run them | The games are the main focus, and they are played on the tabletop. Rounds, secret orders, downtime, resources and catch-up bonuses were dropped for this |
 | No GM role; every player can edit everything they can see | Players trust each other, and changes can be undone |
 | Signing in lasts 30 days, then Discord confirms it again | Short enough for a lost phone, and signing in again takes one tap |
 | An invite code admits one account and works for 30 days | A code that leaks lets in one person at most, and a group that meets once a week has time to use it |

@@ -4,9 +4,11 @@ What Mimir should do and how it is built. The [README](../README.md) covers setu
 
 ## Scope
 
-An invite-only web app, open source under the [MIT licence](../LICENSE), that gives a group of friends the lore of their Kill Team campaign away from the tabletop. It is hosted on free tiers. It covers a 3D star map, a codex, a chronicle, the histories of teams and operatives, and the battles that were played.
+An invite-only web app, open source under the [MIT licence](../LICENSE), for a group of friends who play Kill Team campaigns. It is hosted on free tiers.
 
-**The game is played on the tabletop, not in Mimir.** After a game, players record who won. The result becomes part of the story and can change who holds a planet. When a new idea is a move, a choice or a cost that decides how the game goes, it does not belong here.
+**The Kill Team games are the main focus.** Mimir keeps what happened in them and gives them meaning: why a battle is fought, who fought it and what it changed. The battle reports come first, and the histories of teams and operatives, the 3D star map, the chronicle and the codex grow around them.
+
+**The games are played on the tabletop, not in Mimir.** After a game, players record who won. The result becomes part of the story and can change who holds a planet. When a new idea is a move, a choice or a cost that decides how the game goes, it does not belong here.
 
 Some planned features sit between lore and gameplay. They are listed under [To be decided](#to-be-decided) and should not be built before that.
 
@@ -46,14 +48,29 @@ Free-tier limits to design around:
 
 ## Features
 
+The most important come first.
+
+### Battles
+
+- Battles are Kill Team games, played on the tabletop. Afterwards, a player reports the planet, the teams, who won and what happened, on a phone at the table if they like.
+- Once another player confirms the report, it appears in the chronicle and on the pages of the planet, the teams and the operatives. If the winner took the planet, the map changes too.
+- Battles can be reported at any time and in any number. The app does not say whose turn it is or which battle comes next.
+
+### Teams
+
+- Each team links to its KTDash roster, which stays the place for rules and game values. Mimir does not copy datacards.
+- Each operative has a history: battles, kills, scars, nicknames and rivalries. The fallen appear on a memorial.
+
 ### Map
 
-- The way to explore the lore: choosing a planet opens its story.
+- The place where the games happen: choosing a planet opens its battles and its story.
 - Planets coloured by the faction that holds them. A new campaign has one star system with many planets, enough for 4 players. Several systems, joined by warp routes, stay possible.
 - Each planet has lore and the history of its battles and rulers.
 - A replay slider shows past borders.
 
 ### Story
+
+The lore gives the games a reason and remembers their results.
 
 - Codex entries for planets, factions, characters, relics and events, with images and cross-links.
 - An entry is public, or private to its author and one other player. An author can make a private entry public, or tie it to a planet so that it is revealed when the planet changes hands.
@@ -63,17 +80,6 @@ Free-tier limits to design around:
 - Relics with a history of who held them.
 - Entries can look like documents from the setting. Bulletins sum up what happened lately, and a finale closes the campaign's story.
 - Votes let the group decide where the story goes.
-
-### Battles
-
-- Battles are played on the tabletop. Afterwards, a player reports the planet, the teams, who won and what happened, on a phone at the table if they like.
-- Once another player confirms the report, it appears in the chronicle and on the pages of the planet, the teams and the operatives. If the winner took the planet, the map changes too.
-- Battles can be reported at any time and in any number. The app does not say whose turn it is or which battle comes next.
-
-### Teams
-
-- Each team links to its KTDash roster, which stays the place for rules and game values. Mimir does not copy datacards.
-- Each operative has a history: battles, kills, scars, nicknames and rivalries. The fallen appear on a memorial.
 
 ### Campaign builder
 
