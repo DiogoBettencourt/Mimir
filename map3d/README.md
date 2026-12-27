@@ -50,7 +50,7 @@ Sizes on 26 December 2026, after the [build steps](#build) below:
 
 | File | Size | Compressed with gzip |
 | --- | --- | --- |
-| `pkg/map3d_bg.wasm` | 188,247 bytes | 76 kB |
+| `pkg/map3d_bg.wasm` | 188,669 bytes | 76 kB |
 | `pkg/map3d.js` | 39,009 bytes | 8 kB |
 | `worker.js` | 1,431 bytes | 1 kB |
 | `load.js` | 1,316 bytes | 1 kB |

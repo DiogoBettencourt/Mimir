@@ -2,11 +2,12 @@
 
 use crate::api;
 use crate::components::{Load, Screen, Sending};
+use crate::star_map::look;
 use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
-use shared::{Campaign, NewCampaign};
+use shared::{Campaign, NewCampaign, PlanetKind};
 
 #[component]
 pub fn Campaigns() -> impl IntoView {
@@ -24,8 +25,8 @@ fn list(campaigns: Vec<Campaign>) -> impl IntoView {
         view! {
             <li>
                 <A href=format!("/campaigns/{}", campaign.id)>
-                    <span class="grow"><strong>{campaign.name}</strong>{description}</span>
-                    <span class="end" aria-hidden="true">"→"</span>
+                    <span class=format!("cover {}", cover(&campaign.id))></span>
+                    <span class="words"><strong>{campaign.name}</strong>{description}</span>
                 </A>
             </li>
         }
@@ -33,15 +34,28 @@ fn list(campaigns: Vec<Campaign>) -> impl IntoView {
     let rows = rows.collect_view();
     view! {
         {if rows.is_empty() {
-            view! { <p>"You are not in a campaign yet. Start one for your group, or join a friend's with the code they sent you."</p> }.into_any()
+            view! {
+                <div class="empty">
+                    <span class="cover ice"></span>
+                    <p class="lead">"You are not in a campaign yet. Start one for your group, or join a friend's with the code they sent you."</p>
+                </div>
+            }.into_any()
         } else {
-            view! { <ul class="rows campaigns">{rows}</ul> }.into_any()
+            view! { <ul class="campaigns">{rows}</ul> }.into_any()
         }}
-        <div class="actions">
+        <div class="actions choices">
             <A href="/new" attr:class="button main">"New campaign"</A>
             <A href="/join" attr:class="button">"Join with a code"</A>
         </div>
     }
+}
+
+/// Always the same planet for the same campaign.
+fn cover(id: &str) -> &'static str {
+    let number = id.bytes().fold(7_u32, |number, byte| {
+        (number ^ u32::from(byte)).wrapping_mul(16_777_619)
+    });
+    look(PlanetKind::ALL[(number >> 8) as usize % PlanetKind::ALL.len()])
 }
 
 #[component]
@@ -97,7 +111,7 @@ pub fn Create() -> impl IntoView {
     };
     view! {
         <Screen title="New campaign">
-            <p>"You start with a ready-made map of 9 systems and 4 factions, and can invite your friends right after."</p>
+            <p class="lead">"You start with a ready-made map of 9 systems and 4 factions, and can invite your friends right after."</p>
             <form on:submit=create>
                 <Fields name description />
                 {form.problem()}

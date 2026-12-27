@@ -16,12 +16,7 @@ pub fn StarMap() -> impl IntoView {
     let open = expect_context::<Open>();
     Effect::new(move |_| open.set_title("Map"));
     space::prepare();
-    let description = move || {
-        let text = open.0.with(|open| open.campaign.description.clone());
-        (!text.is_empty()).then(|| view! { <p class="written">{text}</p> })
-    };
     view! {
-        {description}
         <Load what="the map" from=move || api::map(open.id()) show=show />
     }
 }
@@ -71,9 +66,20 @@ fn chart(map: CampaignMap) -> impl IntoView {
                 <div class="wide" aria-live="polite">
                     {move || map.systems.get(selected.get()).map(|system| planets(&map, system, None))}
                 </div>
+                <Description />
                 {factions}
             </div>
         </div>
+    }
+}
+
+/// What the players wrote about the campaign.
+#[component]
+pub fn Description() -> impl IntoView {
+    let open = expect_context::<Open>();
+    move || {
+        let text = open.0.with(|open| open.campaign.description.clone());
+        (!text.is_empty()).then(|| view! { <p class="written">{text}</p> })
     }
 }
 
@@ -93,9 +99,29 @@ pub fn factions(map: &CampaignMap) -> impl IntoView + use<> {
         }
     });
     let factions = factions.collect_view();
+    // A share of the bar for each faction, and one for what nobody holds. The list says the same.
+    let share = |id: Option<&String>| {
+        let held = map
+            .planets
+            .iter()
+            .filter(|planet| planet.controller_id.as_ref() == id);
+        held.count()
+    };
+    let shares = map
+        .factions
+        .iter()
+        .map(|faction| (share(Some(&faction.id)), Some(faction.colour.clone())));
+    let shares = shares
+        .chain([(share(None), None)])
+        .filter(|(count, _)| *count > 0);
+    let shares = shares.map(|(count, colour)| {
+        view! { <span style:flex-grow=count.to_string() style:background-color=colour></span> }
+    });
+    let shares = shares.collect_view();
     view! {
         <section class="wide">
             <h2>"Factions"</h2>
+            <div class="control" aria-hidden="true">{shares}</div>
             <ul class="rows">{factions}</ul>
         </section>
     }
@@ -160,22 +186,27 @@ fn colours(map: &CampaignMap, system: &System) -> String {
     }
 }
 
+/// The kind of a planet and who holds it.
+pub fn about(map: &CampaignMap, planet: &Planet) -> String {
+    let held = match holder(map, planet) {
+        Some(faction) => format!("Held by {}", faction.name),
+        None => "Unclaimed".to_owned(),
+    };
+    format!("{}. {held}", planet.kind.label())
+}
+
 /// Which planet of a system is selected, and how to select another.
 type Focus = (RwSignal<Option<usize>>, Callback<Option<usize>>);
 
 /// A system's planets. With `focus`, each is a button that selects its place in the list, or nothing
-/// if it was selected before.
+/// if it was selected before. The name of the system is on the 3D map then.
 pub fn planets(map: &CampaignMap, system: &System, focus: Option<Focus>) -> impl IntoView + use<> {
     let rows = planets_of(map, system).enumerate().map(|(index, planet)| {
-        let held = match holder(map, planet) {
-            Some(faction) => format!("Held by {}", faction.name),
-            None => "Unclaimed".to_owned(),
-        };
         let row = view! {
             <span class=format!("planet {}", look(planet.kind))></span>
             <span class="grow">
                 <span class="title">{planet.name.clone()}</span>
-                <span class="hint">{format!("{}. {held}", planet.kind.label())}</span>
+                <span class="hint">{about(map, planet)}</span>
             </span>
         };
         let row = match focus {
@@ -197,13 +228,13 @@ pub fn planets(map: &CampaignMap, system: &System, focus: Option<Focus>) -> impl
     let rows = rows.collect_view();
     view! {
         <section class="wide">
-            <h2>{system.name.clone()}</h2>
+            {focus.is_none().then(|| view! { <h2>{system.name.clone()}</h2> })}
             <ul class="rows">{rows}</ul>
         </section>
     }
 }
 
-fn look(kind: PlanetKind) -> &'static str {
+pub fn look(kind: PlanetKind) -> &'static str {
     match kind {
         PlanetKind::Hive => "hive",
         PlanetKind::Death => "death",

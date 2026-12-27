@@ -8,7 +8,8 @@ use shared::{CampaignMap, Planet, PlanetKind};
 
 use crate::noise::{mix, unit};
 
-pub const CLEAR_COLOUR: [f32; 3] = [0.012, 0.016, 0.027];
+/// The ground of the page, `#0b0a0a`, so that the map has no edge.
+pub const CLEAR_COLOUR: [f32; 3] = [11.0 / 255.0, 10.0 / 255.0, 10.0 / 255.0];
 
 const STAR_COUNT: u32 = 900;
 const STAR_DISTANCE: f32 = 400.0;
@@ -21,14 +22,21 @@ pub const SUN_CORE: f32 = 0.3;
 pub const SUN_COLOUR: Vec4 = Vec4::new(1.0, 0.62, 0.25, 1.0);
 pub const STARS_COLOUR: Vec4 = Vec4::new(0.85, 0.92, 1.0, 1.0);
 pub const ORBIT_COLOUR: Vec4 = Vec4::new(0.30, 0.42, 0.50, 0.7);
-pub const SELECTION_COLOUR: Vec4 = Vec4::new(1.0, 0.95, 0.88, 1.0);
 /// Radius of the light around a star of the galaxy, and of the ring that shows who holds it. Each
 /// further faction gets a ring around that.
-pub const STAR_RADIUS: f32 = 1.5;
-pub const HOLDER_RADIUS: f32 = 0.72;
-pub const HOLDER_STEP: f32 = 0.2;
+pub const STAR_RADIUS: f32 = 1.35;
+/// Size of the solid centre of that light.
+pub const STAR_CORE: f32 = 0.2;
+/// Radius and strength of the haze that a faction's colour spreads around its stars, and of the one
+/// in the middle of the galaxy.
+pub const HAZE_RADIUS: f32 = 6.5;
+pub const HAZE: f32 = 0.05;
+pub const MIDDLE_HAZE_RADIUS: f32 = 15.0;
+pub const MIDDLE_HAZE_COLOUR: Vec4 = Vec4::new(0.75, 0.42, 0.25, 0.035);
+pub const HOLDER_RADIUS: f32 = 0.62;
+pub const HOLDER_STEP: f32 = 0.18;
 /// How much of a holder's ring is solid.
-pub const HOLDER_WIDTH: f32 = 0.16;
+pub const HOLDER_WIDTH: f32 = 0.13;
 /// Half the width of a route, and how far it stays away from its stars.
 pub const ROUTE_HALF_WIDTH: f32 = 0.035;
 const ROUTE_GAP: f32 = 0.95;
@@ -39,8 +47,6 @@ const NEUTRAL: Vec4 = Vec4::new(0.62, 0.58, 0.52, 1.0);
 
 /// Half the width of an orbit line.
 pub const ORBIT_HALF_WIDTH: f32 = 0.022;
-/// Size of the selection ring, compared to the planet.
-pub const SELECTION_SIZE: f32 = 1.28;
 
 /// Radians per second at which planets turn, and at which two cloud layers drift over them.
 const PLANET_TURN: f32 = 0.05;
@@ -275,7 +281,7 @@ pub struct GlowCorner {
     pub brightness: f32,
 }
 
-/// Something that shines by itself: stars, orbit lines or the selection ring.
+/// Something that shines by itself: stars, orbit lines or the rings of holders.
 #[derive(Debug, Default)]
 pub struct Glow {
     pub corners: Vec<GlowCorner>,

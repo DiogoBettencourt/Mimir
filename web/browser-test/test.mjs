@@ -18,6 +18,8 @@ const TYPES = {
   ".html": "text/html",
   ".js": "text/javascript",
   ".wasm": "application/wasm",
+  ".webp": "image/webp",
+  ".woff2": "font/woff2",
 };
 const JSON_TYPE = { "content-type": "application/json" };
 const PHONE = { width: 412, height: 915 };
@@ -154,6 +156,8 @@ const name = (text) => page.locator(".names .label", { hasText: text });
 /** Taps the star above its name, as a finger does: the names let touches through to the map. */
 async function tapStar(text) {
   await name(text).waitFor();
+  // The map moves the names with its next picture, after the screen changed its size.
+  await page.evaluate(() => new Promise((next) => { setTimeout(next, 100); }));
   const { x, y, width } = await name(text).boundingBox();
   await page.touchscreen.tap(x + width / 2, y - 12);
 }
@@ -200,9 +204,9 @@ test("a tap on the 3D map leads to a system, its planets and back", async () => 
     }
   });
   await inspect("planet");
-  await page.getByRole("button", { name: "← Embergate" }).tap();
+  await page.getByRole("button", { name: "Embergate" }).tap();
   await page.locator('.row[aria-pressed="false"]').waitFor();
-  await page.getByRole("button", { name: "← All systems" }).tap();
+  await page.getByRole("button", { name: "All systems" }).tap();
   await name("Hollow Lantern").waitFor();
   await heading("Factions", 2).waitFor();
   assert.deepEqual(problems, []);
@@ -240,7 +244,7 @@ test("the keyboard leads through the 3D map", async () => {
   await name("Embergate").focus();
   await page.keyboard.press("Enter");
   await page.getByText("Cindermaw").first().waitFor();
-  await page.waitForFunction(() => document.activeElement.textContent === "← All systems");
+  await page.waitForFunction(() => document.activeElement.textContent === "All systems");
   await page.keyboard.press("Enter");
   await name("Hollow Lantern").waitFor();
   await page.keyboard.press("Tab");

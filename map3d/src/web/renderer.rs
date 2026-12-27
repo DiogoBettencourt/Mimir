@@ -99,7 +99,6 @@ pub struct Renderer {
     halo: Shape,
     stars: Shape,
     sun: Shape,
-    selection: Shape,
     /// Shows who holds a star.
     holder: Shape,
     line: Shape,
@@ -157,12 +156,11 @@ impl Renderer {
                 halo_shape(&gl)?,
                 glow_shape(&gl, &scene::stars())?,
                 glow_shape(&gl, &scene::disc())?,
-                glow_shape(&gl, &scene::ring(1.0, 0.035, Vec3::Z))?,
                 glow_shape(&gl, &scene::ring(1.0, scene::HOLDER_WIDTH, Vec3::Z))?,
                 glow_shape(&gl, &scene::line())?,
             ])
         };
-        let [halo, stars, sun, selection, holder, line] =
+        let [halo, stars, sun, holder, line] =
             shapes().ok_or("The graphics chip is out of memory.")?;
 
         let [r, g, b] = scene::CLEAR_COLOUR;
@@ -186,7 +184,6 @@ impl Renderer {
             halo,
             stars,
             sun,
-            selection,
             holder,
             line,
             placed: Vec::new(),
@@ -372,8 +369,11 @@ impl Renderer {
         gl.uniform4fv_with_f32_array(self.glow_program.line.as_ref(), line.as_ref());
         let pixel = 2.0 * half / height as f32;
         gl.uniform1f(self.glow_program.pixel.as_ref(), pixel);
-        for (parts, body) in self.planets.iter().zip(&map.bodies) {
-            if let Some(orbit) = &parts.orbit {
+        for (index, (parts, body)) in self.planets.iter().zip(&map.bodies).enumerate() {
+            // Up close, its own orbit would cut a planet in half.
+            if let Some(orbit) = &parts.orbit
+                && map.selection() != Some(index)
+            {
                 self.draw_glow(orbit, clip, body.orbit, 0.0);
             }
         }
@@ -381,18 +381,30 @@ impl Renderer {
         if map.air {
             self.draw_halos(|placed| placed.depth < sun_depth);
         }
-        if let Some(index) = map.selection() {
-            let body = &map.bodies[index];
-            let size = body.radius * scene::SELECTION_SIZE;
-            let ring = facing(body.position, size, map.eye.rotation);
-            self.draw_glow(&self.selection, ring, scene::SELECTION_COLOUR, 0.0);
-        }
         gl.depth_mask(true);
     }
 
     /// `pixel` is the size of a pixel one unit away.
     fn draw_galaxy(&self, map: &Map, clip: Mat4, pixel: f32) {
         let eye = map.eye.position;
+        let facing = |centre: Vec3, size: f32| {
+            let size = Vec3::splat(size);
+            clip * Mat4::from_scale_rotation_translation(size, map.eye.rotation, centre)
+        };
+        let middle = facing(Vec3::ZERO, scene::MIDDLE_HAZE_RADIUS);
+        self.draw_glow(&self.sun, middle, scene::MIDDLE_HAZE_COLOUR, 0.0);
+        for star in map
+            .galaxy
+            .stars
+            .iter()
+            .filter(|star| !star.holders.is_empty())
+        {
+            let share = scene::HAZE / star.holders.len() as f32;
+            for colour in &star.holders {
+                let haze = facing(star.position, scene::HAZE_RADIUS);
+                self.draw_glow(&self.sun, haze, colour.truncate().extend(share), 0.0);
+            }
+        }
         for road in &map.galaxy.roads {
             let [from, to] = road.ends;
             let middle = (from + to) / 2.0;
@@ -410,15 +422,11 @@ impl Renderer {
             self.draw_glow(&self.line, clip * place, road.colour, 0.0);
         }
         for star in &map.galaxy.stars {
-            let facing = |size: f32| {
-                let size = Vec3::splat(size);
-                clip * Mat4::from_scale_rotation_translation(size, map.eye.rotation, star.position)
-            };
-            let light = facing(scene::STAR_RADIUS);
-            self.draw_glow(&self.sun, light, star.colour, scene::SUN_CORE);
+            let light = facing(star.position, scene::STAR_RADIUS);
+            self.draw_glow(&self.sun, light, star.colour, scene::STAR_CORE);
             for (step, colour) in (0..).zip(&star.holders) {
                 let size = scene::HOLDER_RADIUS + scene::HOLDER_STEP * step as f32;
-                self.draw_glow(&self.holder, facing(size), *colour, 0.0);
+                self.draw_glow(&self.holder, facing(star.position, size), *colour, 0.0);
             }
         }
     }

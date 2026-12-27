@@ -16,8 +16,8 @@ const FOLLOW_SPEED: f32 = 9.0;
 
 /// How far down the screen the near side may reach in the overview, from the middle (0) to the
 /// bottom (1), and how far to the sides. The rest is for the names.
-const NEAR_SIDE: f32 = 0.78;
-const SIDES: f32 = 0.8;
+const NEAR_SIDE: f32 = 0.66;
+const SIDES: f32 = 0.74;
 const OVERVIEW_PITCH: f32 = 0.85;
 /// How much closer the camera is when it leaves a star than in the overview, and how much further
 /// away when it arrives.

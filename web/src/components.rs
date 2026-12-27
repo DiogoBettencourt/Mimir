@@ -21,6 +21,17 @@ pub fn Screen(title: &'static str, children: Children) -> impl IntoView {
     }
 }
 
+/// A line drawing, which only decorates the words next to it.
+#[component]
+pub fn Icon(
+    /// The path of the drawing, on a field of 24 by 24.
+    path: &'static str,
+) -> impl IntoView {
+    view! { <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d=path /></svg> }
+}
+
+pub const BACK: &str = "M14.5 5.5 8 12l6.5 6.5";
+
 /// The first letter of a player's name, which only decorates the name next to it.
 #[component]
 pub fn Initial(name: String) -> impl IntoView {
@@ -55,9 +66,13 @@ where
         });
     };
     load();
-    move || match result.get() {
+    move || {
+        match result.get() {
         None => {
-            view! { <p class="loading" role="status">{format!("Loading {what}…")}</p> }.into_any()
+            view! {
+                <div class="loading" role="status"><p>{format!("Loading {what}…")}</p><i></i><i></i></div>
+            }
+            .into_any()
         }
         Some(Ok(value)) => show(value).into_any(),
         Some(Err(problem)) => view! {
@@ -68,6 +83,7 @@ where
             </section>
         }
         .into_any(),
+    }
     }
 }
 

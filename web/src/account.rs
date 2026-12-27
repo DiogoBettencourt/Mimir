@@ -1,7 +1,7 @@
 //! Signing in and out.
 
 use crate::api;
-use crate::components::{Screen, Sending, set_title};
+use crate::components::{Initial, Screen, Sending, set_title};
 use leptos::prelude::*;
 use leptos_router::hooks::use_query_map;
 use shared::{SignInProblem, User};
@@ -19,21 +19,10 @@ pub fn SignIn() -> impl IntoView {
     );
     view! {
         <div class="entry">
-            <div class="poster">
-                <svg viewBox="0 0 400 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-                    <line x1="70" y1="150" x2="190" y2="70" /><line x1="190" y1="70" x2="330" y2="120" />
-                    <line x1="70" y1="150" x2="205" y2="190" /><line x1="330" y1="120" x2="205" y2="190" />
-                    <line x1="205" y1="190" x2="350" y2="250" /><line x1="330" y1="120" x2="350" y2="250" />
-                    <line x1="190" y1="70" x2="205" y2="-20" /><line x1="70" y1="150" x2="-20" y2="110" />
-                    <line x1="350" y1="250" x2="430" y2="230" />
-                    <circle cx="70" cy="150" r="15" /><circle class="open" cx="190" cy="70" r="10" />
-                    <circle cx="330" cy="120" r="19" /><circle class="open" cx="350" cy="250" r="12" />
-                    <circle cx="205" cy="190" r="26" />
-                </svg>
-                <h1>"Mimir"</h1>
-            </div>
+            <div class="scene"><div class="world"></div><div class="veil"></div></div>
+            <h1>"Mimir"</h1>
             <div class="part">
-                <p>"Run your Kill Team campaign with friends: one map, everyone's battles and the story between them."</p>
+                <p class="lead">"Run your Kill Team campaign with friends: one map, everyone's battles and the story between them."</p>
                 {problem.map(|problem| view! {
                     <p class="wrong" role="alert">{explain(problem)}</p>
                 })}
@@ -84,7 +73,10 @@ pub fn Account() -> impl IntoView {
     };
     view! {
         <Screen title="Account">
-            <p>{format!("Signed in as {}, with Discord.", user.name)}</p>
+            <div class="who">
+                <Initial name=user.name.clone() />
+                <p>{format!("Signed in as {}, with Discord.", user.name)}</p>
+            </div>
             {form.problem()}
             <div class="actions">
                 <button type="button" on:click=sign_out disabled=form.busy>"Sign out"</button>

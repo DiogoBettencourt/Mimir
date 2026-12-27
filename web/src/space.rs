@@ -1,6 +1,7 @@
 //! The campaign's star map in 3D, drawn by `map3d`.
 
-use crate::star_map::{factions, planets, planets_of};
+use crate::components::{BACK, Icon};
+use crate::star_map::{Description, about, factions, planets, planets_of};
 use js_sys::Reflect;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -157,35 +158,56 @@ pub fn Space(map: StoredValue<CampaignMap>, flat: RwSignal<bool>) -> impl IntoVi
         let system = system.get().filter(|_| planet.get().is_some());
         let name = system
             .and_then(|index| map.with_value(|map| Some(map.systems.get(index)?.name.clone())));
-        format!("← {}", name.as_deref().unwrap_or("All systems"))
+        name.unwrap_or_else(|| "All systems".to_owned())
     };
     let side = move || {
         map.with_value(|map| {
                 match system.get().and_then(|index| map.systems.get(index)) {
             None => view! {
-                <p class="hint">"Tap a system to fly there. Drag to look around, pinch or scroll to zoom."</p>
-                {factions(map)}
+                <div class="galaxy-side"><Description />
+                {factions(map)}</div>
             }
             .into_any(),
-            Some(system) => planets(map, system, Some((planet, Callback::new(select)))).into_any(),
+            Some(system) => view! { <div class="galaxy-side">{planets(map, system, Some((planet, Callback::new(select))))}</div> }.into_any(),
         }
             })
+    };
+    // Where the player is: a planet, a system or the whole galaxy.
+    let caption = move || {
+        map.with_value(|map| {
+            let Some(system) = system.get().and_then(|index| map.systems.get(index)) else {
+                return view! {
+                    <div><p class="hint">"Tap a system to fly there"</p></div>
+                }
+                .into_any();
+            };
+            let planets = || planets_of(map, system);
+            let (name, words) = match planet.get().and_then(|index| planets().nth(index)) {
+                Some(planet) => (&planet.name, about(map, planet)),
+                None => match planets().count() {
+                    1 => (&system.name, "1 planet".to_owned()),
+                    count => (&system.name, format!("{count} planets")),
+                },
+            };
+            view! { <div><h2>{name.clone()}</h2><p class="hint">{words}</p></div> }.into_any()
+        })
     };
     view! {
         <div class="galaxy">
             <div class="space" role="group" aria-label="Star map">
-                <div class="sky" node_ref=place aria-hidden="true"></div>
+                <div class="sky" class:ready=ready node_ref=place aria-hidden="true"></div>
                 <div class="names" node_ref=names tabindex="-1" class:hidden=move || planet.get().is_some()>
                     {labels}
                 </div>
                 <Show when=move || system.get().is_some()>
-                    <button type="button" class="leave" node_ref=back on:click=leave>{place_before}</button>
+                    <button type="button" class="leave" node_ref=back on:click=leave><Icon path=BACK />{place_before}</button>
                 </Show>
+                <div class="caption" aria-live="polite">{caption}</div>
                 <Show when=move || !ready.get()>
                     <p class="loading" role="status">"Loading the map…"</p>
                 </Show>
             </div>
-            <div class="galaxy-side part" aria-live="polite">{side}</div>
+            {side}
         </div>
     }
 }

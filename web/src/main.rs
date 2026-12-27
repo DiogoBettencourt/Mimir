@@ -12,7 +12,7 @@ mod star_map;
 use account::{Account, SignIn};
 use campaign::{Campaign, Settings};
 use campaigns::{Campaigns, Create, Join};
-use components::{Initial, Load, Screen};
+use components::{BACK, Icon, Initial, Load, Screen};
 use leptos::prelude::*;
 use leptos_router::components::{A, ParentRoute, Redirect, Route, Router, Routes};
 use leptos_router::hooks::use_location;
@@ -82,7 +82,7 @@ fn Header(user: User) -> impl IntoView {
             {move || if home() {
                 view! { <span class="name">"Mimir"</span> }.into_any()
             } else {
-                view! { <A href="/" attr:class="back"><span aria-hidden="true">"←"</span>"Campaigns"</A> }.into_any()
+                view! { <A href="/" attr:class="back"><Icon path=BACK />"Campaigns"</A> }.into_any()
             }}
             <A href="/account" attr:class="account" attr:aria-label="Account"><Initial name=user.name /></A>
         </header>
