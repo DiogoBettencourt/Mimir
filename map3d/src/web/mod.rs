@@ -112,7 +112,8 @@ fn start() {
     }));
 }
 
-/// Shows a campaign's map, given as the JSON of `CampaignMap`, starting with the galaxy. It fills
+/// Shows a campaign's map, given as the JSON of `CampaignMap`, starting with the galaxy, or with
+/// its system if there is just one. It fills
 /// `place`. A `calm` map jumps instead of flying.
 #[wasm_bindgen]
 pub fn open(place: &Element, map: &str, calm: bool) -> Result<(), JsValue> {
@@ -261,7 +262,7 @@ impl App {
         if self.map.enter(system) {
             self.visit();
         }
-        self.events.push(Event::Entered(system));
+        self.events.push(Event::Entered(system.or(self.map.only())));
     }
 
     fn resume(&mut self) -> Result<(), JsValue> {

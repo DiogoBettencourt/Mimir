@@ -18,7 +18,6 @@ const TYPES = {
   ".html": "text/html",
   ".js": "text/javascript",
   ".wasm": "application/wasm",
-  ".webp": "image/webp",
   ".woff2": "font/woff2",
 };
 const JSON_TYPE = { "content-type": "application/json" };
@@ -209,6 +208,27 @@ test("a tap on the 3D map leads to a system, its planets and back", async () => 
   await page.getByRole("button", { name: "All systems" }).tap();
   await name("Hollow Lantern").waitFor();
   await heading("Factions", 2).waitFor();
+  assert.deepEqual(problems, []);
+});
+
+test("a map with one system opens there, and has no way out of it", async () => {
+  serveCampaign();
+  const planets = MAP.planets.map((planet, index) => ({ ...planet, system_id: "s", x: 4 + 4 * index }));
+  api["GET campaigns/war/map"] = (response) => send(response, 200, { ...MAP, systems: MAP.systems.slice(0, 1), planets, routes: [] });
+  await page.goto(`${address}/campaigns/war`);
+  await name("Hoarfall").waitFor();
+  await heading("Embergate", 2).waitFor();
+  await heading("Factions", 2).waitFor();
+  await page.getByText("For the gate.").waitFor();
+  assert.equal(await page.locator(".leave").count(), 0);
+  await inspect("one-system");
+  await page.getByRole("button", { name: "Hoarfall" }).tap();
+  await heading("Hoarfall", 2).waitFor();
+  assert.equal(await page.evaluate(() => scrollY), 0);
+  await page.getByRole("button", { name: "Embergate" }).tap();
+  await heading("Embergate", 2).waitFor();
+  assert.equal(await page.locator(".leave").count(), 0);
+  await name("Hoarfall").waitFor();
   assert.deepEqual(problems, []);
 });
 

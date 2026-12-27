@@ -2,12 +2,12 @@
 
 use crate::api;
 use crate::components::{Load, Screen, Sending};
-use crate::star_map::look;
+use crate::orbits::Orbits;
 use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
-use shared::{Campaign, NewCampaign, PlanetKind};
+use shared::{Campaign, NewCampaign};
 
 #[component]
 pub fn Campaigns() -> impl IntoView {
@@ -25,7 +25,7 @@ fn list(campaigns: Vec<Campaign>) -> impl IntoView {
         view! {
             <li>
                 <A href=format!("/campaigns/{}", campaign.id)>
-                    <span class=format!("cover {}", cover(&campaign.id))></span>
+                    <Orbits seed=seed(&campaign.id) count=6 />
                     <span class="words"><strong>{campaign.name}</strong>{description}</span>
                 </A>
             </li>
@@ -36,7 +36,7 @@ fn list(campaigns: Vec<Campaign>) -> impl IntoView {
         {if rows.is_empty() {
             view! {
                 <div class="empty">
-                    <span class="cover ice"></span>
+                    <Orbits seed=9 count=6 />
                     <p class="lead">"You are not in a campaign yet. Start one for your group, or join a friend's with the code they sent you."</p>
                 </div>
             }.into_any()
@@ -50,12 +50,11 @@ fn list(campaigns: Vec<Campaign>) -> impl IntoView {
     }
 }
 
-/// Always the same planet for the same campaign.
-fn cover(id: &str) -> &'static str {
-    let number = id.bytes().fold(7_u32, |number, byte| {
+/// Always the same drawing for the same campaign.
+fn seed(id: &str) -> u32 {
+    id.bytes().fold(7, |number, byte| {
         (number ^ u32::from(byte)).wrapping_mul(16_777_619)
-    });
-    look(PlanetKind::ALL[(number >> 8) as usize % PlanetKind::ALL.len()])
+    })
 }
 
 #[component]
@@ -111,7 +110,7 @@ pub fn Create() -> impl IntoView {
     };
     view! {
         <Screen title="New campaign">
-            <p class="lead">"You start with a ready-made map of 9 systems and 4 factions, and can invite your friends right after."</p>
+            <p class="lead">"You start with a ready-made star system of 12 planets and 4 factions, and can invite your friends right after."</p>
             <form on:submit=create>
                 <Fields name description />
                 {form.problem()}

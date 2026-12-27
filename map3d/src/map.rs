@@ -62,11 +62,11 @@ pub struct Map {
 }
 
 impl Map {
-    /// Starts with a view of the galaxy.
+    /// Starts with a view of the galaxy, or of the only system.
     pub fn new(galaxy: Galaxy, screen: Vec2) -> Self {
         let aspect = screen.x / screen.y;
         let mut camera = OrbitCamera::overview(size_of(&galaxy), aspect);
-        Self {
+        let mut map = Self {
             galaxy,
             bodies: Vec::new(),
             visited: None,
@@ -83,7 +83,20 @@ impl Map {
             tracker: GestureTracker::default(),
             screen,
             fitted_aspect: aspect,
+        };
+        if let Some(only) = map.only() {
+            map.enter(Some(only));
+            map.flight = None;
+            map.arrive(Some(only));
+            map.camera.arrive();
+            map.eye = map.camera.advance(0.0);
         }
+        map
+    }
+
+    /// The system of a map that has just one. There is no galaxy to show then.
+    pub fn only(&self) -> Option<usize> {
+        (self.galaxy.stars.len() == 1).then_some(0)
     }
 
     /// The system on the screen, or none for the galaxy.
@@ -97,7 +110,9 @@ impl Map {
 
     /// Goes into a system, or without one back to the galaxy. Returns whether `bodies` changed.
     pub fn enter(&mut self, system: Option<usize>) -> bool {
-        let system = system.filter(|index| *index < self.galaxy.stars.len());
+        let system = system
+            .filter(|index| *index < self.galaxy.stars.len())
+            .or(self.only());
         let heading = self.flight.as_ref().map_or(self.system, |flight| flight.to);
         if system == heading {
             return false;
@@ -375,6 +390,23 @@ mod tests {
         assert!(!map.enter(Some(0)));
         assert!(map.enter(Some(3)));
         assert!(!map.enter(Some(99)));
+    }
+
+    #[test]
+    fn a_map_with_one_system_stays_there() {
+        let mut map = Map::new(scene::starter(), PHONE);
+        assert_eq!((map.system(), map.is_flying()), (Some(0), false));
+        assert_eq!(map.names().flatten().count(), 12);
+        assert!(!map.enter(None));
+        assert!(!map.is_flying());
+        let places: Vec<_> = map.bodies.iter().map(|body| body.position).collect();
+        for (index, place) in places.into_iter().enumerate() {
+            let place = on_screen(&map, place);
+            assert_eq!(tap(&mut map, place), Some(Tap::Planet));
+            assert_eq!(map.selection(), Some(index));
+            map.select(None);
+            settle(&mut map);
+        }
     }
 
     #[test]

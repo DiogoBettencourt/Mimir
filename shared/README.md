@@ -32,7 +32,7 @@ Database access, network calls, interface code and rendering belong in the other
 
 ## Starter map
 
-[`starter.rs`](src/starter.rs) has the map that a Conquest campaign starts from: 9 systems, 19 planets, 12 routes and 4 factions, all of them original. Each faction holds one system at the edge with two planets, and all four are as far from the middle. The tests check this.
+[`starter.rs`](src/starter.rs) has the map that a Conquest campaign starts from: one star system with 12 planets and 4 factions, all of them original. Each faction holds two planets, and the four closest to the star are free to take. The tests check that the factions start equal. A map can have more systems and warp routes between them, but this one does not.
 
 ## Rules
 

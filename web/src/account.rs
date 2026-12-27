@@ -2,6 +2,7 @@
 
 use crate::api;
 use crate::components::{Initial, Screen, Sending, set_title};
+use crate::orbits::Orbits;
 use leptos::prelude::*;
 use leptos_router::hooks::use_query_map;
 use shared::{SignInProblem, User};
@@ -19,7 +20,7 @@ pub fn SignIn() -> impl IntoView {
     );
     view! {
         <div class="entry">
-            <div class="scene"><div class="world"></div><div class="veil"></div></div>
+            <div class="scene"><Orbits seed=4 count=8 /><div class="veil"></div></div>
             <h1>"Mimir"</h1>
             <div class="part">
                 <p class="lead">"Run your Kill Team campaign with friends: one map, everyone's battles and the story between them."</p>

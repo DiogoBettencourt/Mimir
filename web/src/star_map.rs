@@ -5,7 +5,7 @@ use crate::campaign::Open;
 use crate::components::Load;
 use crate::space::{self, Space};
 use leptos::prelude::*;
-use shared::{CampaignMap, Faction, Planet, PlanetKind, System};
+use shared::{CampaignMap, Faction, Planet, System};
 
 /// Percent of the chart that stays free at the sides, and above and below, for the names of the
 /// systems.
@@ -31,6 +31,17 @@ fn show(map: CampaignMap) -> impl IntoView {
 }
 
 fn chart(map: CampaignMap) -> impl IntoView {
+    // One system needs no chart.
+    if let [system] = map.systems.as_slice() {
+        return view! {
+            <div class="galaxy-side">
+                <Description />
+                {planets(&map, system, None)}
+                {factions(&map)}
+            </div>
+        }
+        .into_any();
+    }
     let place = places(&map.systems);
     let lines = map.routes.iter().filter_map(|route| {
         let find = |id: &str| map.systems.iter().position(|system| system.id == id);
@@ -71,6 +82,7 @@ fn chart(map: CampaignMap) -> impl IntoView {
             </div>
         </div>
     }
+    .into_any()
 }
 
 /// What the players wrote about the campaign.
@@ -202,8 +214,10 @@ type Focus = (RwSignal<Option<usize>>, Callback<Option<usize>>);
 /// if it was selected before. The name of the system is on the 3D map then.
 pub fn planets(map: &CampaignMap, system: &System, focus: Option<Focus>) -> impl IntoView + use<> {
     let rows = planets_of(map, system).enumerate().map(|(index, planet)| {
+        // In the colour of who holds it. Without one, it is an empty ring.
+        let colour = holder(map, planet).map(|faction| faction.colour.clone());
         let row = view! {
-            <span class=format!("planet {}", look(planet.kind))></span>
+            <span class="colour" style:background-color=colour></span>
             <span class="grow">
                 <span class="title">{planet.name.clone()}</span>
                 <span class="hint">{about(map, planet)}</span>
@@ -231,15 +245,5 @@ pub fn planets(map: &CampaignMap, system: &System, focus: Option<Focus>) -> impl
             {focus.is_none().then(|| view! { <h2>{system.name.clone()}</h2> })}
             <ul class="rows">{rows}</ul>
         </section>
-    }
-}
-
-pub fn look(kind: PlanetKind) -> &'static str {
-    match kind {
-        PlanetKind::Hive => "hive",
-        PlanetKind::Death => "death",
-        PlanetKind::Ice => "ice",
-        PlanetKind::Desert => "desert",
-        PlanetKind::Forge => "forge",
     }
 }

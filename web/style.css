@@ -1,5 +1,6 @@
 /* Near-black, off-white and one orange. Orange only marks the main action and what is selected.
-   Pictures are Mimir's own planets, and lines and space divide a screen, not boxes. Phone first. */
+   Pictures are line drawings of a star system, and lines and space divide a screen, not boxes.
+   Phone first. */
 
 /* The width axis gives titles their stance. Other letters than Latin ones fall back. */
 @font-face {
@@ -110,36 +111,32 @@ main { max-width: 1200px; margin: 0 auto; padding: 12px var(--side) calc(48px + 
 .rows .end { color: var(--dim); font-variant-numeric: tabular-nums; }
 .rows .title { font-weight: 620; }
 
-/* Planets, as map3d draws them. */
-.planet { flex: none; width: 52px; height: 52px; margin: -2px; background: center / contain no-repeat; }
-.hive { background-image: url(/planets/hive.webp); }
-.death { background-image: url(/planets/death.webp); }
-.ice { background-image: url(/planets/ice.webp); }
-.desert { background-image: url(/planets/desert.webp); }
-.forge { background-image: url(/planets/forge.webp); }
+/* The drawing of a star system. */
+.orbits { position: absolute; overflow: visible; pointer-events: none; }
+.orbits .orbit { fill: none; stroke: rgb(255 236 214 / 24%); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.orbits .world { fill: #d9cfc3; animation: orbit linear infinite; }
+.orbits .bright { fill: var(--accent); }
+.orbits .sun { fill: #fff1e2; }
+@keyframes orbit { from { offset-distance: var(--from); } to { offset-distance: var(--to); } }
 
-/* Each campaign has a planet for a cover. */
+/* Each campaign has a star system for a cover. */
 .campaigns { display: grid; gap: 14px; }
 .campaigns a {
   position: relative; display: flex; flex-direction: column; justify-content: end; min-height: 184px; padding: 20px;
   overflow: hidden; border-radius: 22px; background: linear-gradient(120deg, #1a1716, #110f0f); box-shadow: var(--edge);
   color: var(--ink); text-decoration: none; transition: transform .35s var(--ease);
 }
-.campaigns .cover {
-  position: absolute; top: -56px; right: -84px; width: 320px; height: 320px; background-position: center; background-size: contain;
-  background-repeat: no-repeat; transition: transform .8s var(--ease);
-}
-.campaigns a:hover .cover { transform: scale(1.05) rotate(2deg); }
-/* Keeps the words readable over the planet. */
-.campaigns a::after { content: ""; position: absolute; inset: 0; background: linear-gradient(78deg, #110f0f 28%, rgb(17 15 15 / 84%) 52%, transparent 84%); }
+.campaigns .orbits { top: -92px; right: -96px; width: 340px; height: 340px; transition: transform .8s var(--ease); }
+.campaigns a:hover .orbits { transform: scale(1.05); }
+/* A list full of moving things would be restless. */
+.campaigns .world { animation: none; }
+/* Keeps the words readable over the drawing. */
+.campaigns a::after { content: ""; position: absolute; inset: 0; background: linear-gradient(72deg, #110f0f 20%, rgb(17 15 15 / 70%) 46%, transparent 74%); }
 .campaigns .words { position: relative; z-index: 1; display: grid; gap: 6px; max-width: 72%; }
 .campaigns strong { font-size: 25px; font-weight: 750; font-stretch: 116%; line-height: 1.1; letter-spacing: -.02em; }
 .campaigns .hint { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .empty { position: relative; display: grid; align-content: end; min-height: 380px; }
-.empty .cover {
-  position: absolute; top: -20px; left: 50%; width: 300px; height: 300px; margin-left: -150px;
-  background-position: center; background-size: contain; background-repeat: no-repeat;
-}
+.empty .orbits { top: -40px; left: 50%; width: min(340px, 100%); height: 340px; translate: -50% 0; }
 .choices .button { flex: 1 1 150px; }
 
 /* Inside a campaign. The sections are at the bottom of a phone, where a thumb reaches them. */
@@ -215,10 +212,9 @@ main { max-width: 1200px; margin: 0 auto; padding: 12px var(--side) calc(48px + 
   background: none; box-shadow: none; font-weight: 400; text-align: left;
 }
 .row:hover { background: none; }
-.row .planet { transition: transform .4s var(--ease); }
-.row[aria-pressed="true"] .planet { transform: scale(1.16); }
 .row[aria-pressed="true"] .title { color: var(--accent); }
-.colour { flex: none; width: 12px; height: 12px; border-radius: 50%; }
+.colour { flex: none; width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--unclaimed); }
+.colour[style] { box-shadow: none; }
 .written { max-width: 62ch; white-space: pre-line; color: var(--dim); font-size: 17px; }
 
 .code { font: 650 clamp(19px, 5.9vw, 25px)/1.3 ui-monospace, "Roboto Mono", Consolas, monospace; letter-spacing: .02em; user-select: all; }
@@ -232,10 +228,7 @@ main { max-width: 1200px; margin: 0 auto; padding: 12px var(--side) calc(48px + 
 /* The way in: a world on the edge of the light, and the name in front of it. */
 .entry { position: relative; display: grid; align-content: end; gap: 22px; min-height: calc(100dvh - 60px - env(safe-area-inset-bottom)); }
 .scene { position: fixed; inset: 0; z-index: -1; overflow: hidden; }
-.world {
-  position: absolute; top: 0; right: -46vw; width: 136vw; max-width: 900px; aspect-ratio: 1;
-  background: url(/planets/forge-large.webp) center / contain no-repeat; animation: drift 40s ease-in-out infinite alternate;
-}
+.scene .orbits { top: -8vw; right: -52vw; width: 150vw; height: 150vw; max-width: 1000px; max-height: 1000px; }
 .veil { position: absolute; inset: 0; background: linear-gradient(transparent 26%, rgb(11 10 10 / 78%) 50%, var(--ground) 66%); }
 .entry h1 { margin-left: -.05em; font-size: clamp(64px, 21.5vw, 128px); font-weight: 800; font-stretch: 125%; line-height: .9; letter-spacing: -.055em; }
 .entry .lead { color: var(--ink); font-size: 18px; line-height: 1.42; }
@@ -263,7 +256,6 @@ details { width: 100%; }
 @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
 @keyframes appear { from { opacity: 0; } }
 @keyframes breathe { from { opacity: .35; } to { opacity: .8; } }
-@keyframes drift { from { transform: rotate(-3deg) scale(1); } to { transform: rotate(4deg) scale(1.05); } }
 
 @media (min-width: 760px) {
   :root { --side: 32px; }
@@ -279,6 +271,8 @@ details { width: 100%; }
   .leave { top: 20px; left: 20px; }
   .caption { inset: auto 28px 24px; }
   .caption h2 { font-size: 38px; }
+  /* Away from the names of the planets, where a planet has its button. */
+  .space:not(:has(.leave)) .caption { inset: 24px 28px auto; }
   .galaxy .chart { max-width: min(560px, 68dvh); justify-self: center; }
   .sections { position: static; gap: 32px; background: none; box-shadow: 0 1px var(--line); padding: 0; }
   .sections a { flex: none; grid-auto-flow: column; align-items: center; gap: 8px; min-height: 52px; font-size: 16px; }
@@ -289,7 +283,7 @@ details { width: 100%; }
   .campaigns a { min-height: 240px; padding: 26px; }
   .choices .button { flex: none; }
   .entry { align-content: center; min-height: calc(100dvh - 88px); }
-  .world { top: 50%; right: -12vw; width: min(66vw, 105dvh); translate: 0 -50%; }
+  .scene .orbits { top: 50%; right: -8vw; width: 70vw; height: 70vw; translate: 0 -50%; }
   .veil { background: linear-gradient(90deg, var(--ground) 20%, transparent 60%); }
 }
 

@@ -2,7 +2,7 @@
 
 Mimir's 3D star map, written in Rust and compiled to WebAssembly. It draws with its own small WebGL2 renderer and uses no game engine. [`web`](../web/README.md) loads it only on the map screen.
 
-> **Status: started.** It shows a campaign's galaxy with its warp routes and faction colours. A tap on a star flies to its system, whose planets have an atmosphere and moving clouds. Touch and mouse can orbit, zoom and select. Storms and battle scars are not built. [`index.html`](index.html) is a test page that shows the starter map without the rest of Mimir.
+> **Status: started.** It shows a campaign's galaxy with its warp routes and faction colours. A tap on a star flies to its system, whose planets have an atmosphere and moving clouds. Touch and mouse can orbit, zoom and select. Storms and battle scars are not built. [`index.html`](index.html) is a test page that shows a [sample](sample.json) with several systems without the rest of Mimir.
 
 ## What it shows
 
@@ -10,7 +10,9 @@ Mimir's 3D star map, written in Rust and compiled to WebAssembly. It draws with 
 - Planets generated in the browser from a seed and a type: hive, death, ice, desert or forge. The same seed and type must always give the same planet.
 - Noise-based terrain, with atmosphere and cloud shaders, and effects for storms and battle scars.
 
-A star has the colour of the faction that holds all its planets, and is white otherwise. A ring around it shows each faction that holds something there. Every galaxy is scaled to the same size, whatever numbers its campaign uses.
+A star has the colour of the faction that holds all its planets, and is white otherwise. A ring around it shows each faction that holds something there. A map with just one system, as new campaigns have, opens in that system and has no galaxy.
+
+Every galaxy is scaled to the same size, whatever numbers its campaign uses.
 
 It draws only the map data it is given. Fog of war is applied by the API, so unscouted content never reaches this crate.
 
@@ -50,7 +52,7 @@ Sizes on 26 December 2026, after the [build steps](#build) below:
 
 | File | Size | Compressed with gzip |
 | --- | --- | --- |
-| `pkg/map3d_bg.wasm` | 188,669 bytes | 76 kB |
+| `pkg/map3d_bg.wasm` | 189,837 bytes | 76 kB |
 | `pkg/map3d.js` | 39,009 bytes | 8 kB |
 | `worker.js` | 1,431 bytes | 1 kB |
 | `load.js` | 1,316 bytes | 1 kB |

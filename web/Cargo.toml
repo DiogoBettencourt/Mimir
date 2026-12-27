@@ -27,5 +27,7 @@ web-sys = { version = "0.3", features = [
     "HtmlElement",
     "MediaQueryList",
     "Navigator",
+    "ScrollBehavior",
+    "ScrollToOptions",
     "Window",
 ] }

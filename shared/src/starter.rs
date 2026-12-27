@@ -1,10 +1,9 @@
 //! The ready-made map that a Conquest campaign starts from.
 //!
-//! Four factions each hold a system at the edge. From there, two routes lead to the systems next
-//! to it, which nobody holds, and from those one leads to the middle. So all four have the same
-//! distances.
+//! One star system. Nobody holds the four planets closest to its star. Each of the four factions
+//! holds two of those further out, and all four start equally far from the star.
 
-use crate::{CampaignMap, Faction, Planet, PlanetKind, Route, System};
+use crate::{CampaignMap, Faction, Planet, PlanetKind, System};
 use PlanetKind::{Death, Desert, Forge, Hive, Ice};
 
 /// Names and colours.
@@ -15,117 +14,29 @@ const FACTIONS: [(&str, &str); 4] = [
     ("Thornborn", "#7ed957"),
 ];
 
-struct StarterSystem {
-    name: &'static str,
-    position: [f32; 3],
-    /// The place in `FACTIONS` of who holds all its planets at the start.
-    holder: Option<usize>,
-    planets: &'static [StarterPlanet],
-}
+const SYSTEM: &str = "The Crownless";
 
-/// Name, kind, seed, distance from the star, angle around it in degrees, and radius.
-type StarterPlanet = (&'static str, PlanetKind, u32, f32, f32, f32);
-
-const SYSTEMS: [StarterSystem; 9] = [
-    StarterSystem {
-        name: "Embergate",
-        position: [0.0, 0.5, -9.0],
-        holder: Some(0),
-        planets: &[
-            ("Cindermaw", Forge, 11, 3.9, 58.0, 1.15),
-            ("Tallow Reach", Desert, 102, 7.2, 205.0, 1.3),
-        ],
-    },
-    StarterSystem {
-        name: "Hollow Lantern",
-        position: [9.0, -0.4, 0.0],
-        holder: Some(1),
-        planets: &[
-            ("Vesper Hold", Hive, 27, 4.2, 130.0, 1.4),
-            ("Palewick", Ice, 204, 7.6, 310.0, 1.1),
-        ],
-    },
-    StarterSystem {
-        name: "Slagmere",
-        position: [0.0, 0.3, 9.0],
-        holder: Some(2),
-        planets: &[
-            ("Grindhollow", Forge, 305, 4.0, 250.0, 1.35),
-            ("Lowstack", Hive, 306, 7.4, 80.0, 1.2),
-        ],
-    },
-    StarterSystem {
-        name: "Briarveil",
-        position: [-9.0, -0.6, 0.0],
-        holder: Some(3),
-        planets: &[
-            ("Mirefast", Death, 407, 4.1, 340.0, 1.4),
-            ("Dunwake", Desert, 408, 7.3, 165.0, 1.15),
-        ],
-    },
-    StarterSystem {
-        name: "Quiet Shoals",
-        position: [6.0, 0.8, -6.0],
-        holder: None,
-        planets: &[
-            ("Hoarfall", Ice, 5, 4.3, 101.0, 1.3),
-            ("Glasswater", Death, 510, 7.5, 290.0, 1.2),
-        ],
-    },
-    StarterSystem {
-        name: "Widow's Arc",
-        position: [6.0, -0.9, 6.0],
-        holder: None,
-        planets: &[
-            ("Saltgrave", Desert, 611, 3.9, 20.0, 1.25),
-            ("Old Bellows", Forge, 612, 7.1, 190.0, 1.3),
-        ],
-    },
-    StarterSystem {
-        name: "Kestrel Deep",
-        position: [-6.0, 0.6, 6.0],
-        holder: None,
-        planets: &[
-            ("Greenshroud", Death, 713, 4.2, 215.0, 1.35),
-            ("Last Rime", Ice, 714, 7.6, 45.0, 1.15),
-        ],
-    },
-    StarterSystem {
-        name: "Sunder Gap",
-        position: [-6.0, -0.7, -6.0],
-        holder: None,
-        planets: &[
-            ("Emberless", Ice, 815, 4.0, 300.0, 1.2),
-            ("Tithe's End", Hive, 816, 7.3, 120.0, 1.35),
-        ],
-    },
-    StarterSystem {
-        name: "The Crownless",
-        position: [0.0, 0.0, 0.0],
-        holder: None,
-        planets: &[
-            ("Nine Spires", Hive, 917, 3.9, 75.0, 1.45),
-            ("Anvil Mourn", Forge, 918, 6.9, 200.0, 1.2),
-            ("Kingswaste", Desert, 919, 9.9, 330.0, 1.35),
-        ],
-    },
+/// From the star outwards: name, kind, seed, radius, and the place in `FACTIONS` of the holder.
+const PLANETS: [(&str, PlanetKind, u32, f32, Option<usize>); 12] = [
+    ("Anvil Mourn", Forge, 918, 1.3, None),
+    ("Nine Spires", Hive, 917, 1.45, None),
+    ("Kingswaste", Desert, 919, 1.35, None),
+    ("Glasswater", Death, 510, 1.5, None),
+    ("Cindermaw", Forge, 11, 1.4, Some(0)),
+    ("Vesper Hold", Hive, 27, 1.6, Some(1)),
+    ("Saltgrave", Desert, 611, 1.4, Some(2)),
+    ("Mirefast", Death, 407, 1.6, Some(3)),
+    ("Hoarfall", Ice, 5, 1.7, Some(3)),
+    ("Lowstack", Hive, 306, 1.5, Some(2)),
+    ("Greenshroud", Death, 713, 1.7, Some(1)),
+    ("Last Rime", Ice, 714, 1.55, Some(0)),
 ];
 
-/// Places in `SYSTEMS`.
-const ROUTES: [(usize, usize); 12] = [
-    (0, 4),
-    (0, 7),
-    (1, 4),
-    (1, 5),
-    (2, 5),
-    (2, 6),
-    (3, 6),
-    (3, 7),
-    (4, 8),
-    (5, 8),
-    (6, 8),
-    (7, 8),
-];
+/// Distance of the first planet from the star, and from each orbit to the next.
+const FIRST_ORBIT: f32 = 4.8;
+const NEXT_ORBIT: f32 = 1.3;
+/// Degrees from each planet to the next. This angle spreads any number of them evenly.
+const TURN: f32 = 137.5;
 
 /// The map for a new campaign. Everything gets an ID from `new_id`.
 pub fn starter_map<E>(
@@ -146,41 +57,34 @@ pub fn starter_map<E>(
             colour: colour.to_owned(),
         });
     }
-    for system in &SYSTEMS {
-        let system_id = new_id()?;
-        let [x, y, z] = system.position;
-        for &(name, kind, seed, distance, angle, radius) in system.planets {
-            let (sin, cos) = angle.to_radians().sin_cos();
-            map.planets.push(Planet {
-                id: new_id()?,
-                campaign_id: campaign_id.to_owned(),
-                system_id: system_id.clone(),
-                controller_id: system
-                    .holder
-                    .map(|faction| map.factions[faction].id.clone()),
-                name: name.to_owned(),
-                kind,
-                seed,
-                x: distance * cos,
-                y: 0.0,
-                z: distance * sin,
-                radius,
-            });
-        }
-        map.systems.push(System {
-            id: system_id,
+    let system_id = new_id()?;
+    let places = PLANETS.iter().zip(0_u8..);
+    for (&(name, kind, seed, radius, holder), place) in places {
+        let place = f32::from(place);
+        let distance = FIRST_ORBIT + place * NEXT_ORBIT;
+        let (sin, cos) = (place * TURN).to_radians().sin_cos();
+        map.planets.push(Planet {
+            id: new_id()?,
             campaign_id: campaign_id.to_owned(),
-            name: system.name.to_owned(),
-            x,
-            y,
-            z,
+            system_id: system_id.clone(),
+            controller_id: holder.map(|faction| map.factions[faction].id.clone()),
+            name: name.to_owned(),
+            kind,
+            seed,
+            x: distance * cos,
+            y: 0.0,
+            z: distance * sin,
+            radius,
         });
     }
-    let id = |system: usize| map.systems[system].id.clone();
-    map.routes = ROUTES
-        .iter()
-        .filter_map(|&(one, other)| Route::new(campaign_id.to_owned(), id(one), id(other)))
-        .collect();
+    map.systems.push(System {
+        id: system_id,
+        campaign_id: campaign_id.to_owned(),
+        name: SYSTEM.to_owned(),
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+    });
     Ok(map)
 }
 
@@ -216,46 +120,29 @@ mod tests {
     #[test]
     fn the_factions_start_equal() {
         let map = map();
-        let middle = &map.systems.last().unwrap().id;
         for faction in &map.factions {
-            let held: Vec<_> = map
+            let held = map
                 .planets
                 .iter()
-                .filter(|planet| planet.controller_id.as_ref() == Some(&faction.id))
-                .collect();
-            assert_eq!(held.len(), 2);
-            assert_eq!(held[0].system_id, held[1].system_id);
-            // The middle is two routes away, over either of two systems.
-            let next = neighbours(&map, &held[0].system_id);
-            assert_eq!(next.len(), 2);
-            assert!(
-                next.iter()
-                    .all(|system| neighbours(&map, system).contains(middle))
-            );
+                .filter(|planet| planet.controller_id.as_ref() == Some(&faction.id));
+            let distances: Vec<_> = held.map(|planet| planet.x.hypot(planet.z)).collect();
+            assert_eq!(distances.len(), 2);
+            let all = 2.0 * FIRST_ORBIT + 15.0 * NEXT_ORBIT;
+            assert!((distances.iter().sum::<f32>() - all).abs() < 0.01);
         }
-    }
-
-    fn neighbours<'a>(map: &'a CampaignMap, system: &str) -> HashSet<&'a String> {
-        map.routes
-            .iter()
-            .filter_map(|route| match system {
-                _ if route.system_a_id == system => Some(&route.system_b_id),
-                _ if route.system_b_id == system => Some(&route.system_a_id),
-                _ => None,
-            })
-            .collect()
     }
 
     #[test]
     fn planets_and_the_star_do_not_touch() {
         let map = map();
-        for system in &map.systems {
+        assert_eq!((map.systems.len(), map.routes.len()), (1, 0));
+        for (index, planet) in map.planets.iter().enumerate() {
             // The star has a radius of about 1.
-            let mut edge = 1.5;
-            for planet in map.planets.iter().filter(|one| one.system_id == system.id) {
-                let distance = planet.x.hypot(planet.z);
-                assert!(distance - planet.radius > edge, "{}", planet.name);
-                edge = distance + planet.radius;
+            assert!(planet.x.hypot(planet.z) - planet.radius > 1.5);
+            for other in &map.planets[..index] {
+                let distance = (planet.x - other.x).hypot(planet.z - other.z);
+                let space = distance - planet.radius - other.radius;
+                assert!(space > 1.0, "{} and {}", planet.name, other.name);
             }
         }
     }

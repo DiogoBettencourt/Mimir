@@ -369,12 +369,12 @@ impl Renderer {
         gl.uniform4fv_with_f32_array(self.glow_program.line.as_ref(), line.as_ref());
         let pixel = 2.0 * half / height as f32;
         gl.uniform1f(self.glow_program.pixel.as_ref(), pixel);
-        for (index, (parts, body)) in self.planets.iter().zip(&map.bodies).enumerate() {
-            // Up close, its own orbit would cut a planet in half.
-            if let Some(orbit) = &parts.orbit
-                && map.selection() != Some(index)
-            {
-                self.draw_glow(orbit, clip, body.orbit, 0.0);
+        // Up close, the orbits would cross the planet.
+        if map.selection().is_none() {
+            for (parts, body) in self.planets.iter().zip(&map.bodies) {
+                if let Some(orbit) = &parts.orbit {
+                    self.draw_glow(orbit, clip, body.orbit, 0.0);
+                }
             }
         }
         gl.uniform4f(self.glow_program.line.as_ref(), 0.0, 0.0, 0.0, 0.0);

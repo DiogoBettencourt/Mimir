@@ -47,7 +47,9 @@ pub fn Space(map: StoredValue<CampaignMap>, flat: RwSignal<bool>) -> impl IntoVi
     let names = NodeRef::<html::Div>::new();
     let back = NodeRef::<html::Button>::new();
     let ready = RwSignal::new(false);
-    let system = RwSignal::new(None::<usize>);
+    // A map with one system opens there and stays there.
+    let single = map.with_value(|map| map.systems.len() == 1);
+    let system = RwSignal::new(single.then_some(0));
     let planet = RwSignal::new(None::<usize>);
     let map3d = StoredValue::new_local(None::<Map3d>);
 
@@ -107,6 +109,16 @@ pub fn Space(map: StoredValue<CampaignMap>, flat: RwSignal<bool>) -> impl IntoVi
             let _ = map3d.select_planet(index);
         }
     };
+    // The list can be far below the map.
+    let select_and_show = move |index: Option<usize>| {
+        select(index);
+        let options = web_sys::ScrollToOptions::new();
+        options.set_top(0.0);
+        if !wants_calm() {
+            options.set_behavior(web_sys::ScrollBehavior::Smooth);
+        }
+        window().scroll_to_with_scroll_to_options(&options);
+    };
     // What had the focus is gone after flying somewhere else.
     let visit = move |index: usize| {
         enter(Some(index));
@@ -161,16 +173,21 @@ pub fn Space(map: StoredValue<CampaignMap>, flat: RwSignal<bool>) -> impl IntoVi
         name.unwrap_or_else(|| "All systems".to_owned())
     };
     let side = move || {
-        map.with_value(|map| {
-                match system.get().and_then(|index| map.systems.get(index)) {
-            None => view! {
-                <div class="galaxy-side"><Description />
-                {factions(map)}</div>
-            }
-            .into_any(),
-            Some(system) => view! { <div class="galaxy-side">{planets(map, system, Some((planet, Callback::new(select))))}</div> }.into_any(),
-        }
-            })
+        map.with_value(
+            |map| match system.get().and_then(|index| map.systems.get(index)) {
+                None => view! {
+                    <div class="galaxy-side"><Description />
+                    {factions(map)}</div>
+                }
+                .into_any(),
+                Some(system) => {
+                    let planets =
+                        planets(map, system, Some((planet, Callback::new(select_and_show))));
+                    let about = single.then(|| view! { <Description />{factions(map)} });
+                    view! { <div class="galaxy-side">{about}{planets}</div> }.into_any()
+                }
+            },
+        )
     };
     // Where the player is: a planet, a system or the whole galaxy.
     let caption = move || {
@@ -199,7 +216,7 @@ pub fn Space(map: StoredValue<CampaignMap>, flat: RwSignal<bool>) -> impl IntoVi
                 <div class="names" node_ref=names tabindex="-1" class:hidden=move || planet.get().is_some()>
                     {labels}
                 </div>
-                <Show when=move || system.get().is_some()>
+                <Show when=move || planet.get().is_some() || !single && system.get().is_some()>
                     <button type="button" class="leave" node_ref=back on:click=leave><Icon path=BACK />{place_before}</button>
                 </Show>
                 <div class="caption" aria-live="polite">{caption}</div>

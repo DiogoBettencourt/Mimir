@@ -5,6 +5,7 @@ mod api;
 mod campaign;
 mod campaigns;
 mod components;
+mod orbits;
 mod players;
 mod space;
 mod star_map;

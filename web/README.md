@@ -22,7 +22,7 @@ Sign-in, galaxy map, system view, planet page, codex, chronicle, team, operative
 | `components.rs` | Shared parts: `Screen`, `Sending` for forms, and `Load`, which shows that something is loading, what went wrong or the result |
 | `api.rs` | Requests to the API, and its errors |
 | [`style.css`](style.css) | The look. Colours are set once, at the top |
-| `planets/` | Pictures of planets that `map3d` drew, for covers and lists |
+| `orbits.rs` | The drawing of a star system on the sign-in screen and on campaigns |
 | `fonts/` | [Archivo](https://github.com/Omnibus-Type/Archivo), under the [SIL Open Font License](fonts/LICENSE.txt). It comes from Mimir itself, so that no one else learns who plays |
 | [`index.html`](index.html) | What shows before the app runs, or when it cannot start |
 
@@ -38,7 +38,7 @@ Use `Load` for everything that comes from the API, so that no screen forgets the
 The look is plain, in near-black, off-white and orange:
 
 - **One main action per screen.** Orange marks it and what is selected, and nothing else.
-- **Few boxes.** Lines and space divide a screen, and pictures are Mimir's own planets.
+- **Few boxes.** Lines and space divide a screen, and pictures are line drawings of a star system. Planets only appear in the 3D map.
 - **One ground.** The 3D map has the same colour as the page and fades into it.
 - **Quiet movement.** New things rise into place, and buttons give way a little. Nothing moves for players who asked their device for less movement.
 - **Nothing that leads nowhere.** A section appears in the navigation once it does something.
@@ -66,7 +66,7 @@ trunk build --release
 
 The result goes to `web/dist/`, which the API Worker serves. Each file must stay under Cloudflare's 25 MiB limit.
 
-On 27 December 2026, the app took 1,205 kB, of which 1,133 kB is WebAssembly (370 kB compressed with gzip). The typeface adds 103 kB, and the pictures of planets take 27 to 82 kB each. The browser keeps both. The 3D map adds [230 kB](../map3d/README.md#targets), which the browser only loads on the map screen.
+On 27 December 2026, the app took 1,224 kB, of which 1,152 kB is WebAssembly (376 kB compressed with gzip). The typeface adds 103 kB, and the browser keeps it. The 3D map adds [230 kB](../map3d/README.md#targets), which the browser only loads on the map screen.
 
 ## Test
 

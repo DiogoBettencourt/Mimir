@@ -21,7 +21,9 @@ pub const SUN_CORE: f32 = 0.3;
 
 pub const SUN_COLOUR: Vec4 = Vec4::new(1.0, 0.62, 0.25, 1.0);
 pub const STARS_COLOUR: Vec4 = Vec4::new(0.85, 0.92, 1.0, 1.0);
-pub const ORBIT_COLOUR: Vec4 = Vec4::new(0.30, 0.42, 0.50, 0.7);
+pub const ORBIT_COLOUR: Vec4 = Vec4::new(0.42, 0.40, 0.38, 0.5);
+/// How strong the line of a planet is that a faction holds.
+const HELD_ORBIT: f32 = 0.55;
 /// Radius of the light around a star of the galaxy, and of the ring that shows who holds it. Each
 /// further faction gets a ring around that.
 pub const STAR_RADIUS: f32 = 1.35;
@@ -69,7 +71,7 @@ impl Body {
             position: Vec3::new(planet.x, planet.y, planet.z),
             radius: planet.radius,
             look: Look::of(planet.kind),
-            orbit: holder.map_or(ORBIT_COLOUR, |colour| colour.truncate().extend(1.0)),
+            orbit: holder.map_or(ORBIT_COLOUR, |colour| colour.truncate().extend(HELD_ORBIT)),
             tilt: Quat::from_rotation_z(0.15 + 0.3 * unit(mix(planet.seed))),
             planet,
         }
@@ -259,9 +261,16 @@ fn light_of(colour: &str) -> Option<Vec4> {
     Some(Vec4::new(channel(16), channel(8), channel(0), 1.0))
 }
 
-/// The starter map, as a campaign has it.
+/// A map with several systems.
 #[cfg(test)]
 pub fn sample() -> Galaxy {
+    let map = serde_json::from_str(include_str!("../sample.json"));
+    Galaxy::new(map.unwrap())
+}
+
+/// The map that a new campaign has.
+#[cfg(test)]
+pub fn starter() -> Galaxy {
     let mut count = 0;
     let map = shared::starter_map("campaign", || {
         count += 1;
@@ -405,7 +414,10 @@ mod tests {
         let first = &galaxy.stars[0];
         assert_eq!(first.holders, [light_of("#ffb040").unwrap()]);
         assert_eq!(first.colour, first.holders[0]);
-        assert_eq!(galaxy.bodies(0)[0].orbit, first.colour);
+        assert_eq!(
+            galaxy.bodies(0)[0].orbit.truncate(),
+            first.colour.truncate()
+        );
         // Nobody holds the middle.
         assert!(galaxy.stars[8].holders.is_empty());
         assert_eq!(galaxy.stars[8].colour, NEUTRAL);
