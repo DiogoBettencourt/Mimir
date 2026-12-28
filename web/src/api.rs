@@ -3,8 +3,8 @@
 use gloo_net::http::{Request, Response};
 use serde::de::DeserializeOwned;
 use shared::{
-    ApiError, Campaign, CampaignDetails, CampaignEdit, CampaignMap, ErrorCode, GamePlan,
-    JoinRequest, Joined, NewCampaign, NewInvite, OpenInvite, User,
+    ApiError, Battle, BattleReport, Campaign, CampaignDetails, CampaignEdit, CampaignMap,
+    ErrorCode, GamePlan, JoinRequest, Joined, NewCampaign, NewInvite, OpenInvite, User,
 };
 
 /// Why a request has no result.
@@ -115,5 +115,39 @@ pub async fn plan_game(campaign: &str, plan: &GamePlan) -> Result<(), Problem> {
 
 pub async fn call_off_game(campaign: &str) -> Result<(), Problem> {
     let address = format!("/api/campaigns/{campaign}/next-game");
+    send(Request::delete(&address).build()).await.map(|_| ())
+}
+
+/// Reports a game that was played.
+pub async fn report_battle(campaign: &str, report: &BattleReport) -> Result<Battle, Problem> {
+    read(Request::post(&format!("/api/campaigns/{campaign}/battles")).json(report)).await
+}
+
+fn battle(campaign: &str, id: &str) -> String {
+    format!("/api/campaigns/{campaign}/battles/{id}")
+}
+
+pub async fn correct_battle(
+    campaign: &str,
+    id: &str,
+    report: &BattleReport,
+) -> Result<(), Problem> {
+    let request = Request::put(&battle(campaign, id)).json(report);
+    send(request).await.map(|_| ())
+}
+
+pub async fn withdraw_battle(campaign: &str, id: &str) -> Result<(), Problem> {
+    let request = Request::delete(&battle(campaign, id)).build();
+    send(request).await.map(|_| ())
+}
+
+/// Confirms a report as the player saw it.
+pub async fn confirm_battle(campaign: &str, seen: &Battle) -> Result<(), Problem> {
+    let address = format!("{}/confirmation", battle(campaign, &seen.id));
+    send(Request::put(&address).json(seen)).await.map(|_| ())
+}
+
+pub async fn unconfirm_battle(campaign: &str, id: &str) -> Result<(), Problem> {
+    let address = format!("{}/confirmation", battle(campaign, id));
     send(Request::delete(&address).build()).await.map(|_| ())
 }

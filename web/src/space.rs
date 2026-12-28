@@ -12,6 +12,7 @@ use leptos::task::spawn_local;
 use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
 use serde_json::json;
+use shared::Battle;
 use wasm_bindgen::{JsCast, JsValue, prelude::wasm_bindgen};
 use wasm_bindgen_futures::JsFuture;
 
@@ -84,7 +85,7 @@ fn Sky(flat: RwSignal<bool>, visible: Memo<bool>) -> impl IntoView {
     // The places in the campaign's list of the planets on the map, which counts them on its own.
     let shown = Memo::new(move |_| {
         let system = open.system.get();
-        open.map.with_value(|map| {
+        open.map.with_untracked(|map| {
             let planets = map.planets.iter().enumerate();
             let planets = planets.filter(|(_, planet)| Some(&planet.system_id) == system.as_ref());
             planets.map(|(index, _)| index).collect::<Vec<_>>()
@@ -98,7 +99,7 @@ fn Sky(flat: RwSignal<bool>, visible: Memo<bool>) -> impl IntoView {
     // Both sides fight over the planet of the next game, until there is another plan.
     let wars = move || {
         let wars = open.next_game.get().and_then(|game| {
-            let index = open.map.with_value(|map| {
+            let index = open.map.with_untracked(|map| {
                 let mut planets = map.planets.iter();
                 planets.position(|planet| planet.id == game.planet_id)
             })?;
@@ -139,7 +140,7 @@ fn Sky(flat: RwSignal<bool>, visible: Memo<bool>) -> impl IntoView {
                 let planet = shown.with_untracked(|shown| shown.get(index).copied());
                 let id = open
                     .map
-                    .with_value(|map| Some(map.planets[planet?].id.clone()));
+                    .with_untracked(|map| Some(map.planets[planet?].id.clone()));
                 if let Some(id) = id {
                     navigate(&open.address(&format!("/planets/{id}")), Default::default());
                 }
@@ -178,7 +179,7 @@ fn Sky(flat: RwSignal<bool>, visible: Memo<bool>) -> impl IntoView {
         };
         let start = || {
             let id = open.system.get();
-            let (map, system) = open.map.with_value(|map| {
+            let (map, system) = open.map.with_untracked(|map| {
                 let mut systems = map.systems.iter();
                 let system = systems.position(|system| Some(&system.id) == id.as_ref());
                 (serde_json::to_string(map), system)
@@ -186,7 +187,7 @@ fn Sky(flat: RwSignal<bool>, visible: Memo<bool>) -> impl IntoView {
             let map = map.map_err(|error| error.to_string())?;
             map3d.open(&place, &map, system.unwrap_or_default(), wants_calm())?;
             map3d.set_names(&names)?;
-            keep_clear(&map3d)?;
+            keep_clear(&map3d, open)?;
             map3d.set_wars(&untrack(wars))?;
             map3d.select_planet(untrack(focus))
         };
@@ -204,7 +205,7 @@ fn Sky(flat: RwSignal<bool>, visible: Memo<bool>) -> impl IntoView {
             let _ = map3d.pause();
         } else if map3d.resume().is_ok() {
             measure_names();
-            let _ = keep_clear(&map3d);
+            let _ = keep_clear(&map3d, open);
         }
     });
     Effect::new(move |_| {
@@ -232,14 +233,23 @@ fn Sky(flat: RwSignal<bool>, visible: Memo<bool>) -> impl IntoView {
             request_animation_frame(measure_names);
         }
     });
+    // Results change the holders, and the first one brings the timeline.
+    Effect::new(move |_| {
+        open.map.track();
+        open.battles.track();
+        if let Some(map3d) = map3d.get_untracked() {
+            let _ = keep_clear(&map3d, open);
+            request_animation_frame(measure_names);
+        }
+    });
     let resized = window_event_listener(leptos::ev::resize, move |_| {
         if let Some(map3d) = map3d.get_untracked() {
-            let _ = keep_clear(&map3d);
+            let _ = keep_clear(&map3d, open);
         }
     });
     on_cleanup(move || resized.remove());
     let labels = move || {
-        let map = open.map.get_value();
+        let map = open.map.get();
         let shown = shown.get();
         let game = open.next_game.get().map(|game| game.planet_id);
         let labels = shown.into_iter().map(|index| {
@@ -263,7 +273,7 @@ fn Sky(flat: RwSignal<bool>, visible: Memo<bool>) -> impl IntoView {
     // For the keyboard and for screen readers.
     let links = move || {
         let links = shown.get().into_iter().map(|index| {
-            let (id, name) = open.map.with_value(|map| {
+            let (id, name) = open.map.with_untracked(|map| {
                 let planet = &map.planets[index];
                 (planet.id.clone(), planet.name.clone())
             });
@@ -289,13 +299,18 @@ fn Sky(flat: RwSignal<bool>, visible: Memo<bool>) -> impl IntoView {
 }
 
 /// Keeps the planets clear of what lies on the map: the header, and on a wide screen the fade into
-/// the page next to it.
-fn keep_clear(map3d: &Map3d) -> Result<(), JsValue> {
+/// the page next to it and the timeline below.
+fn keep_clear(map3d: &Map3d, open: Open) -> Result<(), JsValue> {
     let width = window().inner_width()?.as_f64().unwrap_or_default();
     match width {
         0.0..=PHONE => map3d.set_insets(56.0, 0.0, 26.0, 0.0),
         0.0..=1100.0 => map3d.set_insets(72.0, 16.0, 20.0, 0.0),
-        _ => map3d.set_insets(72.0, 70.0, 20.0, 0.0),
+        _ => {
+            let timeline = open
+                .battles
+                .with_untracked(|battles| battles.iter().any(Battle::is_confirmed));
+            map3d.set_insets(72.0, 70.0, if timeline { 130.0 } else { 20.0 }, 0.0)
+        }
     }
 }
 

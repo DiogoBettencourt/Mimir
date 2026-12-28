@@ -113,11 +113,11 @@ const CAMPAIGN = {
 const MAP = JSON.parse(await readFile(new URL("../../map3d/sample.json", import.meta.url)));
 
 /** Puts a campaign into the stand-in. */
-function serveCampaign(campaign = CAMPAIGN, next_game = null) {
+function serveCampaign(campaign = CAMPAIGN, next_game = null, battles = [], map = MAP) {
   const players = [{ id: "user", name: "Ansel" }, { id: "other", name: "Bram" }];
   api["GET campaigns"] = (response) => send(response, 200, [campaign]);
-  api["GET campaigns/war"] = (response) => send(response, 200, { campaign, players, next_game });
-  api["GET campaigns/war/map"] = (response) => send(response, 200, MAP);
+  api["GET campaigns/war"] = (response) => send(response, 200, { campaign, players, next_game, battles });
+  api["GET campaigns/war/map"] = (response) => send(response, 200, map);
 }
 
 async function bodyOf(request) {
@@ -136,7 +136,7 @@ test("the sections of a campaign", async () => {
   await page.getByRole("link", { name: "Ember war" }).tap();
   await heading("Ember war", 1).waitFor();
   await inspect("overview");
-  for (const [name, path] of [["Map", "/map"], ["Planets", "/planets"], ["Players", "/players"], ["Settings", "/settings"], ["Overview", ""]]) {
+  for (const [name, path] of [["Map", "/map"], ["Games", "/games"], ["Planets", "/planets"], ["Players", "/players"], ["Settings", "/settings"], ["Overview", ""]]) {
     await section(name).tap();
     await page.waitForFunction((title) => document.title === title, `${name} · Ember war · Mimir`);
     assert.equal(new URL(page.url()).pathname, `/campaigns/war${path}`);
@@ -432,6 +432,187 @@ test("the page of a planet leads to a plan for a game there", async () => {
   assert.deepEqual(problems, []);
 });
 
+/** A game on Vesper Hold, which Lantern Host held, as Bram reported it. */
+const battle = (changes) => ({
+  id: "battle", campaign_id: "war", planet_id: planetId("Vesper Hold"),
+  side_a_id: factionId("Lantern Host"), side_b_id: factionId("Rust Synod"),
+  outcome: "side_b", new_holder_id: factionId("Rust Synod"), story: "The lamps went out.\nNobody ran.",
+  reported_by_id: "other", reported_at: 1_798_400_000, confirmed_by_id: null, confirmed_at: null, ...changes,
+});
+const CONFIRMED = { confirmed_by_id: "user", confirmed_at: 1_798_400_100 };
+
+/** The map after a faction took a planet. */
+const mapWith = (planet, faction) => ({
+  ...MAP,
+  planets: MAP.planets.map((one) => (one.name === planet ? { ...one, controller_id: factionId(faction) } : one)),
+});
+
+test("a player records the planned game, which ends the plan", async () => {
+  const plan = {
+    id: "game", campaign_id: "war", planet_id: planetId("Vesper Hold"),
+    side_a_id: factionId("Lantern Host"), side_b_id: factionId("Rust Synod"),
+  };
+  serveCampaign(CAMPAIGN, plan);
+  await page.goto(`${address}/campaigns/war`);
+  await page.getByRole("link", { name: "Record the result" }).tap();
+  await heading("Record a game", 1).waitFor();
+  assert.equal(await page.getByLabel("Planet", { exact: true }).inputValue(), plan.planet_id);
+  await page.getByText("Recording it ends the plan for the next game.").waitFor();
+  const holder = MAP.factions.find(({ id }) => id === MAP.planets.find(({ name }) => name === "Vesper Hold").controller_id);
+  const challenger = holder.name === "Rust Synod" ? "Lantern Host" : "Rust Synod";
+
+  await page.getByRole("radio", { name: holder.name }).check();
+  await page.getByText(`${holder.name} still holds Vesper Hold.`).waitFor();
+  await page.getByRole("radio", { name: "Nobody, it was a draw" }).check();
+  assert.equal(await page.getByRole("checkbox").count(), 0);
+  await page.getByRole("radio", { name: challenger }).check();
+  assert.ok(await page.getByRole("checkbox", { name: `${challenger} now holds Vesper Hold` }).isChecked());
+  await page.getByLabel("What will everyone remember?").fill("The lamps went out.");
+  await inspect("record");
+
+  const button = page.getByRole("button", { name: "Record this game" });
+  api["POST campaigns/war/battles"] = (response) => response.writeHead(502).end();
+  await button.tap();
+  await page.getByRole("alert").getByText("The server did not answer.").waitFor();
+  let sent;
+  api["POST campaigns/war/battles"] = async (response, request) => {
+    sent = await bodyOf(request);
+    const { takes_planet, ...rest } = sent;
+    const mine = battle({ ...rest, reported_by_id: "user" });
+    serveCampaign(CAMPAIGN, null, [mine]);
+    send(response, 200, mine);
+  };
+  await button.tap();
+  await page.getByText("This counts once another player confirms it.").waitFor();
+  assert.deepEqual(sent, {
+    planet_id: plan.planet_id, side_a_id: plan.side_a_id, side_b_id: plan.side_b_id,
+    outcome: challenger === "Lantern Host" ? "side_a" : "side_b", takes_planet: true, story: "The lamps went out.",
+  });
+  assert.equal(await page.getByRole("button", { name: "Confirm the result" }).count(), 0);
+  await inspect("reported");
+  await section("Overview").tap();
+  await heading("Ember war", 1).waitFor();
+  await heading("Waiting to be confirmed", 2).waitFor();
+  assert.equal(await page.getByRole("link", { name: "Record the result" }).count(), 0);
+  assert.deepEqual(problems, []);
+});
+
+test("another player confirms a result, and the planet changes hands", async () => {
+  const reported = battle();
+  serveCampaign(CAMPAIGN, null, [reported]);
+  await page.goto(`${address}/campaigns/war`);
+  await page.locator("main").getByRole("link", { name: "Rust Synod beat Lantern Host" }).tap();
+  await page.getByText("Bram reported this. Is it right?").waitFor();
+  await page.getByText("Rust Synod takes Vesper Hold.").waitFor();
+  await inspect("confirm");
+  const button = page.getByRole("button", { name: "Confirm the result" });
+  const corrected = { code: "conflict", message: "This report was corrected in the meantime. Look at it again." };
+  api["PUT campaigns/war/battles/battle/confirmation"] = (response) => send(response, 409, corrected);
+  await button.tap();
+  await page.getByRole("alert").getByText(corrected.message).waitFor();
+
+  let seen;
+  api["PUT campaigns/war/battles/battle/confirmation"] = async (response, request) => {
+    seen = await bodyOf(request);
+    serveCampaign(CAMPAIGN, null, [battle(CONFIRMED)], mapWith("Vesper Hold", "Rust Synod"));
+    response.writeHead(204).end();
+  };
+  await button.tap();
+  await page.getByText("Rust Synod took Vesper Hold.").waitFor();
+  assert.deepEqual(seen, reported);
+  await inspect("confirmed");
+  await page.locator("main").getByRole("link", { name: "Vesper Hold" }).tap();
+  await page.getByText("held by Rust Synod").first().waitFor();
+  await heading("Games fought here", 2).waitFor();
+  await inspect("planet-with-games");
+  await page.locator("main").getByRole("link", { name: "Rust Synod", exact: true }).tap();
+  await heading("Its games", 2).waitFor();
+
+  await page.locator("main").getByRole("link", { name: "Rust Synod beat Lantern Host" }).tap();
+  api["DELETE campaigns/war/battles/battle/confirmation"] = (response) => {
+    serveCampaign(CAMPAIGN, null, [reported]);
+    response.writeHead(204).end();
+  };
+  await page.getByRole("button", { name: "Take the confirmation back" }).tap();
+  await page.getByText("Bram reported this. Is it right?").waitFor();
+  assert.deepEqual(problems, []);
+});
+
+test("a report can be corrected and removed", async () => {
+  serveCampaign(CAMPAIGN, null, [battle({ new_holder_id: null })]);
+  await page.goto(`${address}/campaigns/war/games/battle`);
+  await page.getByRole("link", { name: "Correct it" }).tap();
+  await heading("Correct the result", 1).waitFor();
+  assert.ok(await page.getByRole("radio", { name: "Rust Synod" }).isChecked());
+  assert.equal(await page.getByLabel("What will everyone remember?").inputValue(), "The lamps went out.\nNobody ran.");
+  await page.getByRole("radio", { name: "Nobody, it was a draw" }).check();
+  let sent;
+  api["PUT campaigns/war/battles/battle"] = async (response, request) => {
+    sent = await bodyOf(request);
+    serveCampaign(CAMPAIGN, null, [battle({ outcome: "draw", new_holder_id: null, reported_by_id: "user" })]);
+    response.writeHead(204).end();
+  };
+  await page.getByRole("button", { name: "Save the correction" }).tap();
+  await heading("Lantern Host and Rust Synod drew", 1).waitFor();
+  assert.equal(sent.outcome, "draw");
+  assert.equal(sent.takes_planet, false);
+
+  api["DELETE campaigns/war/battles/battle"] = (response) => {
+    serveCampaign();
+    response.writeHead(204).end();
+  };
+  await page.getByRole("button", { name: "Remove it" }).tap();
+  await page.getByRole("button", { name: "Yes, remove it" }).tap();
+  await heading("Games", 1).waitFor();
+  await page.getByText("No game is recorded yet.").waitFor();
+  await inspect("games-empty");
+  await page.goto(`${address}/campaigns/war/games/battle`);
+  await page.getByText("This campaign has no such game.").waitFor();
+  assert.deepEqual(problems, []);
+});
+
+test("the war so far is under the map, and on a phone on the overview", async () => {
+  const battles = Array.from({ length: 7 }, (_, index) => battle({
+    id: `battle-${index}`, ...CONFIRMED, outcome: ["side_a", "side_b", "draw"][index % 3], new_holder_id: null,
+  }));
+  const plan = {
+    id: "game", campaign_id: "war", planet_id: planetId("Hoarfall"),
+    side_a_id: factionId("Lantern Host"), side_b_id: factionId("Rust Synod"),
+  };
+  serveCampaign(CAMPAIGN, plan, [battle(), ...battles]);
+  await page.goto(`${address}/campaigns/war`);
+  await heading("The war so far", 2).waitFor();
+  assert.equal(await page.locator(".war").getByRole("listitem").count(), 5);
+  assert.ok(await page.locator(".time").isHidden());
+  await page.setViewportSize(WIDE);
+  await mapReady();
+  await inspect("war");
+  await page.setViewportSize(WIDE);
+  const timeline = page.getByRole("region", { name: "The war so far" });
+  assert.equal(await timeline.getByRole("listitem").count(), 6);
+  assert.ok(await page.locator(".war").isHidden());
+  // The oldest of the latest five comes first.
+  await timeline.getByRole("link").first().click();
+  await page.waitForURL("**/games/battle-4");
+  assert.equal(await timeline.getByRole("link").first().getAttribute("aria-current"), "true");
+  await page.setViewportSize(PHONE);
+  await page.getByRole("link", { name: "Games", exact: true }).tap();
+  await heading("Waiting to be confirmed", 2).waitFor();
+  assert.equal(await page.locator("main").getByRole("listitem").count(), 8);
+  await inspect("games");
+  assert.deepEqual(problems, []);
+});
+
+test("what others did shows when a player comes back to the page", async () => {
+  serveCampaign();
+  await page.goto(`${address}/campaigns/war/games`);
+  await page.getByText("No game is recorded yet.").waitFor();
+  serveCampaign(CAMPAIGN, null, [battle()]);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  await heading("Waiting to be confirmed", 2).waitFor();
+  assert.deepEqual(problems, []);
+});
+
 test("an address opens its screen, or says that there is none", async () => {
   serveCampaign();
   await page.goto(`${address}/campaigns/war/settings`);
@@ -470,7 +651,7 @@ test("the keyboard reaches everything, with a visible focus", async () => {
   serveCampaign();
   await page.goto(`${address}/campaigns/war`);
   await heading("Ember war", 1).waitFor();
-  const names = ["Skip to content", "All campaigns", "Ember war", "Overview", "Map", "Planets", "Players", "Settings", "Account"];
+  const names = ["Skip to content", "All campaigns", "Ember war", "Overview", "Map", "Games", "Planets", "Players", "Settings", "Account"];
   for (const name of names) {
     await page.keyboard.press("Tab");
     const focused = await page.evaluate(() => {

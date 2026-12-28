@@ -3,10 +3,11 @@
 use crate::campaign::Open;
 use crate::components::Emblem;
 use crate::game::sides;
+use crate::games;
 use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::use_params_map;
-use shared::{CampaignMap, Planet as Place};
+use shared::{Battle, CampaignMap, Planet as Place};
 
 /// A number with its word, such as `1 planet` or `2 planets`.
 pub fn count(number: usize, word: &str) -> String {
@@ -42,7 +43,7 @@ fn row(open: Open, planet: &Place) -> impl IntoView + use<> {
     let (name, about) = (planet.name.clone(), about(open, planet));
     let index = open
         .map
-        .with_value(|map| map.planets.iter().position(|one| one.id == planet.id));
+        .with_untracked(|map| map.planets.iter().position(|one| one.id == planet.id));
     view! {
         // Shows the name on the map too.
         <li
@@ -63,22 +64,25 @@ fn row(open: Open, planet: &Place) -> impl IntoView + use<> {
 pub fn Planets() -> impl IntoView {
     let open = expect_context::<Open>();
     Effect::new(move |_| open.set_title("Planets"));
-    let map = open.map.get_value();
-    // With one star system, its name over the list would say nothing.
-    let single = map.systems.len() == 1;
-    let systems = map.systems.iter().map(|system| {
-        let planets = map.planets.iter();
-        let planets = planets.filter(|planet| planet.system_id == system.id);
-        let rows = planets.map(|planet| row(open, planet)).collect_view();
-        view! {
-            {(!single).then(|| view! { <h2>{system.name.clone()}</h2> })}
-            <ul>{rows}</ul>
-        }
-    });
+    let systems = move || {
+        let map = open.map.get();
+        // With one star system, its name over the list would say nothing.
+        let single = map.systems.len() == 1;
+        let systems = map.systems.iter().map(|system| {
+            let planets = map.planets.iter();
+            let planets = planets.filter(|planet| planet.system_id == system.id);
+            let rows = planets.map(|planet| row(open, planet)).collect_view();
+            view! {
+                {(!single).then(|| view! { <h2>{system.name.clone()}</h2> })}
+                <ul>{rows}</ul>
+            }
+        });
+        systems.collect_view()
+    };
     view! {
         <article>
             <h1>"Planets"</h1>
-            {systems.collect_view()}
+            {systems}
         </article>
     }
 }
@@ -90,7 +94,7 @@ pub fn Planet() -> impl IntoView {
         let Some(index) = open.planet.get() else {
             return view! { <Missing what="planet" /> }.into_any();
         };
-        let map = open.map.get_value();
+        let map = open.map.get();
         let planet = map.planets[index].clone();
         let title = planet.name.clone();
         Effect::new(move |_| open.set_title(&title));
@@ -112,6 +116,10 @@ pub fn Planet() -> impl IntoView {
         let game = open.next_game.get();
         let game = game.filter(|game| game.planet_id == planet.id);
         let plan = open.address(&format!("/next-game?planet={}", planet.id));
+        let record = open.address(&format!("/record?planet={}", planet.id));
+        let id = planet.id.clone();
+        let fought =
+            move || games::list(open, "Games fought here", |battle| battle.planet_id == id);
         let others = map.planets.iter().filter(|other| {
             other.id != planet.id
                 && planet.controller_id.is_some()
@@ -125,9 +133,10 @@ pub fn Planet() -> impl IntoView {
                 {match game {
                     Some(game) => view! {
                         <p class="lead">{format!("The next game is here: {}.", sides(open, &game))}</p>
+                        <div class="doit"><A href=open.address("/record") attr:class="button quiet">"Record the result"</A></div>
                     }.into_any(),
                     None => view! {
-                        <div class="doit"><A href=plan attr:class="button quiet">"Plan the next game here"</A></div>
+                        <div class="doit"><A href=plan attr:class="button quiet">"Plan the next game here"</A><A href=record attr:class="button quiet">"Record a game here"</A></div>
                     }.into_any(),
                 }}
                 <dl class="facts">
@@ -135,6 +144,7 @@ pub fn Planet() -> impl IntoView {
                     <div><dt>"Kind"</dt><dd>{planet.kind.label()}</dd></div>
                     {system.map(|system| view! { <div><dt>"Star system"</dt><dd>{system.name.clone()}</dd></div> })}
                 </dl>
+                {fought}
                 {holder.filter(|_| !others.is_empty()).map(|(_, faction)| view! {
                     <h2>{format!("Also held by {}", faction.name)}</h2>
                     <ul>{others}</ul>
@@ -151,7 +161,7 @@ pub fn Faction() -> impl IntoView {
     let params = use_params_map();
     move || {
         let id = params.with(|params| params.get("faction"));
-        let map = open.map.get_value();
+        let map = open.map.get();
         let found = map.factions.iter().enumerate();
         let Some((index, faction)) = found
             .into_iter()
@@ -164,12 +174,18 @@ pub fn Faction() -> impl IntoView {
         let held = map.planets.iter();
         let held = held.filter(|planet| planet.controller_id.as_ref() == Some(&faction.id));
         let rows: Vec<_> = held.map(|planet| row(open, planet)).collect();
+        let id = faction.id.clone();
+        let fought = move || {
+            let fights = |battle: &Battle| battle.side_a_id == id || battle.side_b_id == id;
+            games::list(open, "Its games", fights)
+        };
         view! {
             <article>
                 <p class="kind"><Emblem of=Some((index, faction.colour.clone())) />"Faction"</p>
                 <h1>{faction.name.clone()}</h1>
                 <h2>{format!("Holds {}", count(rows.len(), "planet"))}</h2>
                 <ul>{rows}</ul>
+                {fought}
             </article>
         }
         .into_any()

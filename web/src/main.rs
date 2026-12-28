@@ -7,6 +7,7 @@ mod campaigns;
 mod chart;
 mod components;
 mod game;
+mod games;
 mod planets;
 mod players;
 mod space;
@@ -16,6 +17,7 @@ use campaign::{Campaign, Map, Overview, Settings};
 use campaigns::{Campaigns, Create, Join};
 use components::{Load, Screen};
 use game::Plan;
+use games::{Game, Games, Record};
 use leptos::prelude::*;
 use leptos_router::components::{A, ParentRoute, Redirect, Route, Router, Routes};
 use leptos_router::path;
@@ -60,6 +62,9 @@ fn enter(user: Option<User>) -> impl IntoView {
                 <Route path=path!("planets") view=Planets />
                 <Route path=path!("planets/:planet") view=Planet />
                 <Route path=path!("factions/:faction") view=Faction />
+                <Route path=path!("games") view=Games />
+                <Route path=path!("games/:game") view=Game />
+                <Route path=path!("record") view=Record />
                 <Route path=path!("next-game") view=Plan />
                 <Route path=path!("players") view=Players />
                 <Route path=path!("settings") view=Settings />

@@ -17,7 +17,7 @@ pub fn sides(open: Open, game: &NextGame) -> String {
 
 /// The two factions, and their places in the campaign's list.
 pub fn fighters(open: Open, game: &NextGame) -> [(usize, Faction); 2] {
-    open.map.with_value(|map| {
+    open.map.with_untracked(|map| {
         [&game.side_a_id, &game.side_b_id].map(|id| {
             let index = map.factions.iter().position(|faction| &faction.id == id);
             let index = index.unwrap_or_default();
@@ -30,13 +30,7 @@ pub fn fighters(open: Open, game: &NextGame) -> [(usize, Faction); 2] {
 #[component]
 pub fn Next(game: NextGame) -> impl IntoView {
     let open = expect_context::<Open>();
-    let planet = open.map.with_value(|map| {
-        let planet = map
-            .planets
-            .iter()
-            .find(|planet| planet.id == game.planet_id);
-        planet.map(|planet| planet.name.clone())
-    });
+    let planet = open.planet_name(&game.planet_id);
     let rows = fighters(open, &game).map(|(index, faction)| {
         let emblem = Some((index, faction.colour));
         let name = faction.name;
@@ -65,6 +59,7 @@ pub fn Next(game: NextGame) -> impl IntoView {
         <ul class="fighters">{rows.collect_view()}</ul>
         {form.problem()}
         <div class="doit">
+            <A href=open.address("/record") attr:class="button main">"Record the result"</A>
             <A href=open.address("/next-game") attr:class="button quiet">"Change the plan"</A>
             <button type="button" class="quiet" on:click=call_off disabled=form.busy>"Call it off"</button>
         </div>
@@ -76,7 +71,7 @@ pub fn Next(game: NextGame) -> impl IntoView {
 pub fn Plan() -> impl IntoView {
     let open = expect_context::<Open>();
     Effect::new(move |_| open.set_title("Next game"));
-    let map = open.map.get_value();
+    let map = open.map.get_untracked();
     if map.planets.is_empty() || map.factions.len() < 2 {
         return view! {
             <article>

@@ -99,7 +99,7 @@ a.row:hover b { text-decoration: underline; text-underline-offset: 4px; }
 h1 + .rows, h1 + ul { margin-top: 26px; }
 
 /* A campaign: the map next to a page to read. */
-.app { display: grid; height: 100dvh; grid: 68px minmax(0, 1fr) / minmax(0, 1fr) minmax(460px, 42vw); }
+.app { display: grid; height: 100dvh; grid: 68px minmax(0, 1fr) auto / minmax(0, 1fr) minmax(460px, 42vw); }
 .app .top { grid-area: 1 / 1 / 2 / -1; }
 nav { display: flex; gap: 4px; margin-left: 14px; }
 .brand { overflow: hidden; }
@@ -115,7 +115,7 @@ nav .icon, nav .phone { display: none; }
   background: linear-gradient(90deg, transparent calc(100% - 100px), var(--ground)), linear-gradient(rgb(11 10 10 / 60%), transparent 90px);
 }
 .all { position: absolute; top: 80px; left: var(--side); z-index: 2; display: flex; align-items: center; gap: 8px; min-height: 44px; color: inherit; font-weight: 600; text-decoration: none; }
-.read { grid-area: 2 / 2; overflow: auto; padding: 24px 56px 80px 32px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.read { grid-area: 2 / 2 / -1; overflow: auto; padding: 24px 56px 80px 32px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 
 /* Only for screen readers. */
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -131,6 +131,36 @@ h1 ~ .kind { margin: 18px 0 0; }
 .kind a { color: var(--ink); text-underline-offset: 4px; }
 .fighters { margin-top: 24px; }
 .facts a { color: inherit; text-decoration-color: var(--dim); text-decoration-thickness: 1px; text-underline-offset: 4px; }
+
+.facts .broad { grid-column: 1 / -1; }
+.story { margin-top: 26px; font: 400 19px/1.62 var(--serif); max-width: 62ch; }
+
+/* Things to choose from, as large as a finger needs. */
+fieldset { width: 100%; max-width: 560px; margin: 0; padding: 0; border: 0; }
+legend { margin-bottom: 6px; padding: 0; font-weight: 600; }
+.choice { display: flex; align-items: center; gap: 12px; width: 100%; max-width: 560px; min-height: 48px; padding: 8px 0; border-top: 1px solid var(--line); font-weight: 500; cursor: pointer; }
+.choice span { flex: 1; }
+.choice input { flex: none; width: 22px; min-height: 22px; height: 22px; margin: 0; padding: 0; accent-color: var(--ink); }
+.choice .emblem { font-size: 24px; }
+
+/* The latest games, under the map where there is room. The overview lists them everywhere else. */
+.time { grid-area: 3 / 1; z-index: 2; padding: 26px var(--side) 24px; background: linear-gradient(0deg, rgb(11 10 10 / 85%), transparent); pointer-events: none; }
+.time p { padding-bottom: 12px; border-bottom: 2px solid #4a4540; color: var(--dim); font: 500 17px/1.05 var(--serif); }
+.time ol { display: flex; gap: 16px; margin: -9px 0 0; padding: 0; list-style: none; }
+.time li { flex: 1; max-width: 200px; }
+.time a { display: block; min-height: 44px; color: var(--dim); font-size: 14px; line-height: 1.3; font-weight: 500; text-decoration: none; pointer-events: auto; }
+.time a::before {
+  content: ""; display: block; box-sizing: content-box; width: 16px; height: 16px; margin: -4px 0 4px -4px; border: 4px solid var(--ground); border-radius: 50%;
+  background: var(--by, #9a958e);
+}
+.time .next a::before { background: var(--ground); box-shadow: inset 0 0 0 3px #fff; }
+.time a:hover, .time [aria-current="true"] { color: var(--ink); }
+.time [aria-current="true"]::before { box-shadow: 0 0 0 2px var(--by, #9a958e); }
+.war { display: none; }
+@media (max-width: 1100px) {
+  .time, .last { display: none; }
+  .war { display: block; }
+}
 
 /* The 3D map. */
 .sky, .names { position: absolute; inset: 0; }
@@ -162,6 +192,7 @@ h1 ~ .kind { margin: 18px 0 0; }
 .chart > svg { position: absolute; inset: 0; }
 .chart circle { fill: none; stroke: #5d4f3c; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .chart .star { fill: #fff6e4; stroke: none; }
+@media (min-width: 1101px) { .app:has(.time) .chart { top: calc(50% - 16px); width: min(100% - 60px, 100dvh - 250px); } }
 .spot {
   position: absolute; display: flex; flex-direction: column; align-items: center; width: max-content; min-width: 44px; min-height: 44px; padding-top: 12px;
   color: inherit; text-decoration: none; translate: -50% -22px;
