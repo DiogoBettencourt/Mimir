@@ -95,10 +95,11 @@ async function inspect(name) {
   }
 
   await page.setViewportSize({ width: 320, height: 568 });
+  // The words next to a small box or button can be tapped too.
   const { wide, small } = await page.evaluate(() => ({
     wide: document.documentElement.scrollWidth > innerWidth,
-    small: [...document.querySelectorAll("button, .button, summary, input, textarea, select, header a, .row, .all, .spot")]
-      .filter((element) => Math.min(element.offsetWidth, element.offsetHeight) < 44)
+    small: [...document.querySelectorAll("button, .button, summary, .choice, input, textarea, select, header a, .row, .all, .spot, .time a")]
+      .filter((element) => !element.matches(".choice input") && element.checkVisibility() && Math.min(element.offsetWidth, element.offsetHeight) < 44)
       .map(({ textContent }) => textContent),
   }));
   await page.setViewportSize(PHONE);

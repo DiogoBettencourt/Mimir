@@ -471,7 +471,8 @@ pub fn Record() -> impl IntoView {
     let holding = {
         let shown = Memo::new(move |_| (outcome.get(), planet.get(), one.get(), other.get()));
         move || {
-            shown.track();
+            // Only a memo that is read finds out what it depends on.
+            shown.get();
             untrack(holding)
         }
     };

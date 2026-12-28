@@ -236,7 +236,7 @@ fn Sky(flat: RwSignal<bool>, visible: Memo<bool>) -> impl IntoView {
     // Results change the holders, and the first one brings the timeline.
     Effect::new(move |_| {
         open.map.track();
-        open.battles.track();
+        open.battles.with(|_| ());
         if let Some(map3d) = map3d.get_untracked() {
             let _ = keep_clear(&map3d, open);
             request_animation_frame(measure_names);
