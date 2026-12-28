@@ -65,7 +65,7 @@ The most important come first.
 ### Map
 
 - The place where the games happen: choosing a planet opens its battles and its story.
-- Planets coloured by the faction that holds them. A new campaign has one star system with many planets, enough for 4 players. Several systems, joined by warp routes, stay possible.
+- Planets coloured by the faction that holds them. A new campaign has one star system with many planets, enough for 4 players. Several systems, joined by warp routes, come with the [galaxy](#galaxy).
 - Each planet has lore and the history of its battles and rulers.
 - A replay slider shows past borders.
 
@@ -81,6 +81,20 @@ The lore gives the games a reason and remembers their results.
 - Relics with a history of who held them.
 - Entries can look like documents from the setting. Bulletins sum up what happened lately, and a finale closes the campaign's story.
 - Votes let the group decide where the story goes.
+
+### Planet and system builder
+
+- Players design planets without code: name, type, look and size, with a 3D preview.
+- They put planets together into a star system, and choose who holds each one at the start.
+- For now, a campaign has one system.
+
+### Galaxy
+
+The long-term goal, after everything above works for one system.
+
+- Players hold sectors of the galaxy with their kill teams, and write stories about the sectors and the teams.
+- The galaxy has its full size, in the spirit of Elite Dangerous, with many systems in each sector.
+- How a sector is won is still open. The plan assumes that it takes the results of games on the tabletop, not moves in the app.
 
 ### Campaign builder
 
