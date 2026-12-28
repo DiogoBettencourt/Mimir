@@ -4,6 +4,7 @@ use crate::campaign::Open;
 use crate::components::Emblem;
 use crate::game::sides;
 use crate::games;
+use crate::teams;
 use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::use_params_map;
@@ -175,6 +176,11 @@ pub fn Faction() -> impl IntoView {
         let held = held.filter(|planet| planet.controller_id.as_ref() == Some(&faction.id));
         let rows: Vec<_> = held.map(|planet| row(open, planet)).collect();
         let id = faction.id.clone();
+        let fighting = move || {
+            let teams = teams::list(open, |team| team.faction_id == id);
+            (!teams.is_empty()).then(|| view! { <h2>"Its kill teams"</h2><ul>{teams}</ul> })
+        };
+        let id = faction.id.clone();
         let fought = move || {
             let fights = |battle: &Battle| battle.side_a_id == id || battle.side_b_id == id;
             games::list(open, "Its games", fights)
@@ -185,6 +191,7 @@ pub fn Faction() -> impl IntoView {
                 <h1>{faction.name.clone()}</h1>
                 <h2>{format!("Holds {}", count(rows.len(), "planet"))}</h2>
                 <ul>{rows}</ul>
+                {fighting}
                 {fought}
             </article>
         }
@@ -192,15 +199,26 @@ pub fn Faction() -> impl IntoView {
     }
 }
 
+/// Says that nothing is at the address of a planet, a kill team or the like.
 #[component]
-fn Missing(what: &'static str) -> impl IntoView {
+pub fn Missing(
+    what: &'static str,
+    /// Whether to lead to the kill teams instead of the planets.
+    #[prop(optional)]
+    teams: bool,
+) -> impl IntoView {
     let open = expect_context::<Open>();
     Effect::new(move |_| open.set_title("Not found"));
     view! {
         <article>
             <h1>"Not found"</h1>
             <p class="lead">{format!("This campaign has no such {what}.")}</p>
-            <A href=open.address("/planets") attr:class="button quiet">"Go to its planets"</A>
+            <div class="doit">
+                {match teams {
+                    true => view! { <A href=open.address("/teams") attr:class="button quiet">"Go to its kill teams"</A> },
+                    false => view! { <A href=open.address("/planets") attr:class="button quiet">"Go to its planets"</A> },
+                }}
+            </div>
         </article>
     }
 }

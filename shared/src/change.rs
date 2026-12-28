@@ -12,6 +12,8 @@ pub enum ChangeKind {
     LoreEntry,
     NextGame,
     Battle,
+    Team,
+    Operative,
 }
 
 /// An entry of the change log.

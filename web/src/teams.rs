@@ -1,0 +1,459 @@
+//! The kill teams of a campaign and their operatives: their pages, and adding and editing them.
+
+use crate::api;
+use crate::campaign::Open;
+use crate::components::{Emblem, Sending};
+use crate::planets::Missing;
+use leptos::ev::SubmitEvent;
+use leptos::html;
+use leptos::prelude::*;
+use leptos_router::components::A;
+use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
+use shared::{LONGEST_LINE, LONGEST_STORY, Operative as Person, OperativeEdit, TeamEdit, User};
+
+/// Who leads a team and for whom it fights, such as `Lamp keepers, led by Bram for Lantern Host`.
+fn about(open: Open, team: &shared::Team) -> String {
+    let faction = open.faction(&team.faction_id).map(|(_, one)| one.name);
+    let led = format!(
+        "ed by {} for {}",
+        open.player(&team.owner_id),
+        faction.unwrap_or_default()
+    );
+    match team.kind.is_empty() {
+        true => format!("L{led}"),
+        false => format!("{}, l{led}", team.kind),
+    }
+}
+
+/// The emblem of the faction that a team fights for.
+fn emblem(open: Open, team: &shared::Team) -> Option<(usize, String)> {
+    let (index, faction) = open.faction(&team.faction_id)?;
+    Some((index, faction.colour))
+}
+
+/// The kill teams that `which` picks, one in each row.
+pub fn list(open: Open, which: impl Fn(&shared::Team) -> bool) -> Vec<AnyView> {
+    let teams = open.teams.get();
+    let teams = teams.iter().filter(|team| which(team));
+    let rows = teams.map(|team| {
+        let address = open.address(&format!("/teams/{}", team.id));
+        let (emblem, name, about) = (emblem(open, team), team.name.clone(), about(open, team));
+        view! {
+            <li>
+                <A href=address attr:class="row">
+                    <Emblem of=emblem />
+                    <span><b>{name}</b><small>{about}</small></span>
+                </A>
+            </li>
+        }
+        .into_any()
+    });
+    rows.collect()
+}
+
+#[component]
+pub fn Teams() -> impl IntoView {
+    let open = expect_context::<Open>();
+    Effect::new(move |_| open.set_title("Teams"));
+    view! {
+        <article>
+            <h1>"Kill teams"</h1>
+            {move || open.teams.with(Vec::is_empty).then(|| view! {
+                <p class="lead">"Nobody has added a kill team yet. Start with yours."</p>
+            })}
+            <ul>{move || list(open, |_| true)}</ul>
+            <div class="doit">
+                <A href=open.address("/edit-team") attr:class="button main">"Add a kill team"</A>
+                <A href=open.address("/players") attr:class="button quiet">"Players and invitations"</A>
+            </div>
+        </article>
+    }
+}
+
+/// What a page about a team or an operative says about it, and what is known about it otherwise.
+fn story(text: &str) -> Option<AnyView> {
+    let text = text.to_owned();
+    (!text.is_empty()).then(|| view! { <p class="story written">{text}</p> }.into_any())
+}
+
+fn person(open: Open, one: &Person) -> impl IntoView + use<> {
+    let address = open.address(&format!("/operatives/{}", one.id));
+    let (name, role) = (full_name(one), one.role.clone());
+    view! {
+        <li>
+            <A href=address attr:class="row">
+                <span><b>{name}</b><small>{role}</small></span>
+            </A>
+        </li>
+    }
+}
+
+/// The name of an operative with the nickname, such as `Vesna “Wick”`.
+fn full_name(one: &Person) -> String {
+    match one.nickname.is_empty() {
+        true => one.name.clone(),
+        false => format!("{} “{}”", one.name, one.nickname),
+    }
+}
+
+#[component]
+pub fn Team() -> impl IntoView {
+    let open = expect_context::<Open>();
+    let params = use_params_map();
+    let team = Memo::new(move |_| open.team(&params.with(|params| params.get("team"))?));
+    move || {
+        let Some(team) = team.get() else {
+            return view! { <Missing what="kill team" teams=true /> }.into_any();
+        };
+        let title = team.name.clone();
+        Effect::new(move |_| open.set_title(&title));
+        let id = StoredValue::new(team.id.clone());
+        let people = move || {
+            let people = open.operatives.get().into_iter();
+            people.filter(move |one| id.with_value(|id| id == &one.team_id))
+        };
+        let faction = open.address(&format!("/factions/{}", team.faction_id));
+        let faction_name = open.faction(&team.faction_id).map(|(_, one)| one.name);
+        view! {
+            <article>
+                <p class="kind"><Emblem of=emblem(open, &team) />"Kill team"</p>
+                <h1>{team.name.clone()}</h1>
+                {story(&team.story)}
+                <dl class="facts">
+                    <div><dt>"Fights for"</dt><dd><A href=faction>{faction_name}</A></dd></div>
+                    <div><dt>"Led by"</dt><dd>{open.player(&team.owner_id)}</dd></div>
+                    {(!team.kind.is_empty()).then(|| view! { <div><dt>"On the tabletop"</dt><dd>{team.kind.clone()}</dd></div> })}
+                </dl>
+                <div class="doit">
+                    {team.ktdash.clone().map(|address| view! {
+                        <a href=address target="_blank" rel="noopener noreferrer" class="button quiet">"Roster in KTDash"</a>
+                    })}
+                    <A href=open.address(&format!("/edit-team?team={}", team.id)) attr:class="button quiet">"Edit this team"</A>
+                </div>
+                <h2>"Operatives"</h2>
+                <ul>{move || people().map(|one| person(open, &one)).collect_view()}</ul>
+                <Recruit team=team.id.clone() />
+                {move || people().next().is_none().then(|| view! { <RemoveTeam id=id.get_value() /> })}
+            </article>
+        }
+        .into_any()
+    }
+}
+
+/// Adds operatives one after the other, without leaving the page.
+#[component]
+fn Recruit(team: String) -> impl IntoView {
+    let open = expect_context::<Open>();
+    let (name, role) = (RwSignal::new(String::new()), RwSignal::new(String::new()));
+    let first = NodeRef::<html::Input>::new();
+    let form = Sending::default();
+    let add = move |event: SubmitEvent| {
+        event.prevent_default();
+        let team = team.clone();
+        let operative = OperativeEdit {
+            name: name.get_untracked(),
+            role: role.get_untracked(),
+            ..OperativeEdit::default()
+        };
+        let done = async move { api::add_operative(&open.id(), &team, &operative).await };
+        form.send(done, move |operative| {
+            name.set(String::new());
+            role.set(String::new());
+            open.details
+                .update(|details| details.operatives.push(operative));
+            if let Some(first) = first.try_get_untracked().flatten() {
+                let _ = first.focus();
+            }
+        });
+    };
+    view! {
+        <form on:submit=add>
+            <div class="field">
+                <label for="recruit">"Name of an operative"</label>
+                <input id="recruit" required maxlength=LONGEST_LINE.to_string() autocomplete="off" bind:value=name node_ref=first />
+            </div>
+            <div class="field">
+                <label for="role">"Role"</label>
+                <input id="role" maxlength=LONGEST_LINE.to_string() autocomplete="off" bind:value=role aria-describedby="role-hint" />
+                <p class="hint" id="role-hint">"Such as leader, medic or sniper. You can leave it empty."</p>
+            </div>
+            {form.problem()}
+            <button type="submit" class="quiet" disabled=form.busy>"Add this operative"</button>
+        </form>
+    }
+}
+
+/// Removes something once the player has pressed twice.
+#[component]
+fn Remove(
+    #[prop(into)] what: String,
+    #[prop(into)] to: String,
+    request: impl Fn() -> std::pin::Pin<Box<dyn Future<Output = Result<(), api::Problem>>>> + 'static,
+) -> impl IntoView {
+    let open = expect_context::<Open>();
+    let sure = RwSignal::new(false);
+    let form = Sending::default();
+    let navigate = use_navigate();
+    let remove = move |_| {
+        if !sure.get_untracked() {
+            return sure.set(true);
+        }
+        let (request, navigate, to) = (request(), navigate.clone(), to.clone());
+        let done = async move {
+            request.await?;
+            open.load().await
+        };
+        form.send(done, move |loaded| {
+            // First, because this page has nothing to show afterwards.
+            navigate(&to, Default::default());
+            open.show(loaded);
+        });
+    };
+    view! {
+        <div class="doit">
+            <button type="button" class="quiet" on:click=remove disabled=form.busy>
+                {move || if sure.get() { "Yes, remove it".to_owned() } else { what.clone() }}
+            </button>
+        </div>
+        {form.problem()}
+    }
+}
+
+#[component]
+fn RemoveTeam(id: String) -> impl IntoView {
+    let open = expect_context::<Open>();
+    let request = move || {
+        let id = id.clone();
+        Box::pin(async move { api::remove_team(&open.id(), &id).await }) as _
+    };
+    view! { <Remove what="Remove this team" to=open.address("/teams") request /> }
+}
+
+/// Adds a kill team, or edits the one in the address.
+#[component]
+pub fn EditTeam() -> impl IntoView {
+    let open = expect_context::<Open>();
+    let asked = use_query_map().with_untracked(|query| query.get("team"));
+    let before = asked.and_then(|id| untrack(|| open.team(&id)));
+    let title = match before {
+        Some(_) => "Edit the kill team",
+        None => "Add a kill team",
+    };
+    Effect::new(move |_| open.set_title(title));
+    let factions = open.map.get_untracked().factions;
+    let players = open.details.get_untracked().players;
+    let is_new = before.is_none();
+    let id = StoredValue::new(before.as_ref().map(|team| team.id.clone()));
+    let start = match before {
+        Some(team) => TeamEdit {
+            name: team.name,
+            faction_id: team.faction_id,
+            owner_id: team.owner_id,
+            kind: team.kind,
+            ktdash: team.ktdash.unwrap_or_default(),
+            story: team.story,
+        },
+        None => TeamEdit {
+            name: String::new(),
+            faction_id: factions
+                .first()
+                .map(|one| one.id.clone())
+                .unwrap_or_default(),
+            owner_id: expect_context::<User>().id,
+            kind: String::new(),
+            ktdash: String::new(),
+            story: String::new(),
+        },
+    };
+    let name = RwSignal::new(start.name);
+    let faction = RwSignal::new(start.faction_id);
+    let owner = RwSignal::new(start.owner_id);
+    let kind = RwSignal::new(start.kind);
+    let ktdash = RwSignal::new(start.ktdash);
+    let story = RwSignal::new(start.story);
+
+    let form = Sending::default();
+    let navigate = use_navigate();
+    let save = move |event: SubmitEvent| {
+        event.prevent_default();
+        let navigate = navigate.clone();
+        let edit = TeamEdit {
+            name: name.get_untracked(),
+            faction_id: faction.get_untracked(),
+            owner_id: owner.get_untracked(),
+            kind: kind.get_untracked(),
+            ktdash: ktdash.get_untracked(),
+            story: story.get_untracked(),
+        };
+        let done = async move {
+            let saved = match id.get_value() {
+                Some(id) => {
+                    api::edit_team(&open.id(), &id, &edit).await?;
+                    id
+                }
+                None => {
+                    let saved = api::add_team(&open.id(), &edit).await?.id;
+                    // If the campaign does not load now, another try must not add it twice.
+                    id.try_set_value(Some(saved.clone()));
+                    saved
+                }
+            };
+            Ok((saved, open.load().await?))
+        };
+        form.send(done, move |(id, loaded)| {
+            open.show(loaded);
+            navigate(&open.address(&format!("/teams/{id}")), Default::default());
+        });
+    };
+    let factions = factions
+        .into_iter()
+        .map(|one| view! { <option value=one.id>{one.name}</option> });
+    let players = players
+        .into_iter()
+        .map(|one| view! { <option value=one.id>{one.name}</option> });
+    view! {
+        <article>
+            <h1>{title}</h1>
+            <form on:submit=save>
+                <div class="field">
+                    <label for="name">"Name"</label>
+                    <input id="name" required maxlength=LONGEST_LINE.to_string() autocomplete="off" bind:value=name />
+                </div>
+                <div class="field">
+                    <label for="faction">"Fights for"</label>
+                    <select id="faction" bind:value=faction>{factions.collect_view()}</select>
+                </div>
+                <div class="field">
+                    <label for="owner">"Led by"</label>
+                    <select id="owner" bind:value=owner>{players.collect_view()}</select>
+                </div>
+                <div class="field">
+                    <label for="kind">"What is it on the tabletop?"</label>
+                    <input id="kind" maxlength=LONGEST_LINE.to_string() autocomplete="off" bind:value=kind aria-describedby="kind-hint" />
+                    <p class="hint" id="kind-hint">"The kill team that you play. You can leave it empty."</p>
+                </div>
+                <div class="field">
+                    <label for="ktdash">"Roster in KTDash"</label>
+                    <input id="ktdash" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" bind:value=ktdash aria-describedby="ktdash-hint" />
+                    <p class="hint" id="ktdash-hint">"Its address, such as https://ktdash.app/rosters/abc. You can leave it empty."</p>
+                </div>
+                <Story story of="the team" />
+                {form.problem()}
+                <button type="submit" class="main" disabled=form.busy>{if is_new { "Add this team" } else { "Save" }}</button>
+            </form>
+        </article>
+    }
+}
+
+#[component]
+fn Story(story: RwSignal<String>, of: &'static str) -> impl IntoView {
+    view! {
+        <div class="field">
+            <label for="story">{format!("The story of {of}")}</label>
+            <textarea id="story" rows="6" maxlength=LONGEST_STORY.to_string() bind:value=story aria-describedby="story-hint"></textarea>
+            <p class="hint" id="story-hint">"Everyone in the campaign can read it. You can leave it empty."</p>
+        </div>
+    }
+}
+
+/// The operative in the address.
+fn found(open: Open, id: Option<String>) -> Option<(Person, shared::Team)> {
+    let id = id?;
+    let operatives = open.operatives.get();
+    let one = operatives.into_iter().find(|one| one.id == id)?;
+    let team = open.team(&one.team_id)?;
+    Some((one, team))
+}
+
+#[component]
+pub fn Operative() -> impl IntoView {
+    let open = expect_context::<Open>();
+    let params = use_params_map();
+    let shown = Memo::new(move |_| found(open, params.with(|params| params.get("operative"))));
+    move || {
+        let Some((one, team)) = shown.get() else {
+            return view! { <Missing what="operative" teams=true /> }.into_any();
+        };
+        let title = one.name.clone();
+        Effect::new(move |_| open.set_title(&title));
+        let home = open.address(&format!("/teams/{}", team.id));
+        let id = one.id.clone();
+        let request = move || {
+            let id = id.clone();
+            Box::pin(async move { api::remove_operative(&open.id(), &id).await }) as _
+        };
+        view! {
+            <article>
+                <p class="kind"><Emblem of=emblem(open, &team) /><span>"Operative of "<A href=home.clone()>{team.name.clone()}</A></span></p>
+                <h1>{full_name(&one)}</h1>
+                {(!one.role.is_empty()).then(|| view! { <p class="lead">{one.role.clone()}</p> })}
+                {story(&one.story)}
+                <div class="doit">
+                    <A href=open.address(&format!("/edit-operative?operative={}", one.id)) attr:class="button quiet">"Edit or write more"</A>
+                </div>
+                <Remove what="Remove this operative" to=home request />
+            </article>
+        }
+        .into_any()
+    }
+}
+
+/// Edits the operative in the address.
+#[component]
+pub fn EditOperative() -> impl IntoView {
+    let open = expect_context::<Open>();
+    let asked = use_query_map().with_untracked(|query| query.get("operative"));
+    let Some((one, _)) = untrack(|| found(open, asked)) else {
+        return view! { <Missing what="operative" teams=true /> }.into_any();
+    };
+    Effect::new(move |_| open.set_title("Edit the operative"));
+    let id = StoredValue::new(one.id);
+    let name = RwSignal::new(one.name);
+    let nickname = RwSignal::new(one.nickname);
+    let role = RwSignal::new(one.role);
+    let story = RwSignal::new(one.story);
+    let form = Sending::default();
+    let navigate = use_navigate();
+    let save = move |event: SubmitEvent| {
+        event.prevent_default();
+        let navigate = navigate.clone();
+        let edit = OperativeEdit {
+            name: name.get_untracked(),
+            nickname: nickname.get_untracked(),
+            role: role.get_untracked(),
+            story: story.get_untracked(),
+        };
+        let id = id.get_value();
+        let address = open.address(&format!("/operatives/{id}"));
+        let done = async move {
+            api::edit_operative(&open.id(), &id, &edit).await?;
+            open.load().await
+        };
+        form.send(done, move |loaded| {
+            open.show(loaded);
+            navigate(&address, Default::default());
+        });
+    };
+    let line = |id: &'static str, label: &'static str, value: RwSignal<String>| {
+        view! {
+            <div class="field">
+                <label for=id>{label}</label>
+                <input id=id required=id == "name" maxlength=LONGEST_LINE.to_string() autocomplete="off" bind:value=value />
+            </div>
+        }
+    };
+    view! {
+        <article>
+            <h1>"Edit the operative"</h1>
+            <form on:submit=save>
+                {line("name", "Name", name)}
+                {line("nickname", "Nickname", nickname)}
+                {line("role", "Role", role)}
+                <Story story of="the operative" />
+                {form.problem()}
+                <button type="submit" class="main" disabled=form.busy>"Save"</button>
+            </form>
+        </article>
+    }
+    .into_any()
+}

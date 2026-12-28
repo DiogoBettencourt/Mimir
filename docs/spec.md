@@ -61,6 +61,7 @@ The most important come first.
 
 ### Teams
 
+- A team belongs to a player and fights for a faction. Two teams can fight for the same one.
 - Each team links to its KTDash roster, which stays the place for rules and game values. Mimir does not copy datacards.
 - Each operative has a history: battles, kills, scars, nicknames and rivalries. The fallen appear on a memorial.
 

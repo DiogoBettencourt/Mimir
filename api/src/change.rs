@@ -56,6 +56,8 @@ fn table(kind: ChangeKind) -> &'static str {
         ChangeKind::LoreEntry => "lore_entries",
         ChangeKind::NextGame => "next_games",
         ChangeKind::Battle => "battles",
+        ChangeKind::Team => "teams",
+        ChangeKind::Operative => "operatives",
     }
 }
 

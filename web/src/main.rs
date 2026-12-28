@@ -11,6 +11,7 @@ mod games;
 mod planets;
 mod players;
 mod space;
+mod teams;
 
 use account::{Account, SignIn};
 use campaign::{Campaign, Map, Overview, Settings};
@@ -24,6 +25,7 @@ use leptos_router::path;
 use planets::{Faction, Planet, Planets};
 use players::Players;
 use shared::User;
+use teams::{EditOperative, EditTeam, Operative, Team, Teams};
 
 fn main() {
     console_error_panic_hook::set_once();
@@ -66,6 +68,11 @@ fn enter(user: Option<User>) -> impl IntoView {
                 <Route path=path!("games/:game") view=Game />
                 <Route path=path!("record") view=Record />
                 <Route path=path!("next-game") view=Plan />
+                <Route path=path!("teams") view=Teams />
+                <Route path=path!("teams/:team") view=Team />
+                <Route path=path!("edit-team") view=EditTeam />
+                <Route path=path!("operatives/:operative") view=Operative />
+                <Route path=path!("edit-operative") view=EditOperative />
                 <Route path=path!("players") view=Players />
                 <Route path=path!("settings") view=Settings />
             </ParentRoute>

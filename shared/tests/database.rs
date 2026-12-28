@@ -193,6 +193,33 @@ fn battle() -> Battle {
     }
 }
 
+fn team() -> Team {
+    Team {
+        id: "team".into(),
+        campaign_id: "campaign".into(),
+        faction_id: "faction".into(),
+        owner_id: "author".into(),
+        name: "The Lamplighters".into(),
+        kind: "Lamp keepers".into(),
+        ktdash: Some("https://ktdash.app/rosters/abc".into()),
+        story: "They keep the lamps.".into(),
+        created_at: 1_798_000_000,
+    }
+}
+
+fn operative() -> Operative {
+    Operative {
+        id: "operative".into(),
+        campaign_id: "campaign".into(),
+        team_id: "team".into(),
+        name: "Vesna".into(),
+        nickname: "Wick".into(),
+        role: "Sniper".into(),
+        story: "She never sleeps.".into(),
+        created_at: 1_798_000_000,
+    }
+}
+
 fn change() -> Change {
     Change {
         number: 1,
@@ -237,6 +264,8 @@ fn filled() -> Script {
     script.insert("changes", &change());
     script.insert("next_games", &next_game());
     script.insert("battles", &battle());
+    script.insert("teams", &team());
+    script.insert("operatives", &operative());
     script
 }
 
@@ -268,6 +297,8 @@ fn records_match_the_tables() {
         "changes",
         "next_games",
         "battles",
+        "teams",
+        "operatives",
     ];
     for table in tables {
         script.add(
@@ -295,6 +326,8 @@ fn records_match_the_tables() {
     assert_same(row(11), &change());
     assert_same(row(12), &next_game());
     assert_same(row(13), &battle());
+    assert_same(row(14), &team());
+    assert_same(row(15), &operative());
 
     // A new table needs a record here too.
     let existing: BTreeSet<_> = results
@@ -443,7 +476,29 @@ fn the_database_refuses_broken_records() {
             },
         );
     });
+    // Only players of the campaign lead its teams.
+    refuse("FOREIGN KEY", &|s| {
+        s.insert(
+            "teams",
+            &Team {
+                id: "led-by-friend".into(),
+                owner_id: "friend".into(),
+                ..team()
+            },
+        );
+    });
+    refuse("FOREIGN KEY", &|s| {
+        s.insert(
+            "operatives",
+            &Operative {
+                id: "lost".into(),
+                campaign_id: "elsewhere".into(),
+                ..operative()
+            },
+        );
+    });
     // Something in use stays.
+    refuse("FOREIGN KEY", &|s| s.add("DELETE FROM teams", vec![]));
     refuse("FOREIGN KEY", &|s| s.add("DELETE FROM factions", vec![]));
     refuse("FOREIGN KEY", &|s| s.add("DELETE FROM systems", vec![]));
 

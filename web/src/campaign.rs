@@ -7,20 +7,24 @@ use crate::game::Next;
 use crate::games::{Timeline, Waiting, War};
 use crate::planets::{count, holdings};
 use crate::space::{self, Space};
+use crate::teams;
 use leptos::ev::SubmitEvent;
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::{A, Outlet};
 use leptos_router::hooks::{use_location, use_params_map};
-use shared::{Battle, CampaignDetails, CampaignEdit, CampaignMap, Faction, NextGame, Planet};
+use shared::{
+    Battle, CampaignDetails, CampaignEdit, CampaignMap, Faction, NextGame, Operative, Planet, Team,
+    User,
+};
 
 // Drawings of the sections: a house, a star with an orbit, a list, a planet on its orbit, two people, and sliders.
 const HOME: &str = "M4 11 12 4l8 7v9h-5v-6H9v6H4z";
 const MAP: &str = "M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M18.4 4.2a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8";
 const GAMES: &str = "M5 6h14M5 12h14M5 18h9";
 const PLANETS: &str = "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM4 16c-2 4 5 2 11-3s8-9 5-10-6 1-9 3";
-const PLAYERS: &str = "M9 4.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7M2.5 19.5c.3-3.5 2.8-5.5 6.5-5.5s6.2 2 6.5 5.5M15.5 4.9a3.5 3.5 0 0 1 0 6.2M18 14.6c2 .8 3.2 2.5 3.5 4.9";
+const TEAMS: &str = "M9 4.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7M2.5 19.5c.3-3.5 2.8-5.5 6.5-5.5s6.2 2 6.5 5.5M15.5 4.9a3.5 3.5 0 0 1 0 6.2M18 14.6c2 .8 3.2 2.5 3.5 4.9";
 const SETTINGS: &str = "M3.5 7.5h9M18.5 7.5h2M15.5 4.7a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6M3.5 16.5h2M11.5 16.5h9M8.5 13.7a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6";
 
 /// The widest screen that counts as a phone, in CSS pixels.
@@ -38,6 +42,8 @@ pub struct Open {
     pub next_game: Memo<Option<NextGame>>,
     /// Every reported game, the latest first.
     pub battles: Memo<Vec<Battle>>,
+    pub teams: Memo<Vec<Team>>,
+    pub operatives: Memo<Vec<Operative>>,
     /// The planet that the mouse or the keyboard points at, on the map or on a page.
     pub pointed: RwSignal<Option<usize>>,
     /// Whether the screen is as narrow as a phone. The same width as in style.css.
@@ -96,6 +102,11 @@ impl Open {
         self.faction(planet.controller_id.as_ref()?)
     }
 
+    pub fn team(self, id: &str) -> Option<Team> {
+        self.teams
+            .with(|teams| teams.iter().find(|team| team.id == id).cloned())
+    }
+
     pub fn planet_name(self, id: &str) -> String {
         self.map.with_untracked(|map| {
             let planet = map.planets.iter().find(|planet| planet.id == id);
@@ -133,6 +144,8 @@ fn open((details, map): (CampaignDetails, CampaignMap)) -> impl IntoView {
     let details = RwSignal::new(details);
     let next_game = Memo::new(move |_| details.with(|details| details.next_game.clone()));
     let battles = Memo::new(move |_| details.with(|details| details.battles.clone()));
+    let teams = Memo::new(move |_| details.with(|details| details.teams.clone()));
+    let operatives = Memo::new(move |_| details.with(|details| details.operatives.clone()));
     let params = use_params_map();
     let planet = Memo::new(move |_| {
         let game = params.with(|params| params.get("game"));
@@ -164,6 +177,8 @@ fn open((details, map): (CampaignDetails, CampaignMap)) -> impl IntoView {
         system,
         next_game,
         battles,
+        teams,
+        operatives,
         pointed: RwSignal::new(None),
         narrow,
     };
@@ -211,7 +226,8 @@ fn open((details, map): (CampaignDetails, CampaignMap)) -> impl IntoView {
                     <A href=open.address("/map") attr:class="phone"><Icon path=MAP />"Map"</A>
                     <A href=open.address("/games")><Icon path=GAMES />"Games"</A>
                     <A href=open.address("/planets")><Icon path=PLANETS />"Planets"</A>
-                    <A href=open.address("/players")><Icon path=PLAYERS />"Players"</A>
+                    <A href=open.address("/teams")><Icon path=TEAMS />"Teams"</A>
+                    <A href=open.address("/players") attr:class="wide">"Players"</A>
                     <A href=open.address("/settings")><Icon path=SETTINGS />"Settings"</A>
                 </nav>
                 <ToAccount />
@@ -279,6 +295,11 @@ pub fn Overview() -> impl IntoView {
     let (planets, factions) = open
         .map
         .with_untracked(|map| (map.planets.len(), map.factions.len()));
+    let me = expect_context::<User>().id;
+    let has_team = Memo::new(move |_| {
+        open.teams
+            .with(|teams| teams.iter().any(|team| team.owner_id == me))
+    });
     let players = open.details.with_untracked(|details| {
         let names = details.players.iter().map(|player| player.name.clone());
         names.collect::<Vec<_>>()
@@ -305,6 +326,13 @@ pub fn Overview() -> impl IntoView {
             })}
             <Waiting />
             <War />
+            {move || {
+                let teams = teams::list(open, |_| true);
+                (!teams.is_empty()).then(|| view! { <h2>"Kill teams"</h2><ul>{teams}</ul> })
+            }}
+            {move || (!has_team.get()).then(|| view! {
+                <div class="doit"><A href=open.address("/edit-team") attr:class="button quiet">"Add your kill team"</A></div>
+            })}
             <h2>"Who holds what"</h2>
             {holders}
             <h2>{count(players.len(), "player")}</h2>

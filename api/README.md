@@ -2,7 +2,7 @@
 
 Mimir's server: a Cloudflare Worker written in Rust with [workers-rs](https://github.com/cloudflare/workers-rs). It handles sign-in, access checks and campaign data, and serves the built [`web`](../web/README.md) files.
 
-> **Status: started.** The server runs, reports errors, has a [database](migrations) and signs players in with Discord, manages invite codes and gives players what they may see of their campaigns. Players can start campaigns from a ready-made map, join them with a code, edit their settings, and report and confirm the games they played. Edits are logged and can be undone.
+> **Status: started.** The server runs, reports errors, has a [database](migrations) and signs players in with Discord, manages invite codes and gives players what they may see of their campaigns. Players can start campaigns from a ready-made map, join them with a code, edit their settings, add kill teams and operatives, and report and confirm the games they played. Edits are logged and can be undone.
 
 ## Rules for this crate
 
@@ -49,7 +49,7 @@ Any player can do this with the codes that lead into no campaign, also with thos
 | --- | --- |
 | `GET /api/campaigns` | The campaigns that the player is in |
 | `POST /api/campaigns` | The new campaign. Takes `{"name":"…","description":"…"}`, and fills the campaign with the starter map from [`shared`](../shared/README.md) |
-| `GET /api/campaigns/<id>` | The campaign, its players, its next game, if there is one, and its battles, the latest first |
+| `GET /api/campaigns/<id>` | The campaign, its players, their kill teams and operatives, its next game, if there is one, and its battles, the latest first |
 | `PATCH /api/campaigns/<id>` | Nothing. Changes the `name`, the `description` or both |
 | `PUT /api/campaigns/<id>/next-game` | Nothing. Plans the next game or changes the plan. Takes `{"planet_id":"…","side_a_id":"…","side_b_id":"…"}`, where the sides are two factions |
 | `DELETE /api/campaigns/<id>/next-game` | Nothing. Calls the next game off |
@@ -58,6 +58,11 @@ Any player can do this with the codes that lead into no campaign, also with thos
 | `DELETE /api/campaigns/<id>/battles/<battle>` | Nothing. Removes a report that nobody confirmed |
 | `PUT /api/campaigns/<id>/battles/<battle>/confirmation` | Nothing. Confirms the result, which gives the planet to its new holder. Takes the battle as the player saw it, and refuses if it was corrected since |
 | `DELETE /api/campaigns/<id>/battles/<battle>/confirmation` | Nothing. Takes the confirmation back, and the planet with it |
+| `POST /api/campaigns/<id>/teams` | The new kill team. Takes `{"name":"…","faction_id":"…","owner_id":"…","kind":"…","ktdash":"…","story":"…"}`. The last three can be left out |
+| `PUT /api/campaigns/<id>/teams/<team>` | Nothing. Changes a kill team, with the same fields |
+| `DELETE /api/campaigns/<id>/teams/<team>` | Nothing. Removes a kill team without operatives |
+| `POST /api/campaigns/<id>/teams/<team>/operatives` | The new operative. Takes `{"name":"…","nickname":"…","role":"…","story":"…"}`, where only the name is needed |
+| `PUT` and `DELETE /api/campaigns/<id>/operatives/<operative>` | Nothing. Changes an operative, with the same fields, or removes it |
 | `GET /api/campaigns/<id>/map` | Factions, systems, planets and routes |
 | `GET /api/campaigns/<id>/lore` | The lore entries that the player may see, without their texts |
 | `GET /api/campaigns/<id>/lore/<id>` | One lore entry |

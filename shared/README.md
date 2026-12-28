@@ -2,7 +2,7 @@
 
 Types and rules used by [`web`](../web/README.md), [`map3d`](../map3d/README.md) and [`api`](../api/README.md).
 
-> **Status: started.** The API's error format, its health check, the reasons why signing in can fail, what the API gives about campaigns, maps, lore and changes, and the records for users, sessions, invites, guesses at invites, memberships, campaigns, factions, systems, planets, routes, lore entries, next games and battles exist so far, without the fields that later milestones need. The rest describes what the crate will hold.
+> **Status: started.** The API's error format, its health check, the reasons why signing in can fail, what the API gives about campaigns, maps, lore and changes, and the records for users, sessions, invites, guesses at invites, memberships, campaigns, factions, systems, planets, routes, lore entries, next games, battles, kill teams and operatives exist so far, without the fields that later milestones need. The rest describes what the crate will hold.
 
 ## What belongs here
 
@@ -20,8 +20,9 @@ Database access, network calls, interface code and rendering belong in the other
 | Change | Player, time, what changed, the record before and after |
 | Session, Invite | Hash of the secret, user, expiry |
 | Campaign | Name, template |
-| Faction, Team | Name, colour, owner, KTDash link |
-| Operative | Name, scars, kills, nicknames, rivalries, status |
+| Faction | Name, colour |
+| Team | Name, faction, the player who leads it, what it is on the tabletop, KTDash link, story |
+| Operative | Team, name, nickname, role, story. Scars, kills and status come later |
 | System, Planet, Route | Position, seed, planet type, controller, visibility |
 | NextGame | Planet, the two factions that fight |
 | Battle | Planet, the two factions that fought, which side won, story, who reported and confirmed it, new holder of the planet |
@@ -40,6 +41,7 @@ Missions, pool entries and rewards such as Renown are [to be decided](../docs/sp
 - What is confirmed stays as it is until a player takes the confirmation back. The planet then goes back to who held it before. If a later battle changed the holder again, that one has to be taken back first.
 - Only the winner can take the planet, and nobody can with a draw.
 - Reporting a battle on the planet of the next game ends that plan.
+- A kill team fights for one faction, and a player of the campaign leads it. Only addresses in KTDash are accepted for its roster.
 - Every campaign change produces a log entry, with who made it, so any player can undo it and the map can be replayed.
 
 ## Test

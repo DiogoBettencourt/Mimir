@@ -133,10 +133,10 @@ const CAMPAIGN = {
 const MAP = JSON.parse(await readFile(new URL("../../map3d/sample.json", import.meta.url)));
 
 /** Puts a campaign into the stand-in. */
-function serveCampaign(campaign = CAMPAIGN, next_game = null, battles = [], map = MAP) {
+function serveCampaign(campaign = CAMPAIGN, next_game = null, battles = [], map = MAP, teams = [], operatives = []) {
   const players = [{ id: "user", name: "Ansel" }, { id: "other", name: "Bram" }];
   api["GET campaigns"] = (response) => send(response, 200, [campaign]);
-  api["GET campaigns/war"] = (response) => send(response, 200, { campaign, players, next_game, battles });
+  api["GET campaigns/war"] = (response) => send(response, 200, { campaign, players, teams, operatives, next_game, battles });
   api["GET campaigns/war/map"] = (response) => send(response, 200, map);
 }
 
@@ -156,13 +156,21 @@ test("the sections of a campaign", async () => {
   await page.getByRole("link", { name: "Ember war" }).tap();
   await heading("Ember war", 1).waitFor();
   await inspect("overview");
-  for (const [name, path] of [["Map", "/map"], ["Games", "/games"], ["Planets", "/planets"], ["Players", "/players"], ["Settings", "/settings"], ["Overview", ""]]) {
+  for (const [name, path] of [["Map", "/map"], ["Games", "/games"], ["Planets", "/planets"], ["Teams", "/teams"], ["Settings", "/settings"], ["Overview", ""]]) {
     await section(name).tap();
     await page.waitForFunction((title) => document.title === title, `${name} · Ember war · Mimir`);
     assert.equal(new URL(page.url()).pathname, `/campaigns/war${path}`);
     assert.equal(await page.locator("nav [aria-current=page]").textContent(), name);
   }
-  await page.goBack();
+  // On a phone, the players are one step further.
+  assert.ok(await section("Players").isHidden());
+  await section("Teams").tap();
+  await page.getByRole("link", { name: "Players and invitations" }).tap();
+  await heading("Players", 1).waitFor();
+  await page.setViewportSize(WIDE);
+  assert.ok(await section("Players").isVisible());
+  await page.setViewportSize(PHONE);
+  await section("Settings").tap();
   await page.getByLabel("Name").waitFor();
   await page.getByRole("link", { name: "All campaigns" }).tap();
   await heading("Campaigns", 1).waitFor();
@@ -461,6 +469,117 @@ test("the page of a planet leads to a plan for a game there", async () => {
   assert.deepEqual(problems, []);
 });
 
+const TEAM = {
+  id: "lamps", campaign_id: "war", faction_id: factionId("Lantern Host"), owner_id: "user", name: "The Lamplighters",
+  kind: "Lamp keepers", ktdash: "https://ktdash.app/rosters/abc", story: "They keep the lamps.", created_at: 1_798_000_000,
+};
+const RIVALS = {
+  ...TEAM, id: "rust", faction_id: factionId("Rust Synod"), owner_id: "other", name: "Ninth Cog", kind: "", ktdash: null, story: "",
+};
+const VESNA = {
+  id: "vesna", campaign_id: "war", team_id: "lamps", name: "Vesna", nickname: "", role: "Sniper", story: "", created_at: 1_798_000_000,
+};
+const serveTeams = (teams, operatives = []) => serveCampaign(CAMPAIGN, null, [], MAP, teams, operatives);
+
+test("a player adds a kill team, which has a page", async () => {
+  serveCampaign();
+  await page.goto(`${address}/campaigns/war`);
+  await page.getByRole("link", { name: "Add your kill team" }).waitFor();
+  await section("Teams").tap();
+  await page.getByText("Nobody has added a kill team yet.").waitFor();
+  await inspect("teams-empty");
+  await page.getByRole("link", { name: "Add a kill team" }).tap();
+  await page.getByLabel("Name", { exact: true }).fill("The Lamplighters");
+  await page.getByLabel("Fights for").selectOption("Lantern Host");
+  // The player who adds it, unless they say otherwise.
+  assert.equal(await page.getByLabel("Led by").inputValue(), "user");
+  await page.getByLabel("What is it on the tabletop?").fill("Lamp keepers");
+  await page.getByLabel("Roster in KTDash").fill("example.org");
+  await inspect("add-team");
+  const button = page.getByRole("button", { name: "Add this team" });
+  const wrong = { code: "invalid", message: "Use the address of a roster in KTDash." };
+  api["POST campaigns/war/teams"] = (response) => send(response, 400, wrong);
+  await button.tap();
+  await page.getByRole("alert").getByText(wrong.message).waitFor();
+  await page.getByLabel("Roster in KTDash").fill(TEAM.ktdash);
+  let sent;
+  api["POST campaigns/war/teams"] = async (response, request) => {
+    sent = await bodyOf(request);
+    serveTeams([TEAM, RIVALS]);
+    send(response, 200, TEAM);
+  };
+  await button.tap();
+  await heading("The Lamplighters", 1).waitFor();
+  assert.deepEqual(sent, {
+    name: "The Lamplighters", faction_id: TEAM.faction_id, owner_id: "user", kind: "Lamp keepers", ktdash: TEAM.ktdash, story: "",
+  });
+  const roster = page.getByRole("link", { name: "Roster in KTDash" });
+  assert.equal(await roster.getAttribute("href"), TEAM.ktdash);
+  await page.locator("main").getByRole("link", { name: "Lantern Host" }).tap();
+  await heading("Its kill teams", 2).waitFor();
+  await section("Overview").tap();
+  await heading("Kill teams", 2).waitFor();
+  assert.equal(await page.getByRole("link", { name: "Add your kill team" }).count(), 0);
+  await section("Teams").tap();
+  await page.getByText("Led by Bram for Rust Synod").waitFor();
+  await inspect("teams");
+  assert.deepEqual(problems, []);
+});
+
+test("a player fills a kill team with operatives, and writes about them", async () => {
+  serveTeams([TEAM]);
+  await page.goto(`${address}/campaigns/war/teams/lamps`);
+  await page.locator("dl").getByText("Lamp keepers").waitFor();
+  await page.getByRole("button", { name: "Remove this team" }).waitFor();
+  const sent = [];
+  api["POST campaigns/war/teams/lamps/operatives"] = async (response, request) => {
+    sent.push(await bodyOf(request));
+    send(response, 200, { ...VESNA, ...sent.at(-1), id: `operative-${sent.length}` });
+  };
+  const name = page.getByLabel("Name of an operative");
+  await name.fill("Vesna");
+  await page.getByLabel("Role").fill("Sniper");
+  await name.press("Enter");
+  await page.getByRole("link", { name: "Vesna Sniper" }).waitFor();
+  // Ready for the next one.
+  await page.waitForFunction(() => document.activeElement.id === "recruit" && !document.activeElement.value);
+  await name.fill("Osk");
+  await name.press("Enter");
+  await page.getByRole("link", { name: "Osk" }).waitFor();
+  assert.deepEqual(sent.map(({ name, role }) => [name, role]), [["Vesna", "Sniper"], ["Osk", ""]]);
+  assert.equal(await page.getByRole("button", { name: "Remove this team" }).count(), 0);
+  await inspect("team");
+
+  serveTeams([TEAM], [VESNA]);
+  await page.goto(`${address}/campaigns/war/operatives/vesna`);
+  await page.getByRole("link", { name: "Edit or write more" }).tap();
+  await page.getByLabel("Nickname").fill("Wick");
+  await page.getByLabel("The story of the operative").fill("She never sleeps.");
+  await inspect("edit-operative");
+  let edit;
+  api["PUT campaigns/war/operatives/vesna"] = async (response, request) => {
+    edit = await bodyOf(request);
+    serveTeams([TEAM], [{ ...VESNA, ...edit }]);
+    response.writeHead(204).end();
+  };
+  await page.getByRole("button", { name: "Save" }).tap();
+  await heading("Vesna “Wick”", 1).waitFor();
+  assert.deepEqual(edit, { name: "Vesna", nickname: "Wick", role: "Sniper", story: "She never sleeps." });
+  await page.getByText("She never sleeps.").waitFor();
+  await inspect("operative");
+
+  api["DELETE campaigns/war/operatives/vesna"] = (response) => {
+    serveTeams([TEAM]);
+    response.writeHead(204).end();
+  };
+  await page.getByRole("button", { name: "Remove this operative" }).tap();
+  await page.getByRole("button", { name: "Yes, remove it" }).tap();
+  await heading("The Lamplighters", 1).waitFor();
+  await page.goto(`${address}/campaigns/war/operatives/vesna`);
+  await page.getByText("This campaign has no such operative.").waitFor();
+  assert.deepEqual(problems, []);
+});
+
 /** A game on Vesper Hold, which Lantern Host held, as Bram reported it. */
 const battle = (changes) => ({
   id: "battle", campaign_id: "war", planet_id: planetId("Vesper Hold"),
@@ -691,7 +810,7 @@ test("the keyboard reaches everything, with a visible focus", async () => {
   serveCampaign();
   await page.goto(`${address}/campaigns/war`);
   await heading("Ember war", 1).waitFor();
-  const names = ["Skip to content", "All campaigns", "Ember war", "Overview", "Map", "Games", "Planets", "Players", "Settings", "Account"];
+  const names = ["Skip to content", "All campaigns", "Ember war", "Overview", "Map", "Games", "Planets", "Teams", "Settings", "Account"];
   for (const name of names) {
     await page.keyboard.press("Tab");
     const focused = await page.evaluate(() => {
