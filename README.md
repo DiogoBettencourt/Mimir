@@ -4,7 +4,7 @@ Mimir is an invite-only web app for a group of friends who play Kill Team campai
 
 The games themselves are played on the tabletop. Afterwards, players record who won, which becomes part of the story and can change who holds a planet.
 
-> **Status: early prototype.** Only the 3D map in [`map3d`](map3d/README.md), the first [database tables](api/migrations), their types in [`shared`](shared/README.md), a [server](api/README.md) that handles sign-in and invite codes and can start campaigns, let players join them, edit their settings and undo changes, and an [interface](web/README.md) with screens for those and a campaign's 3D map, planets and factions exist so far. The other setup, deployment and backup steps below describe the planned layout. They start working as each crate lands, and should be corrected here if the code ends up different.
+> **Status: early prototype.** Only the 3D map in [`map3d`](map3d/README.md), the first [database tables](api/migrations), their types in [`shared`](shared/README.md), a [server](api/README.md) that handles sign-in and invite codes and can start campaigns, let players join them, edit their settings, plan the next game and undo changes, and an [interface](web/README.md) with screens for those and a campaign's 3D map, planets and factions exist so far. The other setup, deployment and backup steps below describe the planned layout. They start working as each crate lands, and should be corrected here if the code ends up different.
 
 ## What it does
 
@@ -55,7 +55,7 @@ New accounts need an invite code, which any player can create. The very first ac
 | --- | --- | --- |
 | [`shared`](shared/README.md) | Types and rules used by the other crates | Rust |
 | [`web`](web/README.md) | Interface: every screen except the 3D view | Leptos, client-side rendered |
-| [`map3d`](map3d/README.md) | 3D star map, loaded only on the map screen | Rust and WebGL2, compiled to WebAssembly |
+| [`map3d`](map3d/README.md) | 3D star map, loaded only in a campaign | Rust and WebGL2, compiled to WebAssembly |
 | [`api`](api/README.md) | Sign-in, access checks, data and campaign changes | Cloudflare Workers with workers-rs |
 
 The [technical spec](docs/spec.md) describes every planned feature. Data lives in Cloudflare D1 (SQLite) and images in Cloudflare R2. One Worker serves both the API, under `/api/`, and the built web files.
