@@ -120,7 +120,10 @@ where
     };
     load();
     let frame = move |content: AnyView| match page {
-        true => view! { <main id="content" class="page" tabindex="-1"><h1>"Mimir"</h1>{content}</main> }.into_any(),
+        true => {
+            view! { <main id="content" class="page" tabindex="-1"><h1>"Mimir"</h1>{content}</main> }
+                .into_any()
+        }
         false => content,
     };
     move || {
