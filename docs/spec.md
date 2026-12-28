@@ -75,7 +75,7 @@ The most important come first.
 
 The lore gives the games a reason and remembers their results.
 
-- Codex entries for planets, factions, characters, relics and events, with images and cross-links.
+- Codex entries for planets, factions, kill teams, operatives, characters, relics and events, with images and cross-links. An entry can also be a story of its own.
 - An entry is public, or private to its author and one other player. An author can make a private entry public, or tie it to a planet so that it is revealed when the planet changes hands.
 - A chronicle tells the campaign from its start, and combines battle reports and written entries.
 - Story arcs, events that touch many planets, and factions that no player leads. Players write them, also in answer to battles.
@@ -125,7 +125,7 @@ These were planned when Mimir also ran the gameplay. Each could stay, change int
 | Fog of war | Planets stay hidden from players who have not scouted them. Scouting was an order, so this needs another way to discover planets |
 | Winning | Victory conditions, standings and a winner. Campaign templates set them: Conquest, Narrative, Nemesis, Invasion, Relic crusade and Escalation |
 | Missions for the tabletop | A [secret pool](../README.md#secret-pool) of missions, twists, secret objectives and Nemesis plans that the app draws from, a mission library and a generator, next to the [mission builder](#mission-builder). Mission types are assassination, sabotage, rescue, extraction, defence, boarding action and boss fight. A mission sets killzone, deployment zones, objective markers, turn limit, scoring, twists, event cards and consequences |
-| Effects on tabletop games | Planets and events that change the rules of a game played there |
+| Effects on tabletop games | Planets and events that change the rules of a game played there. This includes events that players write between games. [The proposal](https://github.com/DiogoBettencourt/Mimir/issues/110) is that the writer suggests an effect and another player approves it |
 
 ## Data and rules
 
