@@ -169,10 +169,11 @@ fn checked_description(description: &str) -> Result<String> {
     Ok(description.to_owned())
 }
 
-/// The star map. Every member may see all of it.
+/// The star map, in the order in which it was made: the app gives factions their emblems by it.
+/// Every member may see all of it.
 pub async fn map(database: &D1Database, member: &Member) -> Result<Response> {
     let queries = ["factions", "systems", "planets", "routes"]
-        .map(|table| format!("SELECT * FROM {table} WHERE campaign_id = ?1"));
+        .map(|table| format!("SELECT * FROM {table} WHERE campaign_id = ?1 ORDER BY rowid"));
     let statements = queries.map(|sql| member.query(database, &sql));
     let statements = statements.into_iter().collect::<worker::Result<_>>()?;
     let found = database.batch(statements).await?;
