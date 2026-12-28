@@ -64,7 +64,7 @@ The most important come first.
 - A team belongs to a player and fights for a faction. Two teams can fight for the same one, also against each other.
 - A team that takes a planet holds it for its faction.
 - Each team links to its KTDash roster, which stays the place for rules and game values. Mimir does not copy datacards.
-- Each operative has a history: battles, kills, scars, nicknames and rivalries. The fallen appear on a memorial.
+- Each operative has a history: battles, kills, scars, nicknames and rivalries. A battle report can say who fought and what became of them. The fallen appear on a memorial.
 
 ### Map
 
