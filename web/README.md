@@ -21,6 +21,7 @@ Sign-in, galaxy map, system view, planet page, codex, chronicle, team, operative
 | `games.rs` | The games that were played: recording, confirming and correcting them, their pages, and the latest ones on the overview and under the map |
 | `teams.rs` | The kill teams and their operatives: their pages, and adding and editing them |
 | `sheets.rs` | The sheets with the stats and rules of kill teams: the list, their pages, and earlier versions. Teams and operatives show parts of them too |
+| `play.rs` | The page to play from: only the own kill team of the player, to read and not to edit |
 | `sheet_form.rs` | Filling in a sheet: the forms for an operative with its weapons, and for a rule |
 | `space.rs` | The 3D map with the names on it. The page that is open decides which planet it shows |
 | `chart.rs` | The flat map, for devices that cannot show the 3D map |
