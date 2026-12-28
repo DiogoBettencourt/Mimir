@@ -91,8 +91,9 @@ The lore gives the games a reason and remembers their results.
 
 The long-term goal, after everything above works for one system.
 
-- A galaxy at full size, in the spirit of Elite Dangerous, with many systems and with regions that factions hold.
-- Regions change hands through the results of games on the tabletop, never through moves in the app.
+- Players hold sectors of the galaxy with their kill teams, and write stories about the sectors and the teams.
+- The galaxy has its full size, in the spirit of Elite Dangerous, with many systems in each sector.
+- How a sector is won is still open. The plan assumes that it takes the results of games on the tabletop, not moves in the app.
 
 ### Campaign builder
 

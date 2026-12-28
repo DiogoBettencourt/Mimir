@@ -12,7 +12,7 @@ The games themselves are played on the tabletop. Afterwards, players record who 
 - **Teams:** each operative has a history of battles, scars, kills, nicknames and rivalries, and the fallen have a memorial. Each team links to its KTDash roster; Mimir does not copy datacards.
 - **Map:** a star system with many planets, coloured by the faction that holds them. Each planet opens its story, and a replay shows past borders.
 - **Story:** a codex of planets, factions, characters, relics and events, plus a chronicle of battle reports and written entries. Entries can be public, or private to the author and one other player.
-- **Planet and system builder:** players design their own planets and put them together into a star system. A galaxy with regions to hold is the long-term goal.
+- **Planet and system builder:** players design their own planets and put them together into a star system. The long-term goal is a galaxy where players hold sectors with their kill teams.
 - **Campaign builder:** campaigns can be created without code.
 
 Some features from the first plan, such as Renown, fog of war and missions, are [to be decided](docs/spec.md#to-be-decided).
