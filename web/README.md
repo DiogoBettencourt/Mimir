@@ -56,7 +56,7 @@ Once the map screen shows the 3D map, [build `map3d`](../map3d/README.md#build) 
 
 ```html
 <link data-trunk rel="copy-dir" href="../map3d/pkg" data-target-path="map3d/pkg" />
-<link data-trunk rel="copy-file" href="../map3d/worker.js" data-target-path="map3d" />
+<link data-trunk rel="copy-file" href="../map3d/load.js" data-target-path="map3d" />
 ```
 
 On 24 December 2026, the app without the 3D map took 957 kB, of which 900 kB is WebAssembly (302 kB compressed with gzip).

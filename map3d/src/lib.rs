@@ -3,13 +3,14 @@
 //! Everything except [`web`] is plain logic that runs, and is tested, without a browser.
 
 pub mod camera;
+pub mod fleet;
 pub mod gesture;
+pub mod hull;
+pub mod look;
 pub mod map;
-pub mod noise;
+pub mod names;
 pub mod pace;
 pub mod scene;
-pub mod sphere;
-pub mod surface;
 
 #[cfg(target_arch = "wasm32")]
 mod web;

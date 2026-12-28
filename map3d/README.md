@@ -2,13 +2,16 @@
 
 Mimir's 3D star map, written in Rust and compiled to WebAssembly. It draws with its own small WebGL2 renderer and uses no game engine. [`web`](../web/README.md) loads it only on the map screen.
 
-> **Status: prototype.** Milestone 0 is in progress. [`index.html`](index.html) is a test page that shows three generated planets in one system, with atmosphere and moving clouds. Touch and mouse can orbit, zoom and select a planet. It runs at 60 frames per second on the test phone. Warp routes, faction colours, storms and battle scars are not built.
+> **Status: prototype.** Milestone 0 is in progress. The map shows one star system from real map data, and [`index.html`](index.html) is a page to test it on. The app does not show it yet. Holders are only shown by the names, which the page makes. Warp routes, storms and battle scars are not drawn.
 
 ## What it shows
 
-- Systems and planets joined by warp routes, in faction colours, with orbit, zoom and click controls.
-- Planets generated in the browser from a seed and a type: hive, death, ice, desert or forge. The same seed and type must always give the same planet.
-- Noise-based terrain, with atmosphere and cloud shaders, and effects for storms and battle scars.
+- One star system in a painted sky: the star, up to a few dozen planets, their orbits, and a dial around them.
+- Planets painted from a seed and a type: hive, death, ice, desert or forge. Each type has two or three looks. The same seed and type always give the same look and the same ground.
+- Seas, mountains, cities with lights at night, lava, clouds, air and rings, all lit by the star.
+- Two fleets around each planet that is fought over, which bombard it and each other. The page says which planets those are, and gives the two colours.
+
+Drag to turn, pinch or scroll to zoom, and press a planet to fly to it. With the reduced motion setting, the map is calm: it jumps instead of flying, and nothing moves by itself.
 
 It draws only the map data it is given. The API leaves out whatever a player may not see, so hidden content never reaches this crate.
 
@@ -16,36 +19,39 @@ It draws only the map data it is given. The API leaves out whatever a player may
 
 | Part | Job |
 | --- | --- |
-| `noise.rs`, `surface.rs`, `sphere.rs` | Turn a seed and a type into the shape and textures of a planet |
+| `look.rs` | The colours, ground, clouds and rings of every kind of planet, and which one a seed gets |
 | `scene.rs`, `map.rs`, `camera.rs`, `gesture.rs` | What is in the system, what is selected, and how touches move the view |
+| `fleet.rs`, `hull.rs` | Where ships are, what they shoot at, and the shape of a ship |
+| `names.rs` | Room for the names of the planets, so that they do not cover each other |
 | `pace.rs` | When to draw, how sharply, and how speed is measured |
-| `shaders/` | How planets, air, clouds and glowing things look |
-| `web/` | Everything that needs a browser: WebGL2, input, messages to the page, and sharing out work |
-| [`worker.js`](worker.js) | Runs the same WebAssembly file in web workers, to generate planets |
+| `shaders/` | How everything is painted |
+| `web/` | Everything that needs a browser: WebGL2, input, and messages to the page |
+| [`load.js`](load.js) | Loads the map once for a page |
 
-Everything except `web/` runs and is tested without a browser.
+Everything except `web/` and `shaders/` runs and is tested without a browser.
 
-Each planet first appears with coarse textures and gets fine ones later. Up to three web workers generate them, so that the map keeps moving. Where workers are blocked, the page does the work itself between frames, which takes longer.
+The graphics chip paints each planet once, onto the sides of a cube, and every frame only looks up those pictures. All planets get small textures before the map appears. A planet gets fine ones when the player flies to it, painted in short steps between frames so that the flight stays smooth.
 
-The map skips frames on fast screens to save battery, so a 120 Hz screen shows 60 frames per second. It draws fewer pixels when the graphics chip cannot keep up, and more when it can.
+The map skips frames on fast screens to save battery, so a 120 Hz screen shows 60 frames per second. It draws fewer pixels when the graphics chip cannot keep up, and more when it can. It does not draw while it is scrolled off the screen.
 
 ## Targets
 
 | Target | Limit | State |
 | --- | --- | --- |
-| Speed | At least 30 frames per second on the test phone, a Nothing Phone 2a in its Android browser | Met: 60 on 24 December 2026, the most the map draws on its 120 Hz screen |
-| Size | Everything the map downloads under 300 kB in total, and every hosted file under Cloudflare's 25 MiB | Met: 211 kB |
+| Speed | At least 30 frames per second on the test phone, a Nothing Phone 2a in its Android browser | Not measured since the planets, sky and fleets were redrawn. Before that, 60 on 24 December 2026 |
+| Size | Everything the map downloads under 300 kB in total, and every hosted file under Cloudflare's 25 MiB | Met: 271 kB |
 
-Sizes on 24 December 2026, after the [build steps](#build) below:
+Sizes on 28 December 2026, after the [build steps](#build) below:
 
 | File | Size | Compressed with gzip |
 | --- | --- | --- |
-| `pkg/map3d_bg.wasm` | 162,659 bytes | 67 kB |
-| `pkg/map3d.js` | 35,891 bytes | 8 kB |
-| `index.html` | 11,253 bytes | 4 kB |
-| `worker.js` | 1,385 bytes | 1 kB |
+| `pkg/map3d_bg.wasm` | 221,571 bytes | 92 kB |
+| `pkg/map3d.js` | 36,722 bytes | 8 kB |
+| `index.html` | 8,560 bytes | 3 kB |
+| `sample.json` | 2,658 bytes | 1 kB |
+| `load.js` | 500 bytes | 1 kB |
 
-On the test phone, on mobile data and with nothing stored from an earlier visit, all three planets show after 0.7 seconds. Their fine textures follow later. Weak devices get the plain 2D map in `web`.
+Weak devices get the plain 2D map in `web`.
 
 ### Why not an engine
 
@@ -55,7 +61,7 @@ The first version of the prototype used [Bevy](https://bevy.org/). It missed the
 | --- | --- | --- |
 | Speed on the test phone | 21 frames per second | 60 frames per second |
 | Processor time per frame, on a computer slowed down 6 times | About 41 ms | About 1.4 ms |
-| Size of `map3d_bg.wasm` | 17.7 MB | 0.16 MB |
+| Size of `map3d_bg.wasm` | 17.7 MB | 0.16 MB at the time |
 | Optimised build | More than 10 minutes | About half a minute |
 
 ## Build
@@ -86,7 +92,7 @@ The code in `web/` only exists in the browser build, so it needs its own Clippy 
 cargo clippy -p map3d --target wasm32-unknown-unknown -- -D warnings
 ```
 
-One test compares generated planets with recorded checksums, because a campaign's planets must never change by accident.
+One test checks that the sample map of the test page, `sample.json`, is the map that new campaigns start with.
 
 The browser test opens the [built map](#build) in Chrome on a phone-sized screen. It checks that every planet appears, that a tap selects one, and that the map recovers when the browser takes the graphics chip away. It needs Node.js:
 
@@ -100,11 +106,11 @@ To use Edge instead, run `npm test -- msedge`. Pictures of what it saw are saved
 
 ## Open the test page
 
-Browsers do not load WebAssembly from a file on disk, so serve the `map3d/` folder with any static file server and open its address. The page needs `index.html`, `worker.js` and `pkg/`.
+Browsers do not load WebAssembly from a file on disk, so serve the `map3d/` folder with any static file server and open its address. The page needs `index.html`, `load.js`, `sample.json` and `pkg/`.
 
 A phone needs an address it can reach. Either let the server listen on the local network and allow it through the computer's firewall, or upload those files to a preview address.
 
-On the page, **Air** and **Clouds** turn those layers off to compare speed. **Measure speed** works as soon as all planets can be seen. Generating finer textures waits until it is done. It turns the camera for 16 seconds, first at normal sharpness and then with far fewer pixels, and shows for both:
+On the page, **Fleets** starts a fight over one planet. **Measure speed** turns the camera for 16 seconds, first at normal sharpness and then with far fewer pixels, and shows for both:
 
 - the average time per frame, and the processor's share of it
 - the frame rate during the slowest 1% of frames

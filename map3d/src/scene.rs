@@ -1,259 +1,174 @@
-//! The star system: what is in it, and the shapes of everything that is not a planet.
+//! What is in the sky: the star, its planets, and the stars far away.
 
 use std::f32::consts::TAU;
 
-use glam::{Quat, Vec2, Vec3, Vec4};
-use shared::{Planet, PlanetKind};
+use glam::{Mat3, Vec3};
+use shared::{CampaignMap, Planet};
 
-use crate::noise::{mix, unit};
+use crate::look::{Look, Ring, ground};
 
-pub const CLEAR_COLOUR: [f32; 3] = [0.012, 0.016, 0.027];
+/// The star in the middle.
+pub const SUN: f32 = 1.5;
+/// How far outside the furthest orbit the dial lies.
+const DIAL: f32 = 2.3;
 
-const STAR_COUNT: u32 = 900;
-const STAR_DISTANCE: f32 = 400.0;
-pub const FAR: f32 = 500.0;
-
-/// Radius of the light around the sun, and the share of it that is the sun itself.
-pub const SUN_RADIUS: f32 = 3.4;
-pub const SUN_CORE: f32 = 0.3;
-
-pub const SUN_COLOUR: Vec4 = Vec4::new(1.0, 0.62, 0.25, 1.0);
-pub const STARS_COLOUR: Vec4 = Vec4::new(0.85, 0.92, 1.0, 1.0);
-pub const ORBIT_COLOUR: Vec4 = Vec4::new(0.30, 0.42, 0.50, 0.7);
-pub const SELECTION_COLOUR: Vec4 = Vec4::new(0.25, 1.0, 0.55, 1.0);
-/// Half the width of an orbit line.
-pub const ORBIT_HALF_WIDTH: f32 = 0.022;
-/// Size of the selection ring, compared to the planet.
-pub const SELECTION_SIZE: f32 = 1.28;
-
-/// Radians per second at which planets turn, and at which two cloud layers drift over them.
-const PLANET_TURN: f32 = 0.05;
-const CLOUD_TURNS: [f32; 2] = [0.012, -0.02];
+/// Radians per second at which planets turn, and how much faster their clouds do.
+const TURN: f32 = 0.022;
+const CLOUD_TURN: f32 = 1.16;
 
 /// A planet in its place.
 pub struct Body {
     pub planet: Planet,
     pub position: Vec3,
     pub radius: f32,
-    pub look: Look,
-    tilt: Quat,
+    pub look: &'static Look,
+    pub ground: f32,
+    /// The orbit goes from `position` through here, a quarter of the way around.
+    pub quarter: Vec3,
 }
 
 impl Body {
-    fn new(planet: Planet) -> Self {
+    pub fn new(planet: Planet) -> Self {
+        let position = Vec3::new(planet.x, planet.y, planet.z);
+        let out = position.normalize_or(Vec3::X);
+        let across = Vec3::Y.cross(out).normalize_or(Vec3::Z);
         Self {
-            position: Vec3::new(planet.x, planet.y, planet.z),
+            position,
             radius: planet.radius,
-            look: Look::of(planet.kind),
-            tilt: Quat::from_rotation_z(0.15 + 0.3 * unit(mix(planet.seed))),
+            look: Look::of(&planet),
+            ground: ground(&planet),
+            quarter: across * position.length(),
             planet,
         }
     }
 
-    pub fn rotation(&self, time: f32) -> Quat {
-        self.tilt * Quat::from_rotation_y(PLANET_TURN * time % TAU)
+    /// How the ground and the clouds are turned.
+    pub fn turns(&self, time: f32) -> [Mat3; 2] {
+        let angle = time * TURN + self.ground;
+        let lean = Mat3::from_rotation_z(self.look.axis.to_radians());
+        [angle, angle * CLOUD_TURN].map(|angle| lean * Mat3::from_rotation_y(angle))
     }
 
-    /// Cosine and sine of the angle between the ground and each cloud layer. The clouds share
-    /// the planet's tilt but not its turning.
-    pub fn cloud_turns(&self, time: f32) -> Vec4 {
-        let [lower, upper] =
-            CLOUD_TURNS.map(|speed| Vec2::from_angle((PLANET_TURN + speed) * time % TAU));
-        Vec4::new(lower.x, lower.y, upper.x, upper.y)
-    }
-}
-
-/// Colours of a planet that do not depend on its seed, as linear light.
-#[derive(Debug, Clone, Copy)]
-pub struct Look {
-    /// Colour of city lights or lava. The last number is how much of it can be seen by day.
-    pub glow: Vec4,
-    /// The last number is how much of the sky the clouds cover.
-    pub clouds: Vec4,
-    /// The last number is the strength.
-    pub air: Vec4,
-}
-
-impl Look {
-    fn of(kind: PlanetKind) -> Self {
-        let colour = Vec4::new;
-        match kind {
-            PlanetKind::Hive => Self {
-                glow: colour(1.5, 0.85, 0.32, 0.0),
-                clouds: colour(0.80, 0.66, 0.48, 0.50),
-                air: colour(0.85, 0.58, 0.28, 0.9),
-            },
-            PlanetKind::Death => Self {
-                glow: Vec4::ZERO,
-                clouds: colour(0.80, 0.88, 0.72, 0.52),
-                air: colour(0.38, 0.85, 0.40, 0.9),
-            },
-            PlanetKind::Ice => Self {
-                glow: Vec4::ZERO,
-                clouds: colour(0.46, 0.60, 0.80, 0.52),
-                air: colour(0.35, 0.65, 1.0, 1.0),
-            },
-            PlanetKind::Desert => Self {
-                glow: Vec4::ZERO,
-                clouds: colour(0.88, 0.68, 0.46, 0.36),
-                air: colour(0.95, 0.60, 0.32, 0.8),
-            },
-            PlanetKind::Forge => Self {
-                glow: colour(2.4, 0.55, 0.08, 0.7),
-                clouds: colour(0.44, 0.36, 0.33, 0.50),
-                air: colour(0.95, 0.30, 0.12, 0.8),
-            },
+    /// How much room it takes, with its ring, compared to its radius.
+    pub fn reach(&self) -> f32 {
+        match self.look.ring {
+            Some(Ring::Ice) => 1.9,
+            Some(Ring::Iron) => 1.5,
+            None => 1.0,
         }
     }
 }
 
-/// Placeholder map, until the API provides one.
-pub fn bodies() -> Vec<Body> {
-    let body = |name: &str, kind, seed, [x, y, z]: [f32; 3], radius| {
-        Body::new(Planet {
-            id: name.to_owned(),
-            campaign_id: String::new(),
-            system_id: String::new(),
-            controller_id: None,
-            name: name.to_owned(),
-            kind,
-            seed,
-            x,
-            y,
-            z,
-            radius,
-        })
+/// The planets of one system. A `system` that does not exist has none.
+pub fn bodies(map: CampaignMap, system: usize) -> Vec<Body> {
+    let Some(system) = map.systems.get(system) else {
+        return Vec::new();
     };
-    vec![
-        body("Cindermaw", PlanetKind::Forge, 11, [2.1, 0.0, 3.3], 1.15),
-        body("Vesper Hold", PlanetKind::Hive, 27, [-1.9, 0.0, -5.0], 1.45),
-        body("Hoarfall", PlanetKind::Ice, 5, [-1.5, 0.0, 7.7], 1.3),
-    ]
+    map.planets
+        .into_iter()
+        .filter(|planet| planet.system_id == system.id)
+        .map(Body::new)
+        .collect()
 }
 
-/// A corner of something that shines by itself.
-#[derive(Debug, Clone, Copy, PartialEq)]
-#[repr(C)]
-pub struct GlowCorner {
-    pub position: [f32; 3],
-    /// Place within the glow: brightest at the middle (0, 0) and gone at a distance of 1.
-    pub place: [f32; 2],
-    pub brightness: f32,
+/// Radius of the dial around the system.
+pub fn rim(bodies: &[Body]) -> f32 {
+    let furthest = bodies.iter().map(|body| body.position.length());
+    furthest.fold(SUN * 3.0, f32::max) + DIAL
 }
 
-/// Something that shines by itself: stars, orbit lines or the selection ring.
-#[derive(Debug, Default)]
-pub struct Glow {
-    pub corners: Vec<GlowCorner>,
-    pub indices: Vec<u16>,
-}
+/// Across the rift, which the stars crowd around. The same as in rift.frag.
+const RIFT: Vec3 = Vec3::new(0.21, -0.81, 0.546);
+const STAR_COUNT: usize = 5200;
 
-impl Glow {
-    fn push(&mut self, position: Vec3, place: Vec2, brightness: f32) {
-        self.corners.push(GlowCorner {
-            position: position.to_array(),
-            place: place.to_array(),
-            brightness,
-        });
-    }
-}
-
-/// Points of light all around the system.
-pub fn stars() -> Glow {
-    let mut glow = Glow::default();
-    for index in 0..STAR_COUNT {
-        let random = |salt: u32| unit(mix(mix(index + 1) ^ salt));
-        let y = random(1) * 2.0 - 1.0;
+/// Direction, brightness and colour of each star. Always the same ones.
+pub fn stars() -> Vec<[f32; 7]> {
+    let mut seed = 7_u64;
+    let mut chance = || {
+        seed = seed * 16_807 % 2_147_483_647;
+        (seed as f64 / 2_147_483_647.0) as f32
+    };
+    let pole = RIFT.normalize();
+    let mut stars = Vec::with_capacity(STAR_COUNT);
+    while stars.len() < STAR_COUNT {
+        let y = chance() * 2.0 - 1.0;
+        let (sin, cos) = (chance() * TAU).sin_cos();
         let flat = (1.0 - y * y).sqrt();
-        let around = Vec2::from_angle(random(2) * TAU) * flat;
-        let direction = Vec3::new(around.x, y, around.y);
-        // Mostly faint, with a few bright ones.
-        let brightness = 0.15 + 0.85 * random(3).powi(4);
-        let size = 0.9 + 1.2 * brightness;
-        let right = direction.cross(Vec3::Y).normalize();
-        let up = right.cross(direction);
-
-        let first = glow.corners.len() as u16;
-        for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-            let position = direction * STAR_DISTANCE + (right * x + up * y) * size;
-            glow.push(position, Vec2::new(x, y), brightness);
+        let direction = Vec3::new(flat * cos, y, flat * sin);
+        let away = direction.dot(pole);
+        if chance() > 0.3 + 0.7 * (-away * away * 9.0).exp() {
+            continue;
         }
-        glow.indices
-            .extend([0, 1, 2, 0, 2, 3].map(|corner| first + corner));
+        // Most are faint.
+        let light = (0.018 / (chance() + 0.012)).min(1.0);
+        let heat = chance();
+        let [r, g, b] = if heat < 0.2 {
+            [1.0, 0.8, 0.62]
+        } else if heat < 0.6 {
+            [1.0, 0.96, 0.9]
+        } else {
+            [0.78, 0.87, 1.0]
+        };
+        stars.push([direction.x, direction.y, direction.z, light, r, g, b]);
     }
-    glow
-}
-
-/// A disc facing +Z with a radius of 1. Hugging the circle leaves fewer empty pixels to draw than
-/// a square would.
-pub fn disc() -> Glow {
-    const SIDES: u16 = 24;
-    let mut glow = Glow::default();
-    // Slightly larger, so that the flat sides stay outside the circle.
-    let reach = 1.0 / (TAU / f32::from(SIDES) / 2.0).cos();
-    glow.push(Vec3::ZERO, Vec2::ZERO, 1.0);
-    for side in 0..SIDES {
-        let place = Vec2::from_angle(f32::from(side) / f32::from(SIDES) * TAU) * reach;
-        glow.push(place.extend(0.0), place, 1.0);
-        glow.indices.extend([0, side + 1, (side + 1) % SIDES + 1]);
-    }
-    glow
-}
-
-/// A ring around the origin that is brightest along its middle. It lies across `axis`.
-pub fn ring(radius: f32, width: f32, axis: Vec3) -> Glow {
-    const STEPS: u16 = 160;
-    let mut glow = Glow::default();
-    let turn = Quat::from_rotation_arc(Vec3::Z, axis);
-    for step in 0..STEPS {
-        let around = Vec2::from_angle(f32::from(step) / f32::from(STEPS) * TAU);
-        for side in [-1.0, 1.0] {
-            let place = around * (radius + width * side / 2.0);
-            glow.push(turn * place.extend(0.0), Vec2::new(0.0, side), 1.0);
-        }
-        let [a, b] = [step * 2, (step + 1) % STEPS * 2];
-        glow.indices.extend([a, a + 1, b, a + 1, b + 1, b]);
-    }
-    glow
-}
-
-/// Rings along the paths of the planets.
-pub fn orbits(bodies: &[Body]) -> Glow {
-    let mut all = Glow::default();
-    for body in bodies {
-        // glow.vert gives the lines their width.
-        let ring = ring(body.position.length(), 0.0, Vec3::Y);
-        let first = all.corners.len() as u16;
-        all.corners.extend(ring.corners);
-        all.indices.extend(ring.indices.iter().map(|i| first + i));
-    }
-    all
+    stars
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
+    use std::convert::Infallible;
+
+    /// The map of a new campaign.
+    pub fn starter() -> CampaignMap {
+        let mut count = 0;
+        let Ok(map) = shared::starter_map("campaign", || {
+            count += 1;
+            Ok::<_, Infallible>(format!("id-{count}"))
+        });
+        map
+    }
 
     #[test]
-    fn every_triangle_uses_corners_that_exist() {
-        for glow in [stars(), disc(), ring(1.0, 0.1, Vec3::Z), orbits(&bodies())] {
-            assert!(glow.indices.len().is_multiple_of(3));
-            let highest = glow.indices.iter().max().copied().unwrap();
-            assert_eq!(usize::from(highest) + 1, glow.corners.len());
+    fn the_test_page_shows_a_new_campaign() {
+        let sample = include_str!("../sample.json").trim_end();
+        let map = serde_json::to_string(&starter()).unwrap();
+        assert!(sample == map, "sample.json should be:\n{map}");
+    }
+
+    #[test]
+    fn only_the_planets_of_the_system_are_there() {
+        let mut map = starter();
+        map.planets[0].system_id = "elsewhere".to_owned();
+        assert_eq!(bodies(map.clone(), 0).len(), 11);
+        assert_eq!(bodies(map, 1).len(), 0);
+    }
+
+    #[test]
+    fn an_orbit_is_a_circle_around_the_star() {
+        for body in bodies(starter(), 0) {
+            assert!(body.position.dot(body.quarter).abs() < 1e-3);
+            let difference = body.position.length() - body.quarter.length();
+            assert!(difference.abs() < 1e-3);
         }
     }
 
     #[test]
-    fn orbits_pass_through_their_planets() {
-        let bodies = bodies();
-        let orbits = orbits(&bodies);
-        for body in &bodies {
-            let nearest = orbits
-                .corners
-                .iter()
-                .map(|corner| Vec3::from(corner.position).distance(body.position))
-                .fold(f32::MAX, f32::min);
-            assert!(nearest < 0.3, "{nearest}");
+    fn a_planet_in_an_odd_place_still_has_an_orbit() {
+        let mut planet = starter().planets.remove(0);
+        for (x, y) in [(0.0, 0.0), (0.0, 5.0)] {
+            (planet.x, planet.y, planet.z) = (x, y, 0.0);
+            assert!(Body::new(planet.clone()).quarter.is_finite());
+        }
+    }
+
+    #[test]
+    fn the_stars_are_far_away_in_every_direction() {
+        let stars = stars();
+        assert_eq!(stars.len(), STAR_COUNT);
+        for [x, y, z, light, ..] in stars {
+            assert!((Vec3::new(x, y, z).length() - 1.0).abs() < 1e-3);
+            assert!((0.0..=1.0).contains(&light));
         }
     }
 }

@@ -1,181 +1,124 @@
-//! Draws the map straight to the canvas with WebGL2, in one pass.
+//! Draws the map straight to the canvas with WebGL2, from far to near.
 
-use glam::{Mat4, Quat, Vec3, Vec4, camera::rh::proj::opengl::perspective};
-use js_sys::Float32Array;
-use web_sys::{WebGl2RenderingContext as Gl, WebGlTexture, WebGlUniformLocation};
+use glam::{Vec2, Vec3};
+use web_sys::{WebGl2RenderingContext as Gl, WebGlTexture};
 
 use super::{
-    bake::Part,
-    gl::{Program, Shape, compiles_in_parallel, cube_texture},
+    gl::{Program, Shape, Value},
+    paint::{Painter, Painting, Skin, finish_all},
 };
 use crate::{
-    camera::FIELD_OF_VIEW,
+    camera::Camera,
+    fleet::{Bombardment, Hit, Ship},
+    hull::ship as hull,
+    look::{Ring, light},
     map::Map,
-    scene::{self, Body, Glow, GlowCorner},
-    sphere::sphere_indices,
+    scene::{SUN, rim, stars},
 };
 
-/// Squares along each edge of a planet's six faces.
-pub const DIVISIONS: u16 = 48;
-/// Planets smaller than this many pixels, from middle to edge, are drawn with a quarter of the
-/// triangles.
-const FAR_AWAY: f32 = 160.0;
-const NEAR: f32 = 0.1;
-/// Height of the outer edge of the air, as in common.glsl.
-const AIR_HEIGHT: f32 = 1.16;
+const NOISE: &str = include_str!("../shaders/noise.glsl");
+const VIEW: &str = include_str!("../shaders/view.glsl");
+const TONE: &str = include_str!("../shaders/tone.glsl");
+const BALL: &str = include_str!("../shaders/ball.vert");
 
-const COMMON: &str = include_str!("../shaders/common.glsl");
-const LIGHT: &str = include_str!("../shaders/light.glsl");
-const AIR: &str = include_str!("../shaders/air.glsl");
+/// Ships that take up fewer CSS pixels than this leave out the finest parts.
+const SIMPLE_SHIP: f32 = 70.0;
+/// Steps along each orbit and the dial.
+const CIRCLE: u16 = 240;
+const ENGINE: Vec3 = Vec3::new(1.0, 0.55, 0.26);
+/// How many planets keep their fine textures.
+const FINE_PLANETS: usize = 2;
 
-/// Places of `u_planet` in the shaders, four numbers each.
-type PlanetUniforms = [Vec4; 6];
-
-struct PlanetProgram {
-    program: Program,
-    clip: Option<WebGlUniformLocation>,
-    planet: Option<WebGlUniformLocation>,
-}
-
-struct GlowProgram {
-    program: Program,
-    clip: Option<WebGlUniformLocation>,
-    colour: Option<WebGlUniformLocation>,
-    core: Option<WebGlUniformLocation>,
-    line: Option<WebGlUniformLocation>,
-    pixel: Option<WebGlUniformLocation>,
-}
-
-/// What the graphics chip knows about one planet. Parts are missing until they are generated.
-#[derive(Default)]
-struct PlanetParts {
-    ground: Option<Shape>,
-    colour: Option<WebGlTexture>,
-    normal: Option<WebGlTexture>,
-    clouds: Option<WebGlTexture>,
-}
-
-impl PlanetParts {
-    fn is_complete(&self) -> bool {
-        self.ground.is_some() && self.normal.is_some() && self.clouds.is_some()
-    }
-}
-
-/// Where a planet is this frame.
-#[derive(Clone, Copy)]
-struct Placed {
-    index: usize,
-    /// How far in front of the eye.
-    depth: f32,
-    /// In pixels, from middle to edge.
-    size: f32,
-    clip: Mat4,
-    uniforms: PlanetUniforms,
+/// Something to draw, and how far away it is.
+enum Thing<'a> {
+    Sun,
+    Planet(usize),
+    Ship(&'a Ship),
 }
 
 pub struct Renderer {
     gl: Gl,
-    /// Whether the browser says when a program is ready.
-    parallel: bool,
     ready: bool,
-    /// By whether air and clouds are drawn.
-    planet_programs: [[PlanetProgram; 2]; 2],
-    halo_program: PlanetProgram,
-    glow_program: GlowProgram,
-    planets: Vec<PlanetParts>,
-    /// Triangles of the full and the simpler planet, one after the other.
-    planet_indices: Vec<u16>,
-    full_count: i32,
-    halo: Shape,
+    painter: Painter,
+    sky_program: Program,
+    star_program: Program,
+    orbit_program: Program,
+    dial_program: Program,
+    sun_program: Program,
+    planet_program: Program,
+    ship_program: Program,
+    glow_program: Program,
+    beam_program: Program,
+    strike_program: Program,
     stars: Shape,
-    sun: Shape,
-    orbits: Shape,
-    selection: Shape,
-    /// Planets to draw this frame, nearest first. Kept, so that no frame needs new memory.
-    placed: Vec<Placed>,
+    circle: Shape,
+    great_ship: Shape,
+    small_ship: Shape,
+    sky: Option<WebGlTexture>,
+    /// Coarse textures of each planet, once it is painted.
+    skins: Vec<Option<Skin>>,
+    /// Fine textures of the planets seen last, the newest at the end.
+    fine: Vec<(usize, Skin)>,
+    painting: Option<Painting>,
 }
 
 impl Renderer {
-    /// Starts compiling the shaders and uploads everything except the planets.
-    pub fn new(gl: Gl, bodies: &[Body]) -> Result<Self, String> {
-        let parallel = compiles_in_parallel(&gl);
-        let planet = |air: bool, clouds: bool| {
-            let program = Program::start(
-                &gl,
-                &[COMMON, include_str!("../shaders/planet.vert")],
-                &[
-                    if air { "#define SHOW_AIR\n" } else { "" },
-                    if clouds { "#define SHOW_CLOUDS\n" } else { "" },
-                    COMMON,
-                    LIGHT,
-                    AIR,
-                    include_str!("../shaders/planet.frag"),
-                ],
-            )?;
-            Ok::<_, String>(PlanetProgram::new(program))
-        };
-        let planet_programs = [
-            [planet(false, false)?, planet(false, true)?],
-            [planet(true, false)?, planet(true, true)?],
-        ];
-        let halo_program = PlanetProgram::new(Program::start(
-            &gl,
-            &[COMMON, include_str!("../shaders/halo.vert")],
-            &[COMMON, LIGHT, AIR, include_str!("../shaders/halo.frag")],
-        )?);
-        let glow_program = GlowProgram {
-            program: Program::start(
-                &gl,
-                &[COMMON, include_str!("../shaders/glow.vert")],
-                &[COMMON, LIGHT, include_str!("../shaders/glow.frag")],
-            )?,
-            clip: None,
-            colour: None,
-            core: None,
-            line: None,
-            pixel: None,
-        };
-
-        let mut planet_indices = sphere_indices(DIVISIONS, 1);
-        let full_count = planet_indices.len() as i32;
-        planet_indices.extend(sphere_indices(DIVISIONS, 2));
-
-        let shapes = || {
-            Some([
-                halo_shape(&gl)?,
-                glow_shape(&gl, &scene::stars())?,
-                glow_shape(&gl, &scene::disc())?,
-                glow_shape(&gl, &scene::orbits(bodies))?,
-                glow_shape(&gl, &scene::ring(1.0, 0.035, Vec3::Z))?,
-            ])
-        };
-        let [halo, stars, sun, orbits, selection] =
-            shapes().ok_or("The graphics chip is out of memory.")?;
-
-        let [r, g, b] = scene::CLEAR_COLOUR;
-        gl.clear_color(r, g, b, 1.0);
-        gl.enable(Gl::DEPTH_TEST);
-        gl.depth_func(Gl::LEQUAL);
-        gl.cull_face(Gl::BACK);
-        // Adds light. The canvas holds sRGB, where plain adding would burn out bright places.
-        gl.blend_func(Gl::ONE, Gl::ONE_MINUS_SRC_COLOR);
-
+    /// Starts compiling the shaders and uploads the shapes.
+    pub fn new(gl: Gl) -> Result<Self, String> {
+        let program = |vertex: &[&str], fragment: &[&str]| Program::start(&gl, vertex, fragment);
+        let circle: Vec<f32> = (0..=CIRCLE)
+            .flat_map(|step| {
+                let share = f32::from(step) / f32::from(CIRCLE);
+                [share, -1.0, share, 1.0]
+            })
+            .collect();
+        let ship = |full| Shape::new(&gl, hull(full).as_flattened(), &[3, 3, 1]);
         Ok(Self {
-            gl,
-            parallel,
             ready: false,
-            planet_programs,
-            halo_program,
-            glow_program,
-            planets: bodies.iter().map(|_| PlanetParts::default()).collect(),
-            planet_indices,
-            full_count,
-            halo,
-            stars,
-            sun,
-            orbits,
-            selection,
-            placed: Vec::with_capacity(bodies.len()),
+            painter: Painter::new(&gl)?,
+            sky_program: program(
+                &[VIEW, include_str!("../shaders/sky.vert")],
+                &[TONE, include_str!("../shaders/sky.frag")],
+            )?,
+            star_program: program(
+                &[VIEW, include_str!("../shaders/star.vert")],
+                &[include_str!("../shaders/star.frag")],
+            )?,
+            orbit_program: program(
+                &[VIEW, include_str!("../shaders/orbit.vert")],
+                &[include_str!("../shaders/orbit.frag")],
+            )?,
+            dial_program: program(
+                &[VIEW, include_str!("../shaders/dial.vert")],
+                &[include_str!("../shaders/dial.frag")],
+            )?,
+            sun_program: program(&[VIEW, BALL], &[TONE, include_str!("../shaders/sun.frag")])?,
+            planet_program: program(
+                &[VIEW, BALL],
+                &[TONE, include_str!("../shaders/planet.frag")],
+            )?,
+            ship_program: program(
+                &[VIEW, include_str!("../shaders/ship.vert")],
+                &[NOISE, TONE, include_str!("../shaders/ship.frag")],
+            )?,
+            glow_program: program(&[VIEW, BALL], &[TONE, include_str!("../shaders/glow.frag")])?,
+            beam_program: program(
+                &[VIEW, include_str!("../shaders/beam.vert")],
+                &[include_str!("../shaders/beam.frag")],
+            )?,
+            strike_program: program(
+                &[VIEW, include_str!("../shaders/strike.vert")],
+                &[NOISE, include_str!("../shaders/strike.frag")],
+            )?,
+            stars: Shape::new(&gl, stars().as_flattened(), &[4, 3])?,
+            circle: Shape::new(&gl, &circle, &[2])?,
+            great_ship: ship(true)?,
+            small_ship: ship(false)?,
+            sky: None,
+            skins: Vec::new(),
+            fine: Vec::new(),
+            painting: None,
+            gl,
         })
     }
 
@@ -184,255 +127,384 @@ impl Renderer {
         if self.ready {
             return Ok(true);
         }
-        let gl = &self.gl;
-        let planets = || self.planet_programs.iter().flatten();
-        let programs = || {
-            planets()
-                .chain([&self.halo_program])
-                .map(|planet| &planet.program)
-                .chain([&self.glow_program.program])
-        };
-        if !programs().all(|program| program.is_ready(gl, self.parallel)) {
-            return Ok(false);
+        let [height, surface, veil, rift] = self.painter.programs();
+        self.ready = finish_all(
+            &self.gl,
+            &mut [
+                height,
+                surface,
+                veil,
+                rift,
+                &mut self.sky_program,
+                &mut self.star_program,
+                &mut self.orbit_program,
+                &mut self.dial_program,
+                &mut self.sun_program,
+                &mut self.planet_program,
+                &mut self.ship_program,
+                &mut self.glow_program,
+                &mut self.beam_program,
+                &mut self.strike_program,
+            ],
+        )?;
+        if self.ready {
+            self.sky = self.painter.sky(&self.gl);
         }
-        for program in programs() {
-            program.check(gl)?;
-        }
-
-        for planet in self
-            .planet_programs
-            .iter_mut()
-            .flatten()
-            .chain([&mut self.halo_program])
-        {
-            planet.clip = planet.program.uniform(gl, "u_clip");
-            planet.planet = planet.program.uniform(gl, "u_planet");
-            gl.use_program(Some(&planet.program.program));
-            for (unit, name) in ["u_colour_map", "u_normal_map", "u_cloud_map"]
-                .into_iter()
-                .enumerate()
-            {
-                gl.uniform1i(planet.program.uniform(gl, name).as_ref(), unit as i32);
-            }
-        }
-        let glow = &mut self.glow_program;
-        glow.clip = glow.program.uniform(gl, "u_clip");
-        glow.colour = glow.program.uniform(gl, "u_colour");
-        glow.core = glow.program.uniform(gl, "u_core");
-        glow.line = glow.program.uniform(gl, "u_line");
-        glow.pixel = glow.program.uniform(gl, "u_pixel");
-        self.ready = true;
-        Ok(true)
+        Ok(self.ready)
     }
 
-    /// Takes a finished part of a planet. Finer textures replace coarser ones.
-    pub fn add(&mut self, index: usize, part: &Part) {
-        let gl = &self.gl;
-        let planet = &mut self.planets[index];
-        let replace = |old: &mut Option<WebGlTexture>, size, srgb, data| {
-            gl.delete_texture(old.as_ref());
-            *old = cube_texture(gl, size, srgb, data);
-        };
-        match part {
-            Part::Ground(corners) => {
-                planet.ground = Shape::new(gl, corners, &[3], &self.planet_indices);
-            }
-            Part::Surface {
-                size,
-                colour,
-                normal,
-            } => {
-                replace(&mut planet.colour, *size, true, colour);
-                replace(&mut planet.normal, *size, false, normal);
-            }
-            Part::Clouds { size, map } => replace(&mut planet.clouds, *size, false, map),
+    /// Forgets the planets, for a map with other ones.
+    pub fn clear(&mut self) {
+        let fine = self.fine.drain(..).map(|(_, skin)| skin);
+        for skin in self.skins.drain(..).flatten().chain(fine) {
+            skin.delete(&self.gl);
+        }
+        if let Some(painting) = self.painting.take() {
+            self.painter.finish(&self.gl, painting).delete(&self.gl);
         }
     }
 
-    pub fn draw(&mut self, map: &Map, (width, height): (u32, u32)) {
-        let gl = &self.gl;
-        let half = (FIELD_OF_VIEW / 2.0).tan();
-        let view = map.eye.view();
-        let projection = perspective(FIELD_OF_VIEW, map.aspect(), NEAR, scene::FAR);
-        let clip = projection * view;
-
-        self.placed.clear();
-        for (index, body) in map.bodies.iter().enumerate() {
-            if !self.planets[index].is_complete() {
-                continue;
-            }
-            let centre = view.transform_point3(body.position);
-            let reach = body.radius * AIR_HEIGHT;
-            if !is_in_view(centre, reach, half, map.aspect()) {
-                continue;
-            }
-            let rotation = body.rotation(map.time);
-            let place = Mat4::from_scale_rotation_translation(
-                Vec3::splat(body.radius),
-                rotation,
-                body.position,
-            );
-            let inside = |point: Vec3| {
-                (rotation.inverse() * (point - body.position) / body.radius).extend(0.0)
-            };
-            self.placed.push(Placed {
-                index,
-                depth: -centre.z,
-                size: body.radius / -centre.z / half * height as f32 / 2.0,
-                clip: clip * place,
-                uniforms: [
-                    inside(map.eye.position),
-                    inside(Vec3::ZERO),
-                    body.look.glow,
-                    body.look.clouds,
-                    body.look.air,
-                    body.cloud_turns(map.time),
-                ],
+    /// Paints the next planet that has no textures yet, all at once. Returns how many have some.
+    pub fn paint_coarse(&mut self, map: &Map, size: i32) -> usize {
+        let index = self.skins.len();
+        if let Some(body) = map.bodies.get(index) {
+            let gl = &self.gl;
+            let skin = self.painter.start(gl, index, size).map(|mut painting| {
+                while !self.painter.step(gl, &mut painting, body) {}
+                self.painter.finish(gl, painting)
             });
+            self.skins.push(skin);
         }
-        self.placed
-            .sort_unstable_by(|a, b| a.depth.total_cmp(&b.depth));
+        self.skins.len()
+    }
 
-        gl.viewport(0, 0, width as i32, height as i32);
-        gl.clear(Gl::COLOR_BUFFER_BIT | Gl::DEPTH_BUFFER_BIT);
-
-        // Solid things first, nearest first, so that nothing hidden is worked out.
-        gl.disable(Gl::BLEND);
-        gl.enable(Gl::CULL_FACE);
-        let program = &self.planet_programs[usize::from(map.air)][usize::from(map.clouds)];
-        gl.use_program(Some(&program.program.program));
-        for placed in &self.placed {
-            let parts = &self.planets[placed.index];
-            let Some(ground) = &parts.ground else {
-                continue;
-            };
-            for (unit, texture) in (0..).zip([&parts.colour, &parts.normal, &parts.clouds]) {
-                gl.active_texture(Gl::TEXTURE0 + unit);
-                gl.bind_texture(Gl::TEXTURE_CUBE_MAP, texture.as_ref());
-            }
-            program.set(gl, placed);
-            gl.bind_vertex_array(Some(&ground.vertex_array));
-            let (count, start) = if placed.size > FAR_AWAY {
-                (self.full_count, 0)
-            } else {
-                (ground.count - self.full_count, self.full_count * 2)
-            };
-            gl.draw_elements_with_i32(Gl::TRIANGLES, count, Gl::UNSIGNED_SHORT, start);
+    /// Does a short step of the fine textures of the selected planet. Returns whether there is
+    /// nothing left to do.
+    pub fn paint_fine(&mut self, map: &Map, size: i32) -> bool {
+        if self.painting.is_none() {
+            let wanted = map
+                .selection()
+                .filter(|index| !self.fine.iter().any(|(fine, _)| fine == index));
+            self.painting = wanted.and_then(|index| self.painter.start(&self.gl, index, size));
         }
-
-        // Everything else is see-through, so it goes from far to near.
-        gl.enable(Gl::BLEND);
-        gl.disable(Gl::CULL_FACE);
-        gl.depth_mask(false);
-        self.draw_glow(&self.stars, clip, scene::STARS_COLOUR, 0.0);
-        let sun_depth = -view.transform_point3(Vec3::ZERO).z;
-        if map.air {
-            self.draw_halos(|placed| placed.depth >= sun_depth);
-        }
-        let facing = |centre: Vec3, size: f32, turn: Quat| {
-            clip * Mat4::from_scale_rotation_translation(Vec3::splat(size), turn, centre)
+        let Some(mut painting) = self.painting.take() else {
+            return true;
         };
-        let sun = facing(Vec3::ZERO, scene::SUN_RADIUS, map.eye.rotation);
-        self.draw_glow(&self.sun, sun, scene::SUN_COLOUR, scene::SUN_CORE);
-        // The program is still in use from drawing the sun.
-        let line = map.eye.position.extend(scene::ORBIT_HALF_WIDTH);
-        gl.uniform4fv_with_f32_array(self.glow_program.line.as_ref(), line.as_ref());
-        let pixel = 2.0 * half / height as f32;
-        gl.uniform1f(self.glow_program.pixel.as_ref(), pixel);
-        self.draw_glow(&self.orbits, clip, scene::ORBIT_COLOUR, 0.0);
-        gl.uniform4f(self.glow_program.line.as_ref(), 0.0, 0.0, 0.0, 0.0);
-        if map.air {
-            self.draw_halos(|placed| placed.depth < sun_depth);
+        let body = &map.bodies[painting.planet];
+        if !self.painter.step(&self.gl, &mut painting, body) {
+            self.painting = Some(painting);
+            return false;
         }
-        if let Some(index) = map.selection() {
-            let body = &map.bodies[index];
-            let size = body.radius * scene::SELECTION_SIZE;
-            let ring = facing(body.position, size, map.eye.rotation);
-            self.draw_glow(&self.selection, ring, scene::SELECTION_COLOUR, 0.0);
+        let planet = painting.planet;
+        let skin = self.painter.finish(&self.gl, painting);
+        self.fine.push((planet, skin));
+        while self.fine.len() > FINE_PLANETS {
+            let (_, old) = self.fine.remove(0);
+            old.delete(&self.gl);
         }
-        gl.depth_mask(true);
+        false
     }
 
-    fn draw_halos(&self, wanted: impl Fn(&Placed) -> bool) {
+    pub fn draw(&self, map: &Map, (width, height): (u32, u32)) {
         let gl = &self.gl;
-        gl.use_program(Some(&self.halo_program.program.program));
-        gl.bind_vertex_array(Some(&self.halo.vertex_array));
-        for placed in self.placed.iter().rev().filter(|placed| wanted(placed)) {
-            self.halo_program.set(gl, placed);
-            draw(gl, &self.halo);
+        let camera = map.camera();
+        let screen = map.screen().size;
+        let far = map.farness();
+        let shared = [
+            ("eye", Value::Three(camera.position)),
+            ("right", Value::Three(camera.right)),
+            ("up", Value::Three(camera.up)),
+            ("ahead", Value::Three(camera.ahead)),
+            ("lens", Value::Four(camera.lens)),
+            ("screen", Value::Two(Vec2::new(width as f32, height as f32))),
+            ("css_pixel", Value::One(width as f32 / screen.x)),
+            // The size of a pixel of the canvas, one unit away from the eye.
+            ("pixel", Value::One(2.0 / (camera.lens[1] * height as f32))),
+        ];
+        let choose = |program: &Program| {
+            program.choose(gl);
+            program.set(gl, &shared);
+        };
+        let square = || gl.draw_arrays(Gl::TRIANGLE_STRIP, 0, 4);
+
+        gl.bind_framebuffer(Gl::FRAMEBUFFER, None);
+        gl.viewport(0, 0, width as i32, height as i32);
+        gl.disable(Gl::BLEND);
+        gl.disable(Gl::DEPTH_TEST);
+        gl.active_texture(Gl::TEXTURE0);
+        choose(&self.sky_program);
+        self.sky_program.set(gl, &[("milky", Value::Whole(0))]);
+        gl.bind_texture(Gl::TEXTURE_CUBE_MAP, self.sky.as_ref());
+        gl.draw_arrays(Gl::TRIANGLES, 0, 3);
+
+        gl.enable(Gl::BLEND);
+        gl.blend_func(Gl::ONE, Gl::ONE_MINUS_SRC_ALPHA);
+        choose(&self.star_program);
+        self.stars.draw(gl, Gl::POINTS);
+        if far > 0.0 {
+            choose(&self.dial_program);
+            let rim = rim(&map.bodies);
+            let values = [("fade", Value::One(far)), ("rim", Value::One(rim))];
+            self.dial_program.set(gl, &values);
+            self.circle.draw(gl, Gl::TRIANGLE_STRIP);
+            choose(&self.orbit_program);
+            for (index, body) in map.bodies.iter().enumerate() {
+                let next = if map.next() == Some(index) { 1.0 } else { 0.0 };
+                self.orbit_program.set(
+                    gl,
+                    &[
+                        ("one", Value::Three(body.position)),
+                        ("two", Value::Three(body.quarter)),
+                        ("fade", Value::One(far)),
+                        ("next", Value::One(next)),
+                    ],
+                );
+                self.circle.draw(gl, Gl::TRIANGLE_STRIP);
+            }
+        }
+
+        let ships = map.ships();
+        let bombardment = map.bombardment(&ships, &camera);
+        let away = |position: Vec3| position.distance(camera.position);
+        let mut things = vec![(away(Vec3::ZERO), Thing::Sun)];
+        for (index, body) in map.bodies.iter().enumerate() {
+            things.push((away(body.position), Thing::Planet(index)));
+        }
+        things.extend(
+            ships
+                .iter()
+                .map(|ship| (away(ship.position), Thing::Ship(ship))),
+        );
+        things.sort_by(|a, b| b.0.total_cmp(&a.0));
+        // The strikes lie on their planets, and the ships in front of those come after.
+        let last_war = things.iter().rposition(
+            |(_, thing)| matches!(thing, Thing::Planet(index) if map.is_fought_over(*index)),
+        );
+        for (index, (away, thing)) in things.iter().enumerate() {
+            match thing {
+                Thing::Sun => {
+                    if camera.depth(Vec3::ZERO) > 0.0 && *away > SUN * 1.05 {
+                        let reach = (SUN * 9.0).min(away * 1.4);
+                        choose(&self.sun_program);
+                        self.sun_program.set(
+                            gl,
+                            &[
+                                ("middle", Value::Three(Vec3::ZERO)),
+                                ("size", Value::One(SUN)),
+                                ("reach", Value::One(reach)),
+                                ("end", Value::One(reach / 1.0_f32.hypot(reach / away))),
+                            ],
+                        );
+                        square();
+                    }
+                }
+                Thing::Planet(index) => {
+                    choose(&self.planet_program);
+                    if self.set_planet(map, &camera, *index, *away) {
+                        square();
+                    }
+                }
+                Thing::Ship(ship) => {
+                    if camera.depth(ship.position) > 0.1 {
+                        self.draw_ship(map, &camera, ship, &choose);
+                    }
+                }
+            }
+            if last_war == Some(index) {
+                self.draw_bombardment(&bombardment, &choose);
+            }
         }
     }
 
-    fn draw_glow(&self, shape: &Shape, clip: Mat4, colour: Vec4, core: f32) {
+    /// Prepares the chosen planet program. Returns whether there is something to see.
+    fn set_planet(&self, map: &Map, camera: &Camera, index: usize, away: f32) -> bool {
         let gl = &self.gl;
-        let program = &self.glow_program;
-        gl.use_program(Some(&program.program.program));
-        gl.uniform_matrix4fv_with_f32_array(program.clip.as_ref(), false, clip.as_ref());
-        gl.uniform4fv_with_f32_array(program.colour.as_ref(), colour.as_ref());
-        gl.uniform1f(program.core.as_ref(), core);
-        gl.bind_vertex_array(Some(&shape.vertex_array));
-        draw(gl, shape);
-    }
-}
+        let body = &map.bodies[index];
+        let look = body.look;
+        let size = map.size(index);
+        let spot = camera.spot(body.position);
+        if away < size * 1.05 || spot.depth < 0.0 {
+            return false;
+        }
+        let ringed = look.ring.is_some();
+        let radius = size * spot.scale * if ringed { 2.4 } else { 1.2 };
+        let screen = map.screen().size;
+        if (spot.place + radius).cmplt(Vec2::ZERO).any()
+            || (spot.place - radius).cmpgt(screen).any()
+        {
+            return false;
+        }
+        let fine = self.fine.iter().find(|(planet, _)| *planet == index);
+        let coarse = || self.skins.get(index).and_then(Option::as_ref);
+        let Some(skin) = fine.map(|(_, skin)| skin).or_else(coarse) else {
+            return false;
+        };
+        for (unit, texture) in (0..).zip(skin.textures()) {
+            gl.active_texture(Gl::TEXTURE0 + unit);
+            gl.bind_texture(Gl::TEXTURE_CUBE_MAP, Some(texture));
+        }
+        gl.active_texture(Gl::TEXTURE0);
 
-impl PlanetProgram {
-    fn new(program: Program) -> Self {
-        Self {
-            program,
-            clip: None,
-            planet: None,
+        let edge = size * if ringed { 2.3 } else { 1.1 };
+        // From close by, a ball covers more than its radius.
+        let reach = edge / (1.0 - (edge / away).powi(2)).max(0.05).sqrt();
+        let [spin, drift] = body.turns(map.time);
+        let rings = match look.ring {
+            None => 0.0,
+            Some(Ring::Ice) => 1.0,
+            Some(Ring::Iron) => 2.0,
+        };
+        let war = if map.is_fought_over(index) { 1.0 } else { 0.0 };
+        self.planet_program.set(
+            gl,
+            &[
+                ("middle", Value::Three(body.position)),
+                ("size", Value::One(size)),
+                ("reach", Value::One(reach)),
+                ("sun", Value::Three(map.sunlight(index, camera.position))),
+                ("air", Value::Three(light(look.air))),
+                ("thick", Value::One(look.air_thickness * 0.34)),
+                ("tint", Value::Three(light(look.cloud))),
+                ("glow", Value::Three(light(look.glow))),
+                ("lit", Value::Two(look.lit)),
+                ("rings", Value::One(rings)),
+                ("far", Value::One(map.farness())),
+                ("war", Value::One(war)),
+                ("time", Value::One(map.time)),
+                ("texels", Value::One(skin.size as f32)),
+                ("spin", Value::Turn(spin)),
+                ("drift", Value::Turn(drift)),
+                ("skin", Value::Whole(0)),
+                ("bump", Value::Whole(1)),
+                ("veil", Value::Whole(2)),
+            ],
+        );
+        true
+    }
+
+    fn draw_ship(&self, map: &Map, camera: &Camera, ship: &Ship, choose: &impl Fn(&Program)) {
+        let gl = &self.gl;
+        let body = &map.bodies[ship.planet];
+        let pixels = ship.length * camera.spot(ship.position).scale;
+        // Dark behind the planet.
+        let sun = -ship.position.normalize_or(Vec3::X);
+        let from = ship.position - body.position;
+        let along = from.dot(sun);
+        let clear = (from - sun * along).length() / body.radius;
+        let shine = match along {
+            behind if behind < 0.0 => ((clear - 0.94) * 8.0).clamp(0.0, 1.0),
+            _ => 1.0,
+        };
+
+        let stern = ship.position - ship.ahead() * 0.505 * ship.length;
+        choose(&self.beam_program);
+        self.beam_program.set(
+            gl,
+            &[
+                ("one", Value::Three(stern)),
+                (
+                    "two",
+                    Value::Three(stern - ship.ahead() * 0.42 * ship.length),
+                ),
+                ("tint", Value::Three(ENGINE)),
+                ("power", Value::One(0.5)),
+                ("tail", Value::One(1.0)),
+                ("wide", Value::One((0.05 * pixels).min(60.0))),
+            ],
+        );
+        gl.draw_arrays(Gl::TRIANGLE_STRIP, 0, 4);
+        choose(&self.glow_program);
+        self.set_glow(stern, ship.length * 0.24, ENGINE, 0.7);
+        gl.draw_arrays(Gl::TRIANGLE_STRIP, 0, 4);
+
+        choose(&self.ship_program);
+        self.ship_program.set(
+            gl,
+            &[
+                ("middle", Value::Three(ship.position)),
+                ("size", Value::One(ship.length)),
+                ("turn", Value::Turn(ship.turn)),
+                ("sun", Value::Three(sun)),
+                ("tint", Value::Three(ship.colour)),
+                ("bounce", Value::Three(light(body.look.air))),
+                ("shine", Value::One(shine)),
+            ],
+        );
+        gl.enable(Gl::DEPTH_TEST);
+        gl.clear(Gl::DEPTH_BUFFER_BIT);
+        let shape = if pixels > SIMPLE_SHIP {
+            &self.great_ship
+        } else {
+            &self.small_ship
+        };
+        shape.draw(gl, Gl::TRIANGLES);
+        gl.disable(Gl::DEPTH_TEST);
+    }
+
+    fn set_glow(&self, middle: Vec3, reach: f32, colour: Vec3, power: f32) {
+        self.glow_program.set(
+            &self.gl,
+            &[
+                ("middle", Value::Three(middle)),
+                ("reach", Value::One(reach)),
+                ("tint", Value::Three(colour)),
+                ("power", Value::One(power)),
+            ],
+        );
+    }
+
+    fn draw_bombardment(&self, all: &Bombardment, choose: &impl Fn(&Program)) {
+        let gl = &self.gl;
+        for hit in &all.hits {
+            match *hit {
+                Hit::Flash {
+                    middle,
+                    reach,
+                    colour,
+                    power,
+                } => {
+                    choose(&self.glow_program);
+                    self.set_glow(middle, reach, colour, power);
+                }
+                Hit::Strike {
+                    middle,
+                    one,
+                    two,
+                    age,
+                    seed,
+                } => {
+                    choose(&self.strike_program);
+                    self.strike_program.set(
+                        gl,
+                        &[
+                            ("middle", Value::Three(middle)),
+                            ("one", Value::Three(one)),
+                            ("two", Value::Three(two)),
+                            ("age", Value::One(age)),
+                            ("seed", Value::One(seed)),
+                        ],
+                    );
+                }
+            }
+            gl.draw_arrays(Gl::TRIANGLE_STRIP, 0, 4);
+        }
+        if all.shots.is_empty() {
+            return;
+        }
+        choose(&self.beam_program);
+        for shot in &all.shots {
+            self.beam_program.set(
+                gl,
+                &[
+                    ("one", Value::Three(shot.from)),
+                    ("two", Value::Three(shot.to)),
+                    ("tint", Value::Three(shot.colour)),
+                    ("power", Value::One(shot.power)),
+                    ("tail", Value::One(if shot.shell { -1.0 } else { 0.0 })),
+                    ("wide", Value::One(shot.width)),
+                ],
+            );
+            gl.draw_arrays(Gl::TRIANGLE_STRIP, 0, 4);
         }
     }
-
-    fn set(&self, gl: &Gl, placed: &Placed) {
-        gl.uniform_matrix4fv_with_f32_array(self.clip.as_ref(), false, placed.clip.as_ref());
-        let numbers = placed.uniforms.map(|part| part.to_array());
-        gl.uniform4fv_with_f32_array(self.planet.as_ref(), numbers.as_flattened());
-    }
-}
-
-fn draw(gl: &Gl, shape: &Shape) {
-    gl.draw_elements_with_i32(Gl::TRIANGLES, shape.count, Gl::UNSIGNED_SHORT, 0);
-}
-
-/// Whether a ball may be on the screen. `centre` is as seen from the eye, which looks along -Z.
-fn is_in_view(centre: Vec3, radius: f32, half: f32, aspect: f32) -> bool {
-    let depth = -centre.z;
-    let beside = |across: f32, half: f32| {
-        (across.abs() - depth * half) / (1.0 + half * half).sqrt() < radius
-    };
-    depth > -radius && beside(centre.x, half * aspect) && beside(centre.y, half)
-}
-
-fn glow_shape(gl: &Gl, glow: &Glow) -> Option<Shape> {
-    let corners: Vec<f32> = glow
-        .corners
-        .iter()
-        .flat_map(
-            |GlowCorner {
-                 position: [x, y, z],
-                 place: [u, v],
-                 brightness,
-             }| { [*x, *y, *z, *u, *v, *brightness] },
-        )
-        .collect();
-    let corners = Float32Array::new_from_slice(&corners);
-    Shape::new(gl, &corners, &[3, 2, 1], &glow.indices)
-}
-
-/// The ring that halo.vert puts around a planet.
-fn halo_shape(gl: &Gl) -> Option<Shape> {
-    const SIDES: u16 = 64;
-    let mut corners = Vec::new();
-    let mut indices = Vec::new();
-    for side in 0..SIDES {
-        let angle = f32::from(side) / f32::from(SIDES) * std::f32::consts::TAU;
-        for edge in [0.0, 1.0] {
-            corners.extend([angle.cos(), angle.sin(), edge]);
-        }
-        let [a, b] = [side * 2, (side + 1) % SIDES * 2];
-        indices.extend([a, a + 1, b, a + 1, b + 1, b]);
-    }
-    let corners = Float32Array::new_from_slice(&corners);
-    Shape::new(gl, &corners, &[3], &indices)
 }

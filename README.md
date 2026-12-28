@@ -232,7 +232,7 @@ Work on one milestone at a time, in order, and stop for review after each.
 | 4. Depth | Secrets, events, story arcs and recurring villains tie the games together | |
 | 5. Builders | A new campaign can be made without code | |
 
-Milestone 0 also has [speed and size targets](map3d/README.md#targets). Both are met.
+Milestone 0 also has [speed and size targets](map3d/README.md#targets). The size target is met. The speed has to be measured again, because the map draws more now.
 
 ## Working on the project
 

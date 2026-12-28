@@ -1,6 +1,7 @@
 //! Small helpers around WebGL2.
 
-use js_sys::{Float32Array, Object, Uint8Array};
+use glam::{Mat3, Vec2, Vec3};
+use js_sys::{Float32Array, Object};
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
     HtmlCanvasElement, WebGl2RenderingContext as Gl, WebGlContextAttributes, WebGlPowerPreference,
@@ -9,6 +10,8 @@ use web_sys::{
 
 /// From the extension KHR_parallel_shader_compile.
 const COMPLETION_STATUS: u32 = 0x91B1;
+/// Comes before every shader.
+const HEAD: &str = "#version 300 es\nprecision highp float;\nprecision highp int;\n";
 
 pub fn context(canvas: &HtmlCanvasElement) -> Result<Gl, String> {
     let wanted = WebGlContextAttributes::new();
@@ -25,18 +28,32 @@ pub fn context(canvas: &HtmlCanvasElement) -> Result<Gl, String> {
         .ok_or_else(|| "This browser has no WebGL2, which the 3D map needs.".to_owned())
 }
 
+/// A value for a shader.
+#[derive(Debug, Clone, Copy)]
+pub enum Value<'a> {
+    Whole(i32),
+    One(f32),
+    Two(Vec2),
+    Three(Vec3),
+    Four([f32; 4]),
+    Turn(Mat3),
+    /// A list of colours.
+    Colours(&'a [f32]),
+}
+
 /// A program that the browser may still be compiling in the background.
 pub struct Program {
-    pub program: WebGlProgram,
+    program: WebGlProgram,
     shaders: [WebGlShader; 2],
+    /// Empty until the program is ready.
+    places: Vec<(String, WebGlUniformLocation)>,
 }
 
 impl Program {
     pub fn start(gl: &Gl, vertex: &[&str], fragment: &[&str]) -> Result<Self, String> {
         let compile = |kind: u32, parts: &[&str]| {
             let shader = gl.create_shader(kind)?;
-            let source = format!("#version 300 es\n{}", parts.concat());
-            gl.shader_source(&shader, &source);
+            gl.shader_source(&shader, &format!("{HEAD}{}", parts.concat()));
             gl.compile_shader(&shader);
             Some(shader)
         };
@@ -50,7 +67,11 @@ impl Program {
                 gl.attach_shader(&program, shader);
             }
             gl.link_program(&program);
-            Some(Self { program, shaders })
+            Some(Self {
+                program,
+                shaders,
+                places: Vec::new(),
+            })
         };
         link().ok_or_else(|| "The graphics chip is not available.".to_owned())
     }
@@ -64,20 +85,52 @@ impl Program {
                 .is_truthy()
     }
 
-    pub fn check(&self, gl: &Gl) -> Result<(), String> {
+    /// Finds out whether the program works on this device, and what it can be given.
+    pub fn finish(&mut self, gl: &Gl) -> Result<(), String> {
         let linked = gl.get_program_parameter(&self.program, Gl::LINK_STATUS);
-        if linked.is_truthy() || gl.is_context_lost() {
-            return Ok(());
+        if !linked.is_truthy() && !gl.is_context_lost() {
+            let mut message = gl.get_program_info_log(&self.program).unwrap_or_default();
+            for shader in &self.shaders {
+                message += &gl.get_shader_info_log(shader).unwrap_or_default();
+            }
+            return Err(format!("A shader does not work on this device: {message}"));
         }
-        let mut message = gl.get_program_info_log(&self.program).unwrap_or_default();
-        for shader in &self.shaders {
-            message += &gl.get_shader_info_log(shader).unwrap_or_default();
-        }
-        Err(format!("A shader does not work on this device: {message}"))
+        let count = gl.get_program_parameter(&self.program, Gl::ACTIVE_UNIFORMS);
+        let count = count.as_f64().unwrap_or_default() as u32;
+        self.places = (0..count)
+            .filter_map(|index| {
+                let name = gl.get_active_uniform(&self.program, index)?.name();
+                let place = gl.get_uniform_location(&self.program, &name)?;
+                Some((name.trim_end_matches("[0]").to_owned(), place))
+            })
+            .collect();
+        Ok(())
     }
 
-    pub fn uniform(&self, gl: &Gl, name: &str) -> Option<WebGlUniformLocation> {
-        gl.get_uniform_location(&self.program, name)
+    pub fn choose(&self, gl: &Gl) {
+        gl.use_program(Some(&self.program));
+    }
+
+    /// Gives values to the program, which must be the chosen one. It ignores those it has no use
+    /// for.
+    pub fn set(&self, gl: &Gl, values: &[(&str, Value)]) {
+        for (name, value) in values {
+            let Some((_, place)) = self.places.iter().find(|(known, _)| known == name) else {
+                continue;
+            };
+            let place = Some(place);
+            match value {
+                Value::Whole(value) => gl.uniform1i(place, *value),
+                Value::One(value) => gl.uniform1f(place, *value),
+                Value::Two(value) => gl.uniform2f(place, value.x, value.y),
+                Value::Three(value) => gl.uniform3f(place, value.x, value.y, value.z),
+                Value::Four([x, y, z, w]) => gl.uniform4f(place, *x, *y, *z, *w),
+                Value::Turn(value) => {
+                    gl.uniform_matrix3fv_with_f32_array(place, false, value.as_ref());
+                }
+                Value::Colours(values) => gl.uniform3fv_with_f32_array(place, values),
+            }
+        }
     }
 }
 
@@ -88,71 +141,74 @@ pub fn compiles_in_parallel(gl: &Gl) -> bool {
     matches!(extension, Ok(Some(_)))
 }
 
-/// Corners and triangles kept on the graphics chip.
+/// Corners kept on the graphics chip.
 pub struct Shape {
-    pub vertex_array: WebGlVertexArrayObject,
-    pub count: i32,
+    corners: WebGlVertexArrayObject,
+    count: i32,
 }
 
 impl Shape {
     /// `sizes` holds how many numbers each part of a corner has.
-    pub fn new(gl: &Gl, corners: &Float32Array, sizes: &[i32], indices: &[u16]) -> Option<Self> {
-        let vertex_array = gl.create_vertex_array()?;
-        gl.bind_vertex_array(Some(&vertex_array));
-        gl.bind_buffer(Gl::ARRAY_BUFFER, Some(&gl.create_buffer()?));
-        gl.buffer_data_with_array_buffer_view(Gl::ARRAY_BUFFER, corners, Gl::STATIC_DRAW);
-        gl.bind_buffer(Gl::ELEMENT_ARRAY_BUFFER, Some(&gl.create_buffer()?));
-        // SAFETY: the view is copied before anything else can move this memory.
-        let view = unsafe { js_sys::Uint16Array::view(indices) };
-        gl.buffer_data_with_array_buffer_view(Gl::ELEMENT_ARRAY_BUFFER, &view, Gl::STATIC_DRAW);
+    pub fn new(gl: &Gl, numbers: &[f32], sizes: &[i32]) -> Result<Self, String> {
+        let create = || {
+            let corners = gl.create_vertex_array()?;
+            gl.bind_vertex_array(Some(&corners));
+            gl.bind_buffer(Gl::ARRAY_BUFFER, Some(&gl.create_buffer()?));
+            Some(corners)
+        };
+        let corners = create().ok_or("The graphics chip is out of memory.")?;
+        let copy = Float32Array::new_from_slice(numbers);
+        gl.buffer_data_with_array_buffer_view(Gl::ARRAY_BUFFER, &copy, Gl::STATIC_DRAW);
 
-        let stride = sizes.iter().sum::<i32>() * 4;
+        let each = sizes.iter().sum::<i32>();
         let mut offset = 0;
         for (index, size) in (0..).zip(sizes) {
             gl.enable_vertex_attrib_array(index);
-            gl.vertex_attrib_pointer_with_i32(index, *size, Gl::FLOAT, false, stride, offset);
+            gl.vertex_attrib_pointer_with_i32(index, *size, Gl::FLOAT, false, each * 4, offset);
             offset += size * 4;
         }
         gl.bind_vertex_array(None);
-        Some(Self {
-            vertex_array,
-            count: indices.len() as i32,
+        Ok(Self {
+            corners,
+            count: numbers.len() as i32 / each,
         })
+    }
+
+    pub fn draw(&self, gl: &Gl, mode: u32) {
+        gl.bind_vertex_array(Some(&self.corners));
+        gl.draw_arrays(mode, 0, self.count);
+        gl.bind_vertex_array(None);
     }
 }
 
-/// Uploads RGBA bytes laid out as in [`crate::sphere::CubeMap`]. `size` is the width of a face.
-pub fn cube_texture(gl: &Gl, size: usize, srgb: bool, data: &Uint8Array) -> Option<WebGlTexture> {
+/// An empty cube map with room for its smaller copies. `size` is the width of a side.
+pub fn cube(gl: &Gl, size: i32) -> Option<WebGlTexture> {
     let texture = gl.create_texture()?;
     gl.bind_texture(Gl::TEXTURE_CUBE_MAP, Some(&texture));
-    let format = if srgb { Gl::SRGB8_ALPHA8 } else { Gl::RGBA8 };
-    let levels = size.ilog2() + 1;
-    let width = size as i32;
-    gl.tex_storage_2d(Gl::TEXTURE_CUBE_MAP, levels as i32, format, width, width);
-
-    let mut start = 0;
-    for face in 0..6 {
-        for level in 0..levels {
-            let width = size as u32 >> level;
-            // It can only fail when the pixels do not fit, and they do.
-            let _ = gl
-                .tex_sub_image_2d_with_i32_and_i32_and_u32_and_type_and_array_buffer_view_and_src_offset(
-                    Gl::TEXTURE_CUBE_MAP_POSITIVE_X + face,
-                    level as i32,
-                    0,
-                    0,
-                    width as i32,
-                    width as i32,
-                    Gl::RGBA,
-                    Gl::UNSIGNED_BYTE,
-                    data,
-                    start,
-                );
-            start += width * width * 4;
-        }
-    }
+    let levels = size.ilog2() as i32 + 1;
+    gl.tex_storage_2d(Gl::TEXTURE_CUBE_MAP, levels, Gl::RGBA8, size, size);
     let set = |name, value: u32| gl.tex_parameteri(Gl::TEXTURE_CUBE_MAP, name, value as i32);
     set(Gl::TEXTURE_MIN_FILTER, Gl::LINEAR_MIPMAP_LINEAR);
     set(Gl::TEXTURE_MAG_FILTER, Gl::LINEAR);
     Some(texture)
+}
+
+/// Lets a program paint one side of cube maps, given as the places it writes to.
+pub fn paint_side(gl: &Gl, textures: [Option<&WebGlTexture>; 2], side: u32) {
+    let places = [Gl::COLOR_ATTACHMENT0, Gl::COLOR_ATTACHMENT1];
+    for (place, texture) in places.into_iter().zip(textures) {
+        let side = Gl::TEXTURE_CUBE_MAP_POSITIVE_X + side;
+        gl.framebuffer_texture_2d(Gl::FRAMEBUFFER, place, side, texture, 0);
+    }
+    write_to(gl, if textures[1].is_some() { 2 } else { 1 });
+}
+
+/// Sets how many of the attached textures the next program writes to.
+pub fn write_to(gl: &Gl, count: usize) {
+    let places = [Gl::COLOR_ATTACHMENT0, Gl::COLOR_ATTACHMENT1];
+    let list: js_sys::Array = places[..count]
+        .iter()
+        .map(|&one| JsValue::from(one))
+        .collect();
+    gl.draw_buffers(&list);
 }
