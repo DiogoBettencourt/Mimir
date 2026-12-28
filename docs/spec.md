@@ -85,6 +85,13 @@ The lore gives the games a reason and remembers their results.
 
 - Players create a campaign without code: its name, map, planets, factions and opening story.
 
+### Mission builder
+
+- Players create missions for their tabletop games without code, and lay out the terrain on the killzone board.
+- A library lists the terrain that the group owns, so that a mission uses pieces they can put on the table.
+- Players make their own pieces in a terrain builder. Simple shapes with a size are enough for a first version.
+- When it is built, and how missions reach a battle, is [to be decided](#to-be-decided).
+
 ### Look and feel
 
 - The visual design is still being chosen. The terminal look of the first plan is dropped. Planet scans, a boot-up screen and sound that can be muted are ideas to check against the new design.
@@ -92,7 +99,7 @@ The lore gives the games a reason and remembers their results.
 
 ## To be decided
 
-These were planned when Mimir also ran the gameplay. Each could stay, change into something about the story, or go.
+These were planned when Mimir also ran the gameplay. Each could stay, change into something about the story, or go. The mission builder stays, and only the rest of its row is open.
 
 | Feature | As it was planned |
 | --- | --- |
@@ -100,7 +107,7 @@ These were planned when Mimir also ran the gameplay. Each could stay, change int
 | Renown, achievements and bounties | Renown comes from playing, writing lore and hosting, and unlocks titles, banners and map icons. Players place and claim bounties. Any player can edit the values |
 | Fog of war | Planets stay hidden from players who have not scouted them. Scouting was an order, so this needs another way to discover planets |
 | Winning | Victory conditions, standings and a winner. Campaign templates set them: Conquest, Narrative, Nemesis, Invasion, Relic crusade and Escalation |
-| Missions for the tabletop | A [secret pool](../README.md#secret-pool) of missions, twists, secret objectives and Nemesis plans that the app draws from, a mission library, a builder and a generator. Mission types are assassination, sabotage, rescue, extraction, defence, boarding action and boss fight. A mission sets killzone, deployment zones, objective markers, turn limit, scoring, twists, event cards and consequences |
+| Missions for the tabletop | A [secret pool](../README.md#secret-pool) of missions, twists, secret objectives and Nemesis plans that the app draws from, a mission library and a generator, next to the [mission builder](#mission-builder). Mission types are assassination, sabotage, rescue, extraction, defence, boarding action and boss fight. A mission sets killzone, deployment zones, objective markers, turn limit, scoring, twists, event cards and consequences |
 | Effects on tabletop games | Planets and events that change the rules of a game played there |
 
 ## Data and rules
