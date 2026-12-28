@@ -252,6 +252,8 @@ details[open] { margin-bottom: 12px; }
   nav a:focus-visible { outline-offset: -4px; }
   nav .icon { display: block; }
   nav .phone { display: grid; }
+  /* There is no room for all of them. The overview and the teams lead there too. */
+  nav .wide { display: none; }
   nav [aria-current] { text-decoration: none !important; }
   .space { height: calc(40dvh + 56px); min-height: 300px; margin-top: -56px; }
   .space::after { background: linear-gradient(0deg, var(--ground), transparent 50px), linear-gradient(rgb(11 10 10 / 70%), transparent 70px); }

@@ -4,7 +4,8 @@ use gloo_net::http::{Request, Response};
 use serde::de::DeserializeOwned;
 use shared::{
     ApiError, Battle, BattleReport, Campaign, CampaignDetails, CampaignEdit, CampaignMap,
-    ErrorCode, GamePlan, JoinRequest, Joined, NewCampaign, NewInvite, OpenInvite, User,
+    ErrorCode, GamePlan, JoinRequest, Joined, NewCampaign, NewInvite, OpenInvite, Operative,
+    OperativeEdit, Team, TeamEdit, User,
 };
 
 /// Why a request has no result.
@@ -149,5 +150,45 @@ pub async fn confirm_battle(campaign: &str, seen: &Battle) -> Result<(), Problem
 
 pub async fn unconfirm_battle(campaign: &str, id: &str) -> Result<(), Problem> {
     let address = format!("{}/confirmation", battle(campaign, id));
+    send(Request::delete(&address).build()).await.map(|_| ())
+}
+
+pub async fn add_team(campaign: &str, team: &TeamEdit) -> Result<Team, Problem> {
+    read(Request::post(&format!("/api/campaigns/{campaign}/teams")).json(team)).await
+}
+
+pub async fn edit_team(campaign: &str, id: &str, team: &TeamEdit) -> Result<(), Problem> {
+    let address = format!("/api/campaigns/{campaign}/teams/{id}");
+    send(Request::put(&address).json(team)).await.map(|_| ())
+}
+
+pub async fn remove_team(campaign: &str, id: &str) -> Result<(), Problem> {
+    let address = format!("/api/campaigns/{campaign}/teams/{id}");
+    send(Request::delete(&address).build()).await.map(|_| ())
+}
+
+/// Adds an operative to a kill team.
+pub async fn add_operative(
+    campaign: &str,
+    team: &str,
+    operative: &OperativeEdit,
+) -> Result<Operative, Problem> {
+    let address = format!("/api/campaigns/{campaign}/teams/{team}/operatives");
+    read(Request::post(&address).json(operative)).await
+}
+
+pub async fn edit_operative(
+    campaign: &str,
+    id: &str,
+    operative: &OperativeEdit,
+) -> Result<(), Problem> {
+    let address = format!("/api/campaigns/{campaign}/operatives/{id}");
+    send(Request::put(&address).json(operative))
+        .await
+        .map(|_| ())
+}
+
+pub async fn remove_operative(campaign: &str, id: &str) -> Result<(), Problem> {
+    let address = format!("/api/campaigns/{campaign}/operatives/{id}");
     send(Request::delete(&address).build()).await.map(|_| ())
 }
