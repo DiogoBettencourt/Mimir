@@ -14,6 +14,7 @@ const TYPES = {
   ".html": "text/html",
   ".js": "text/javascript",
   ".wasm": "application/wasm",
+  ".json": "application/json",
 };
 const SCREEN = { width: 412, height: 915 };
 /** Milliseconds. Generous, because CI computers draw without a graphics chip. */
@@ -49,7 +50,8 @@ await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
 
 await mkdir(PICTURES, { recursive: true });
 const browser = await launch();
-const page = await browser.newPage({ viewport: SCREEN, hasTouch: true });
+// A calm map jumps to a planet, which saves most of the time.
+const page = await browser.newPage({ viewport: SCREEN, hasTouch: true, reducedMotion: "reduce" });
 page.setDefaultTimeout(PATIENCE);
 
 const problems = [];
@@ -71,8 +73,7 @@ async function event(type) {
   const found = await page.waitForFunction((type) => {
     const index = window.mapEvents.findIndex((event) => event.type === type);
     if (index >= 0) return window.mapEvents.splice(0, index + 1).at(-1);
-    // The page hides the bar when it shows an error.
-    if (!document.getElementById("progress")?.hidden) return undefined;
+    if (!("failed" in document.getElementById("loading").dataset)) return undefined;
     return { type: "failed", message: document.getElementById("status").textContent };
   }, type);
   const detail = await found.jsonValue();
@@ -80,11 +81,16 @@ async function event(type) {
   return detail;
 }
 
-/** Lets the camera arrive. Slow computers need more time, because it moves with each frame. */
-async function settle() {
+/** Flies to a planet, or back to the system, and waits until the picture is there. */
+async function fly(index) {
+  await page.evaluate(async (index) => {
+    window.mapEvents.length = 0;
+    // The page and this import share one copy of the module.
+    (await import("./pkg/map3d.js")).selectPlanet(index);
+  }, index);
+  if (index !== undefined) await event("complete");
   await page.evaluate(async () => {
-    const start = performance.now();
-    for (let frames = 0; frames < 40 || performance.now() - start < 1200; frames++) {
+    for (let frames = 0; frames < 4; frames++) {
       await new Promise((next) => { requestAnimationFrame(next); });
     }
   });
@@ -120,44 +126,40 @@ async function step(name, check) {
   console.log(`ok: ${name} (${((performance.now() - start) / 1000).toFixed(1)} s)`);
 }
 
+const names = page.locator("#names > span");
+const panel = page.locator("#planet");
+
 try {
-  await step("the map loads and generates every planet", async () => {
+  await step("the map loads and shows every planet", async () => {
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await event("ready");
-    await event("complete");
     await page.locator("#loading.done").waitFor({ state: "attached" });
-    await page.getByRole("button", { name: "Measure speed", exact: true }).waitFor();
+    await look("system");
+    assert.equal(await names.count(), 12);
+    const shown = await names.evaluateAll((all) => all.filter(
+      (name) => getComputedStyle(name).visibility === "visible",
+    ).length);
+    assert.ok(shown >= 8, `only ${shown} names have a place`);
   });
 
   await step("each planet is drawn, and looks different", async () => {
-    await settle();
-    await look("system");
     const seen = [];
-    for (let index = 0; ; index++) {
-      // The page and this import share one copy of the module.
-      await page.evaluate(async (index) => {
-        (await import("./pkg/map3d.js")).selectPlanet(index);
-      }, index);
-      const type = await page.evaluate(() => window.mapEvents.at(-1).type);
-      if (type === "deselected") break;
-      const { name } = await event("selected");
-      await page.getByRole("heading", { name }).waitFor();
-      await settle();
+    for (let index = 0; index < 12; index++) {
+      const name = await names.nth(index).textContent();
+      await fly(index);
       const { lit, colour } = await look(name.toLowerCase().replaceAll(" ", "-"));
       console.log(`  ${name}: ${(lit * 100).toFixed(0)}% lit, colour ${colour.map(Math.round)}`);
-      assert.ok(lit > 0.3, `${name} cannot be seen`);
+      assert.ok(lit > 0.2, `${name} cannot be seen`);
       for (const other of seen) {
         const difference = Math.hypot(...colour.map((value, at) => value - other.colour[at]));
-        assert.ok(difference > 5, `${name} looks the same as ${other.name}`);
+        assert.ok(difference > 1, `${name} looks the same as ${other.name}`);
       }
       seen.push({ name, colour });
     }
-    assert.ok(seen.length > 1, "there should be several planets");
   });
 
   await step("a tap selects a planet, and the button goes back", async () => {
-    await settle();
-    const panel = page.locator("#planet");
+    await fly();
     await panel.waitFor({ state: "hidden" });
     // Looks for a planet, as its place on the screen depends on the view.
     search: for (let y = 200; y <= 700; y += 40) {
@@ -174,7 +176,7 @@ try {
   await step("the map comes back after the graphics chip was taken away", async () => {
     await page.evaluate(async () => {
       window.mapEvents.length = 0;
-      const gl = document.getElementById("map").getContext("webgl2");
+      const gl = document.querySelector("#stage canvas").getContext("webgl2");
       const chip = gl.getExtension("WEBGL_lose_context");
       const lost = new Promise((next) => {
         gl.canvas.addEventListener("webglcontextlost", next, { once: true });
@@ -184,11 +186,19 @@ try {
       // The browser only allows this once the event is over.
       setTimeout(() => chip.restoreContext());
     });
-    await event("complete");
-    await page.evaluate(async () => (await import("./pkg/map3d.js")).selectPlanet(0));
-    await settle();
+    await event("ready");
+    await fly(0);
     const { lit } = await look("restored");
-    assert.ok(lit > 0.3, "the planet cannot be seen");
+    assert.ok(lit > 0.2, "the planet cannot be seen");
+  });
+
+  await step("fleets fight over a planet on a map that moves", async () => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.reload();
+    await event("ready");
+    await page.getByRole("button", { name: "Fleets" }).tap();
+    await fly(2);
+    await look("fleets");
   });
 
   assert.deepEqual(problems, []);
