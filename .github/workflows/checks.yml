@@ -16,8 +16,39 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  changes:
+    name: Needed checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      rust: ${{ steps.needed.outputs.rust }}
+      map: ${{ steps.needed.outputs.map }}
+      server: ${{ steps.needed.outputs.server }}
+      web: ${{ steps.needed.outputs.web }}
+      dependencies: ${{ steps.needed.outputs.dependencies }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Also the commit before, which is the main branch in a pull request.
+          fetch-depth: 2
+      # Compares the whole pull request with main, not only its last commit. The main branch itself
+      # always gets every check, in case the rules in the script miss something.
+      - name: Choose the checks that the changed files need
+        id: needed
+        shell: bash # Also fails when only the script in the pipe does.
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+          else
+            files="(everything)"
+          fi
+          .github/needed-checks.sh <<< "$files" | tee --append "$GITHUB_OUTPUT"
+
   rust:
     name: Formatting, Clippy and tests
+    needs: changes
+    if: ${{ needs.changes.outputs.rust == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -46,6 +77,8 @@ jobs:
 
   map:
     name: Map build, size and browser test
+    needs: changes
+    if: ${{ needs.changes.outputs.map == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -89,6 +122,8 @@ jobs:
 
   server:
     name: Server
+    needs: changes
+    if: ${{ needs.changes.outputs.server == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -116,6 +151,8 @@ jobs:
 
   web:
     name: Web app build and browser test
+    needs: changes
+    if: ${{ needs.changes.outputs.web == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -148,6 +185,8 @@ jobs:
 
   dependencies:
     name: Dependencies
+    needs: changes
+    if: ${{ needs.changes.outputs.dependencies == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -172,6 +211,7 @@ jobs:
             cargo deny --locked check advisories
           fi
 
+  # Always runs, because removing any file can break a link.
   files:
     name: Workflows and links
     runs-on: ubuntu-24.04
@@ -196,7 +236,7 @@ jobs:
         run: actionlint
       - name: Check the scripts for mistakes
         if: ${{ !cancelled() }}
-        run: shellcheck .github/install.sh
+        run: shellcheck .github/*.sh
       - name: Check the workflows for security problems
         if: ${{ !cancelled() }}
         run: zizmor --offline --min-severity medium .github
@@ -209,15 +249,19 @@ jobs:
   all:
     name: All checks
     if: ${{ always() }}
-    needs: [rust, map, server, web, dependencies, files]
+    needs: [changes, rust, map, server, web, dependencies, files]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
-      - name: Check that everything passed
+      # A skipped job only counts as passed when the changed files did not need it.
+      - name: Check that everything needed passed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "$RESULTS"
-          for result in $RESULTS; do
-            [ "$result" = success ] || exit 1
-          done
+          jq --raw-output 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq --exit-status '
+            .changes.outputs as $needed
+            | to_entries
+            | all(.value.result == "success"
+                or (.value.result == "skipped" and $needed[.key] == "false"))
+          ' <<< "$NEEDS"

@@ -125,7 +125,7 @@ cargo test --workspace
 The [server](api/README.md#test) and the [interface](web/README.md#test) have tests of their own, which run them in Cloudflare's local runtime and in a browser.
 
 
-The rules belong in `shared` so that they can be tested without a browser or a Cloudflare account. GitHub Actions runs these checks on every pull request:
+The rules belong in `shared` so that they can be tested without a browser or a Cloudflare account. GitHub Actions runs these checks on every pull request, but skips the ones that the changed files cannot affect:
 
 | Check | What it catches |
 | --- | --- |
@@ -135,7 +135,9 @@ The rules belong in `shared` so that they can be tested without a browser or a C
 | Web app build and browser test | An interface that does not build together with the map, or fails its [tests](web/README.md#test) |
 | Dependencies | Licences that do not fit, unknown sources and, when dependencies change, known vulnerabilities. The rules are in [`deny.toml`](deny.toml) |
 | Workflows and links | Mistakes and security problems in the workflows, and broken links between these documents |
-| All checks | Passes only if all of the above did. It is the only one that the `Main` ruleset needs to require, so add new jobs of the [Checks workflow](.github/workflows/checks.yml) to its `needs` list |
+| All checks | Passes only if all of the above passed or were not needed. It is the only one that the `Main` ruleset needs to require, so add new jobs of the [Checks workflow](.github/workflows/checks.yml) to its `needs` list |
+
+The rules for what each file needs are in [`needed-checks.sh`](.github/needed-checks.sh). A change to the documents only checks links, for example, and a change to `shared` builds the server, the map and the web app. Files without a rule, workflows, `Cargo.lock` and every `Cargo.toml` need all checks. The main branch always gets all of them.
 
 Every Monday, the [Weekly checks](.github/workflows/weekly.yml) look for new vulnerabilities and test the map in Firefox and in WebKit, the engine of Safari. Dependabot suggests updates once a month.
 
