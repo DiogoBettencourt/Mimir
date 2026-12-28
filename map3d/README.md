@@ -40,7 +40,7 @@ The map skips frames on fast screens to save battery, so a 120 Hz screen shows 6
 
 | Target | Limit | State |
 | --- | --- | --- |
-| Speed | At least 30 frames per second on the test phone, a Nothing Phone 2a in its Android browser | Met on an Android phone, in an app's web view, on 28 December 2026: 59 on average and 30 during the slowest 1% of frames. This was a campaign's map with fleets, at 723×637 pixels. In the browser itself, last measured on 24 December 2026, before the redraw: 60 |
+| Speed | At least 30 frames per second on the test phone, a Nothing Phone 2a in its Android browser | Met on an Android phone, in an app's web view, on 28 December 2026: 59 on average and 30 during the slowest 1% of frames. This was a campaign's map with fleets, at 723×637 pixels. On the full screen, at 723×1157 pixels, 54 and 22, measured before the names stopped being painted again for every frame. In the browser itself, last measured on 24 December 2026, before the redraw: 60 |
 | Size | Everything the map downloads under 300 kB in total, and every hosted file under Cloudflare's 25 MiB | Met: 277 kB |
 
 Sizes on 28 December 2026, after the [build steps](#build) below:
@@ -49,7 +49,7 @@ Sizes on 28 December 2026, after the [build steps](#build) below:
 | --- | --- | --- |
 | `pkg/map3d_bg.wasm` | 228,680 bytes | 92 kB |
 | `pkg/map3d.js` | 36,936 bytes | 8 kB |
-| `index.html` | 8,560 bytes | 3 kB |
+| `index.html` | 8,584 bytes | 3 kB |
 | `sample.json` | 2,664 bytes | 1 kB |
 | `load.js` | 500 bytes | 1 kB |
 
