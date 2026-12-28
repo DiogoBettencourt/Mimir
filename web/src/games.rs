@@ -92,8 +92,8 @@ pub fn history(open: Open, deeds: &Deeds) -> Vec<impl IntoView + use<>> {
     games.collect()
 }
 
-/// What an operative did in a game, such as `2 kills, taken out. Lost an eye`.
-pub fn did(fighter: &Fighter) -> String {
+/// What an operative did in a game, such as `2 kills, taken out`.
+fn did(fighter: &Fighter) -> String {
     let fate = match fighter.fate {
         Fate::Standing => "still standing",
         Fate::TakenOut => "taken out",
@@ -103,10 +103,7 @@ pub fn did(fighter: &Fighter) -> String {
         0 => "No kills".to_owned(),
         kills => count(kills as usize, "kill"),
     };
-    match fighter.scar.is_empty() {
-        true => format!("{kills}, {fate}"),
-        false => format!("{kills}, {fate}. {}", fighter.scar),
-    }
+    format!("{kills}, {fate}")
 }
 
 /// Who fought in a game, or nothing if nobody wrote it down.
@@ -118,7 +115,11 @@ fn fighters(open: Open, battle: &Battle) -> Option<AnyView> {
         let team = open.team(&one.team_id)?;
         let emblem = side(open, &team.faction_id, None).emblem;
         let address = open.address(&format!("/operatives/{}", one.id));
-        let (name, did) = (full_name(one), did(fighter));
+        let name = full_name(one);
+        let did = match fighter.scar.is_empty() {
+            true => did(fighter),
+            false => format!("{}. {}", did(fighter), fighter.scar),
+        };
         Some(view! {
             <li>
                 <A href=address attr:class="row">
