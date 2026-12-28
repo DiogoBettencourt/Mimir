@@ -574,7 +574,7 @@ test("a player fills a kill team with operatives, and writes about them", async 
   };
   await page.getByRole("button", { name: "Save" }).tap();
   await heading("Vesna “Wick”", 1).waitFor();
-  assert.deepEqual(edit, { name: "Vesna", nickname: "Wick", role: "Sniper", story: "She never sleeps." });
+  assert.deepEqual(edit, { name: "Vesna", nickname: "Wick", role: "Sniper", story: "She never sleeps.", profile_id: null });
   await page.getByText("She never sleeps.").waitFor();
   await inspect("operative");
 
@@ -587,6 +587,296 @@ test("a player fills a kill team with operatives, and writes about them", async 
   await heading("The Lamplighters", 1).waitFor();
   await page.goto(`${address}/campaigns/war/operatives/vesna`);
   await page.getByText("This campaign has no such operative.").waitFor();
+  assert.deepEqual(problems, []);
+});
+
+const SHEET = { id: "sheet", owner_id: "user", name: "Lamp keepers", revision: 1, created_at: 1_798_000_000, updated_at: 1_798_000_000, removed_at: null };
+// Made up, as everything here.
+const LIGHT = { id: "light", kind: "ability", name: "Light", cost: "", text: "Friends nearby see in the dark.", page: "" };
+const GLARE = { id: "glare", kind: "weapon", name: "Glare", cost: "", text: "Whoever is hit looks away.", page: "" };
+const OIL = { id: "oil", kind: "ploy", name: "More oil", cost: "1 CP", text: "Light one lamp again.\nIt burns until the end.", page: "p. 7" };
+const WICKS = { id: "wicks", kind: "equipment", name: "Spare wicks", cost: "", text: "", page: "" };
+const LONG_LAMP = { name: "Long lamp", attacks: 4, hit: 3, damage: 2, critical: 5, note: "Too bright", rules: ["glare"] };
+const SNIPER = {
+  id: "sniper", name: "Sniper", wounds: 9, actions: 2, movement: 6, save: 4, weapons: [LONG_LAMP], rules: ["light"], page: "p. 4",
+};
+const CONTENT = { operatives: [SNIPER, { id: "stoker", name: "Stoker" }], rules: [LIGHT, GLARE, OIL, WICKS] };
+
+/** Puts a sheet into the stand-in, and keeps what the app saves. */
+function serveSheet(content = CONTENT, sheet = SHEET, teams = []) {
+  const owner = { id: sheet.owner_id, name: sheet.owner_id === "user" ? "Ansel" : "Bram" };
+  const saved = [];
+  let now = { ...sheet, content: JSON.stringify(content) };
+  const summary = () => {
+    const { operatives = [], rules = [] } = JSON.parse(now.content);
+    return { ...now, content: undefined, owner_name: owner.name, operatives: operatives.length, rules: rules.length };
+  };
+  api["GET sheets"] = (response) => send(response, 200, [summary()]);
+  api["GET sheets/sheet"] = (response) => send(response, 200, { sheet: now, owner, teams });
+  api["PUT sheets/sheet"] = async (response, request) => {
+    const edit = await bodyOf(request);
+    if (edit.revision !== now.revision) return send(response, 409, { code: "conflict", message: "This sheet was changed in the meantime." });
+    saved.push(edit);
+    now = { ...now, name: edit.name, content: JSON.stringify(edit.content), revision: now.revision + 1 };
+    return send(response, 200, now);
+  };
+  /** As if it was changed on another device. */
+  const change = (content) => { now = { ...now, content: JSON.stringify(content), revision: now.revision + 1 }; };
+  return { saved, change };
+}
+
+test("a player starts a sheet and fills in an operative", async () => {
+  api["GET sheets"] = (response) => send(response, 200, []);
+  await page.goto(address);
+  await page.getByRole("link", { name: "Stats and rules" }).tap();
+  await heading("Stats and rules", 1).waitFor();
+  await inspect("sheets-empty");
+  let started;
+  api["POST sheets"] = async (response, request) => {
+    started = await bodyOf(request);
+    send(response, 200, { ...SHEET, content: "{}" });
+  };
+  const { saved } = serveSheet({});
+  await page.getByLabel("Name of the kill team").fill("Lamp keepers");
+  await page.getByRole("button", { name: "Start this sheet" }).tap();
+  await heading("Lamp keepers", 1).waitFor();
+  assert.deepEqual(started, { name: "Lamp keepers", copy_of: null });
+  await inspect("sheet-empty");
+
+  await page.getByRole("link", { name: "Add an operative" }).tap();
+  await page.getByLabel("Name", { exact: true }).fill("Sniper");
+  await page.getByLabel("Wounds").fill("9");
+  await page.getByLabel("Save", { exact: true }).fill("4+");
+  await page.getByRole("button", { name: "Add a weapon" }).tap();
+  const weapon = page.getByRole("group", { name: "New weapon" });
+  await weapon.getByLabel("Name", { exact: true }).fill("Long lamp");
+  const lamp = page.getByRole("group", { name: "Long lamp" });
+  await lamp.getByLabel("Attacks").fill("4");
+  await lamp.getByLabel("Hits on").fill("3");
+  await lamp.getByText("Weapon rules that others can have too").tap();
+  await lamp.getByRole("button", { name: "Write a weapon rule" }).tap();
+  await lamp.getByLabel("Name", { exact: true }).nth(1).fill("Glare");
+  await lamp.getByLabel("What it does").fill("Whoever is hit looks away.");
+  await page.getByRole("button", { name: "Write an ability" }).tap();
+  await inspect("edit-profile");
+  // A second one was started by mistake.
+  await page.getByRole("button", { name: "Leave it out" }).last().tap();
+  await page.getByRole("button", { name: "Save and add another" }).tap();
+  await page.waitForFunction(() => location.search.startsWith("?after="));
+  assert.equal(await page.getByLabel("Name", { exact: true }).inputValue(), "");
+  const [{ content: { operatives: [one], rules: [glare] } }] = saved;
+  assert.deepEqual({ ...glare, id: "glare" }, GLARE);
+  assert.deepEqual({ ...one, id: "sniper" }, {
+    ...SNIPER, actions: null, movement: null, rules: [], page: "",
+    weapons: [{ ...LONG_LAMP, damage: null, critical: null, note: "", rules: [glare.id] }],
+  });
+
+  // The next one can start from a weapon that is there already.
+  await page.getByLabel("Name", { exact: true }).fill("Scout");
+  await page.getByLabel("Next weapon").selectOption("Long lamp");
+  await page.getByRole("button", { name: "Add a weapon" }).tap();
+  assert.equal(await lamp.getByLabel("Attacks").inputValue(), "4");
+  await page.getByRole("button", { name: "Save", exact: true }).tap();
+  await heading("Scout", 1).waitFor();
+  await page.getByText("4 attacks, hits on 3+").waitFor();
+  assert.deepEqual(saved[1].content.operatives[1].weapons, one.weapons);
+  assert.equal(saved[1].content.rules.length, 1);
+  assert.deepEqual(problems, []);
+});
+
+test("a player changes what is in a sheet", async () => {
+  const { saved, change } = serveSheet();
+  await page.goto(`${address}/sheets/sheet`);
+  await page.getByRole("link", { name: "Sniper 9 wounds, 1 weapon" }).waitFor();
+  await page.getByText("Light one lamp again.").waitFor();
+  await inspect("sheet");
+  await page.getByRole("link", { name: "Sniper" }).tap();
+  await heading("Sniper", 1).waitFor();
+  await page.getByText("4 attacks, hits on 3+, damage 2, critical 5").waitFor();
+  await inspect("profile");
+
+  // A copy has everything but the name.
+  await page.getByRole("link", { name: "Copy to a new operative" }).tap();
+  await page.getByLabel("Name", { exact: true }).first().fill("Lookout");
+  await page.getByLabel("Wounds").fill("8");
+  assert.ok(await page.getByRole("checkbox", { name: "Light" }).isChecked());
+  await page.getByRole("button", { name: "Save", exact: true }).tap();
+  await heading("Lookout", 1).waitFor();
+  const copy = saved[0].content.operatives[2];
+  assert.deepEqual({ ...copy, id: "sniper" }, { ...SNIPER, name: "Lookout", wounds: 8 });
+  assert.notEqual(copy.id, "sniper");
+
+  // A rule is given to several operatives at once.
+  await page.getByRole("link", { name: "Lamp keepers" }).tap();
+  await page.getByRole("link", { name: "Add a unique action" }).tap();
+  await heading("Add a unique action", 1).waitFor();
+  await page.getByLabel("Name", { exact: true }).fill("Signal");
+  await page.getByLabel("Cost").fill("1 AP");
+  await page.getByRole("checkbox", { name: "Sniper" }).tap();
+  await page.getByRole("checkbox", { name: "Stoker" }).tap();
+  await inspect("edit-rule");
+  await page.getByRole("button", { name: "Save" }).tap();
+  await page.getByRole("link", { name: "Edit Signal" }).waitFor();
+  const last = () => saved.at(-1).content;
+  const signal = last().rules.at(-1);
+  assert.deepEqual({ ...signal, id: "" }, { id: "", kind: "action", name: "Signal", cost: "1 AP", text: "", page: "" });
+  assert.deepEqual(last().operatives.map(({ rules }) => rules.includes(signal.id)), [true, true, false]);
+
+  // Another device added something meanwhile, which stays.
+  await page.getByRole("link", { name: "Edit More oil" }).tap();
+  const added = { ...WICKS, id: "added", name: "Added elsewhere" };
+  change({ ...last(), rules: [...last().rules, added] });
+  await page.getByLabel("Cost").fill("2 CP");
+  await page.getByRole("button", { name: "Save" }).tap();
+  await page.getByText("Added elsewhere").waitFor();
+  await page.getByText("2 CP · Book: p. 7").waitFor();
+  // The same rule was changed there too, so the player has to look at it first.
+  await page.getByRole("link", { name: "Edit More oil" }).tap();
+  change({ ...last(), rules: last().rules.map((rule) => (rule.id === "oil" ? { ...rule, cost: "3 CP" } : rule)) });
+  await page.getByLabel("Cost").fill("0 CP");
+  await page.getByRole("button", { name: "Save" }).tap();
+  await page.getByRole("alert").getByText("changed in the meantime").waitFor();
+
+  await page.goto(`${address}/sheets/sheet/edit-rule?rule=light`);
+  await page.getByRole("button", { name: "Remove this rule" }).tap();
+  await page.getByRole("button", { name: "Yes, remove it" }).tap();
+  await heading("Lamp keepers", 1).waitFor();
+  assert.ok(!last().rules.some(({ id }) => id === "light"));
+  await page.goto(`${address}/sheets/sheet/edit-rule?rule=light`);
+  await heading("Not found", 1).waitFor();
+  assert.deepEqual(problems, []);
+});
+
+test("a sheet can be renamed, brought back to an earlier version, and removed", async () => {
+  const { saved } = serveSheet();
+  await page.goto(`${address}/sheets/sheet`);
+  await page.getByLabel("Name", { exact: true }).fill("Keepers");
+  await page.getByRole("button", { name: "Rename" }).tap();
+  await heading("Keepers", 1).waitFor();
+  assert.deepEqual(saved[0].name, "Keepers");
+  api["GET sheets/sheet/versions"] = (response) =>
+    send(response, 200, [{ revision: 1, name: "Lamp keepers", updated_at: 1_798_000_000, operatives: 2, rules: 4 }]);
+  await page.getByRole("link", { name: "Earlier versions" }).tap();
+  await page.getByText("Lamp keepers, 2 operatives and 4 rules").waitFor();
+  await inspect("versions");
+  api["POST sheets/sheet/versions/1/restore"] = (response) =>
+    send(response, 200, { ...SHEET, revision: 3, content: JSON.stringify(CONTENT) });
+  await page.getByRole("button", { name: "Go back to" }).tap();
+  await heading("Lamp keepers", 1).waitFor();
+
+  const refused = { code: "conflict", message: "A kill team still uses this sheet." };
+  api["DELETE sheets/sheet"] = (response) => send(response, 409, refused);
+  await page.getByRole("button", { name: "Remove this sheet" }).tap();
+  await page.getByRole("button", { name: "Yes, remove it" }).tap();
+  await page.getByRole("alert").getByText(refused.message).waitFor();
+  api["DELETE sheets/sheet"] = (response) => {
+    serveSheet(CONTENT, { ...SHEET, removed_at: 1_798_000_001 });
+    response.writeHead(204).end();
+  };
+  await page.getByRole("button", { name: "Yes, remove it" }).tap();
+  await heading("Removed", 2).waitFor();
+  await inspect("sheets-removed");
+  api["POST sheets/sheet/restore"] = (response) => {
+    serveSheet();
+    response.writeHead(204).end();
+  };
+  await page.getByRole("button", { name: "Bring back Lamp keepers" }).tap();
+  await heading("Lamp keepers", 1).waitFor();
+  assert.deepEqual(problems, []);
+});
+
+test("a player reads the sheet of a friend, and copies it", async () => {
+  serveSheet(CONTENT, { ...SHEET, owner_id: "other" }, [{ campaign_id: "war", campaign_name: "Ember war", team_id: "rust", team_name: "Ninth Cog" }]);
+  await page.goto(`${address}/sheets`);
+  await heading("From friends", 2).waitFor();
+  await inspect("sheets");
+  await page.getByRole("link", { name: "Lamp keepers By Bram, 2 operatives and 4 rules" }).tap();
+  await page.getByText("Filled in by Bram").waitFor();
+  await page.getByRole("link", { name: "Ninth Cog Ember war" }).waitFor();
+  assert.equal(await page.getByRole("link", { name: /Edit|Add/ }).count(), 0);
+  await inspect("sheet-friend");
+  await page.getByRole("link", { name: "Sniper" }).tap();
+  await heading("Sniper", 1).waitFor();
+  assert.equal(await page.getByRole("link", { name: "Edit" }).count(), 0);
+  await page.goto(`${address}/sheets/sheet/edit-operative?operative=sniper`);
+  await heading("Not found", 1).waitFor();
+  await page.getByRole("link", { name: "Go to the sheet" }).tap();
+  let copied;
+  api["GET sheets/copy"] = (response) => send(response, 200, { sheet: { ...SHEET, id: "copy", name: "Mine now", content: "{}" }, owner: { id: "user", name: "Ansel" }, teams: [] });
+  api["POST sheets"] = async (response, request) => {
+    copied = await bodyOf(request);
+    send(response, 200, { ...SHEET, id: "copy", content: "{}" });
+  };
+  await page.getByRole("button", { name: "Copy this sheet" }).tap();
+  await heading("Mine now", 1).waitFor();
+  assert.deepEqual(copied, { name: "Lamp keepers (copy)", copy_of: "sheet" });
+  assert.deepEqual(problems, []);
+});
+
+test("a team uses a sheet, and its operatives have their stats", async () => {
+  serveSheet();
+  serveTeams([TEAM], [VESNA]);
+  await page.goto(`${address}/campaigns/war/teams/lamps`);
+  await page.getByRole("link", { name: "Add stats and rules" }).tap();
+  await page.getByRole("radio", { name: "Lamp keepers By Ansel" }).tap();
+  await inspect("choose-sheet");
+  let chosen;
+  const team = { ...TEAM, sheet_id: "sheet" };
+  api["PUT campaigns/war/teams/lamps/sheet"] = async (response, request) => {
+    chosen = await bodyOf(request);
+    serveTeams([team], [{ ...VESNA, profile_id: "sniper" }, { ...VESNA, id: "osk", name: "Osk", role: "Cook" }]);
+    send(response, 200, { ...SHEET, content: JSON.stringify(CONTENT) });
+  };
+  await page.getByRole("button", { name: "Use this" }).tap();
+  await heading("The Lamplighters", 1).waitFor();
+  assert.deepEqual(chosen, { sheet_id: "sheet" });
+  await page.getByText("Light one lamp again.").waitFor();
+  await heading("Equipment", 2).waitFor();
+  assert.equal(await page.getByText("Friends nearby see in the dark.").count(), 0);
+  await inspect("team-rules");
+  await page.getByRole("link", { name: "Vesna Sniper" }).tap();
+  await heading("Stats and rules", 2).waitFor();
+  await page.locator("dl.stats").getByText("4+").waitFor();
+  await page.getByText("Friends nearby see in the dark.").waitFor();
+  await page.getByText("Whoever is hit looks away.").waitFor();
+  await inspect("operative-rules");
+
+  // One that has no entry yet gets one by hand.
+  await page.goto(`${address}/campaigns/war/operatives/osk`);
+  await page.getByText("has no entry called like this role or name").waitFor();
+  await page.getByRole("link", { name: "Edit or write more" }).tap();
+  await page.getByLabel("Stats and rules").selectOption("Stoker");
+  let edit;
+  api["PUT campaigns/war/operatives/osk"] = async (response, request) => {
+    edit = await bodyOf(request);
+    response.writeHead(204).end();
+  };
+  await page.getByRole("button", { name: "Save" }).tap();
+  await heading("Osk", 1).waitFor();
+  assert.equal(edit.profile_id, "stoker");
+  // The form has the entry of someone who is linked already.
+  await page.goto(`${address}/campaigns/war/edit-operative?operative=vesna`);
+  await page.waitForFunction(() => document.querySelector("#profile")?.value === "sniper");
+
+  // A new sheet leads to filling it in.
+  await page.goto(`${address}/campaigns/war/team-sheet?team=lamps`);
+  assert.ok(await page.getByRole("radio", { name: "Lamp keepers By Ansel" }).isChecked());
+  await page.getByRole("radio", { name: "A new one" }).tap();
+  await page.getByRole("button", { name: "Use this" }).tap();
+  await page.getByText("Only names are needed.").waitFor();
+  assert.deepEqual(chosen, { sheet_id: null });
+
+  let left = false;
+  api["DELETE campaigns/war/teams/lamps/sheet"] = (response) => {
+    left = true;
+    serveTeams([TEAM], [VESNA]);
+    response.writeHead(204).end();
+  };
+  await page.goto(`${address}/campaigns/war/team-sheet?team=lamps`);
+  await page.getByRole("radio", { name: "None" }).tap();
+  await page.getByRole("button", { name: "Use this" }).tap();
+  await page.getByRole("link", { name: "Add stats and rules" }).waitFor();
+  assert.ok(left);
   assert.deepEqual(problems, []);
 });
 
