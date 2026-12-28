@@ -799,6 +799,9 @@ test("a player starts a campaign from the ready-made map", async () => {
   assert.deepEqual(sizes, { factions: 4, systems: 1, planets: 12, routes: 0 });
   const held = map.planets.filter(({ controller_id }) => controller_id);
   assert.equal(held.length, 8);
+  // Factions get their emblems by their order.
+  assert.deepEqual(map.factions.map(({ name }) => name), ["Ashen Concord", "Lantern Host", "Rust Synod", "Thornborn"]);
+  assert.deepEqual([map.planets[0].name, map.planets[11].name], ["Anvil Mourn", "Last Rime"]);
   // A second campaign gets things of its own.
   const other = await read(`campaigns/${await started("Another", cookies.ansel)}/map`, cookies.ansel);
   assert.ok(!map.planets.some(({ id }) => other.planets.some((planet) => planet.id === id)));
