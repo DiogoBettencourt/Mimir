@@ -49,8 +49,10 @@ Any player can do this with the codes that lead into no campaign, also with thos
 | --- | --- |
 | `GET /api/campaigns` | The campaigns that the player is in |
 | `POST /api/campaigns` | The new campaign. Takes `{"name":"…","description":"…"}`, and fills the campaign with the starter map from [`shared`](../shared/README.md) |
-| `GET /api/campaigns/<id>` | The campaign and its players |
+| `GET /api/campaigns/<id>` | The campaign, its players and its next game, if there is one |
 | `PATCH /api/campaigns/<id>` | Nothing. Changes the `name`, the `description` or both |
+| `PUT /api/campaigns/<id>/next-game` | Nothing. Plans the next game or changes the plan. Takes `{"planet_id":"…","side_a_id":"…","side_b_id":"…"}`, where the sides are two factions |
+| `DELETE /api/campaigns/<id>/next-game` | Nothing. Calls the next game off |
 | `GET /api/campaigns/<id>/map` | Factions, systems, planets and routes |
 | `GET /api/campaigns/<id>/lore` | The lore entries that the player may see, without their texts |
 | `GET /api/campaigns/<id>/lore/<id>` | One lore entry |

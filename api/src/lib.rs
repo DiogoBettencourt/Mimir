@@ -10,6 +10,7 @@ mod cookie;
 mod debug;
 mod discord;
 mod error;
+mod game;
 mod invite;
 mod secret;
 mod session;
@@ -111,6 +112,8 @@ async fn for_member(
         (Method::Delete, ["invites", id]) => {
             invite::cancel(database, Some(member.campaign_id()), id).await
         }
+        (Method::Put, ["next-game"]) => game::plan(request, database, member).await,
+        (Method::Delete, ["next-game"]) => game::call_off(database, member).await,
         (Method::Get, ["map"]) => campaign::map(database, member).await,
         (Method::Get, ["lore"]) => Ok(Response::from_json(&member.lore(database).await?)?),
         (Method::Get, ["lore", id]) => Ok(Response::from_json(

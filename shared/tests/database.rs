@@ -166,6 +166,16 @@ fn guess() -> InviteGuess {
     }
 }
 
+fn next_game() -> NextGame {
+    NextGame {
+        id: "game".into(),
+        campaign_id: "campaign".into(),
+        planet_id: "planet".into(),
+        side_a_id: "faction".into(),
+        side_b_id: "rival".into(),
+    }
+}
+
 fn change() -> Change {
     Change {
         number: 1,
@@ -190,6 +200,13 @@ fn filled() -> Script {
     script.insert("campaigns", &campaign("elsewhere"));
     script.insert("memberships", &membership());
     script.insert("factions", &faction());
+    script.insert(
+        "factions",
+        &Faction {
+            id: "rival".into(),
+            ..faction()
+        },
+    );
     script.insert("systems", &system("system-1", "campaign"));
     script.insert("systems", &system("system-2", "campaign"));
     script.insert("systems", &system("system-3", "elsewhere"));
@@ -200,6 +217,7 @@ fn filled() -> Script {
     script.insert("invites", &invite());
     script.insert("invite_guesses", &guess());
     script.insert("changes", &change());
+    script.insert("next_games", &next_game());
     script
 }
 
@@ -229,6 +247,7 @@ fn records_match_the_tables() {
         "invites",
         "invite_guesses",
         "changes",
+        "next_games",
     ];
     for table in tables {
         script.add(
@@ -254,6 +273,7 @@ fn records_match_the_tables() {
     assert_same(row(9), &invite());
     assert_same(row(10), &guess());
     assert_same(row(11), &change());
+    assert_same(row(12), &next_game());
 
     // A new table needs a record here too.
     let existing: BTreeSet<_> = results
@@ -356,6 +376,29 @@ fn the_database_refuses_broken_records() {
                 code_hash: "other".into(),
                 used_at: None,
                 ..invite()
+            },
+        );
+    });
+    // A campaign has one next game, between two sides.
+    refuse("UNIQUE", &|s| {
+        s.insert(
+            "next_games",
+            &NextGame {
+                id: "second".into(),
+                ..next_game()
+            },
+        );
+    });
+    refuse("CHECK", &|s| {
+        s.add("UPDATE next_games SET side_b_id = side_a_id", vec![]);
+    });
+    refuse("FOREIGN KEY", &|s| {
+        s.insert(
+            "next_games",
+            &NextGame {
+                id: "elsewhere".into(),
+                campaign_id: "elsewhere".into(),
+                ..next_game()
             },
         );
     });

@@ -1,6 +1,6 @@
 //! Changes to campaigns, the log of them, and undoing them.
 //!
-//! Every change goes through [`edit`] or [`apply`], which write it to the log in the same
+//! Every change goes through [`add`], [`edit`], [`remove`] or [`undo`], which write it to the log in the same
 //! transaction. Never change a campaign's tables in another way.
 
 use crate::access::Member;
@@ -54,6 +54,7 @@ fn table(kind: ChangeKind) -> &'static str {
         ChangeKind::Planet => "planets",
         ChangeKind::Route => "routes",
         ChangeKind::LoreEntry => "lore_entries",
+        ChangeKind::NextGame => "next_games",
     }
 }
 
@@ -104,6 +105,30 @@ pub async fn edit(
         return Ok(());
     }
     apply(database, member, (kind, id), Some(old), Some(new), None).await
+}
+
+/// Adds a record. Its fields are the columns of its table.
+pub async fn add(
+    database: &D1Database,
+    member: &Member,
+    kind: ChangeKind,
+    id: &str,
+    record: Row,
+) -> Result<()> {
+    apply(database, member, (kind, id), None, Some(record), None).await
+}
+
+/// Removes a record. Check first that the member may see it.
+pub async fn remove(
+    database: &D1Database,
+    member: &Member,
+    kind: ChangeKind,
+    id: &str,
+) -> Result<()> {
+    let old = row(database, member, kind, id)
+        .await?
+        .ok_or_else(error::not_found)?;
+    apply(database, member, (kind, id), Some(old), None, None).await
 }
 
 /// Changes a row from `old` to `new` and logs it. Without `old` it adds the row, and without
@@ -191,7 +216,7 @@ async fn apply(
         Ok(done) => done,
         Err(error) if error.to_string().contains("constraint failed") => {
             return Err(error::conflict(
-                "Something else on the map or in the codex still uses this, or it needs something that is gone.",
+                "Something else in the campaign still uses this or takes its place, or it needs something that is gone.",
             ));
         }
         Err(error) => return Err(error.into()),

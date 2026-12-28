@@ -10,6 +10,7 @@ pub enum ChangeKind {
     Planet,
     Route,
     LoreEntry,
+    NextGame,
 }
 
 /// An entry of the change log.
@@ -47,7 +48,7 @@ pub struct ChangeSummary {
     pub made_at: i64,
     pub kind: ChangeKind,
     pub thing_id: String,
-    /// The name of what was changed. Routes have none.
+    /// The name of what was changed. Routes and games have none.
     pub name: Option<String>,
     pub action: ChangeAction,
     /// The names of the fields that an edit changed.

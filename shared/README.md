@@ -2,7 +2,7 @@
 
 Types and rules used by [`web`](../web/README.md), [`map3d`](../map3d/README.md) and [`api`](../api/README.md).
 
-> **Status: started.** The API's error format, its health check, the reasons why signing in can fail, what the API gives about campaigns, maps, lore and changes, and the records for users, sessions, invites, guesses at invites, memberships, campaigns, factions, systems, planets, routes and lore entries exist so far, without the fields that later milestones need. The rest describes what the crate will hold.
+> **Status: started.** The API's error format, its health check, the reasons why signing in can fail, what the API gives about campaigns, maps, lore and changes, and the records for users, sessions, invites, guesses at invites, memberships, campaigns, factions, systems, planets, routes, lore entries and next games exist so far, without the fields that later milestones need. The rest describes what the crate will hold.
 
 ## What belongs here
 
@@ -23,6 +23,7 @@ Database access, network calls, interface code and rendering belong in the other
 | Faction, Team | Name, colour, owner, KTDash link |
 | Operative | Name, scars, kills, nicknames, rivalries, status |
 | System, Planet, Route | Position, seed, planet type, controller, visibility |
+| NextGame | Planet, the two factions that fight |
 | Battle | Planet, teams, winner, story, who reported and confirmed it, new holder of the planet |
 | LoreEntry, Event | Text, author, links, visibility |
 
