@@ -7,11 +7,12 @@ Mimir's 3D star map, written in Rust and compiled to WebAssembly. It draws with 
 ## What it shows
 
 - One star system in a painted sky: the star, up to a few dozen planets, their orbits, and a dial around them.
+- Orbits as in a real system: slightly stretched and tilted, all in the same direction, and faster closer to the star. The innermost planet of a new campaign takes about a minute and a half, the outermost about 40 minutes. Each planet starts where the campaign puts it.
 - Planets painted from a seed and a type: hive, death, ice, desert or forge. Each type has two or three looks. The same seed and type always give the same look and the same ground.
 - Seas, mountains, cities with lights at night, lava, clouds, air and rings, all lit by the star.
 - Two fleets around each planet that is fought over, which bombard it and each other. The page says which planets those are, and gives the two colours.
 
-Drag to turn, pinch or scroll to zoom, and press a planet to fly to it. With the reduced motion setting, the map is calm: it jumps instead of flying, and nothing moves by itself.
+Drag to turn, pinch or scroll to zoom, and press a planet to fly to it. The view then travels with that planet. With the reduced motion setting, the map is calm: it jumps instead of flying, and nothing moves by itself.
 
 It draws only the map data it is given. The API leaves out whatever a player may not see, so hidden content never reaches this crate.
 
@@ -21,6 +22,7 @@ It draws only the map data it is given. The API leaves out whatever a player may
 | --- | --- |
 | `look.rs` | The colours, ground, clouds and rings of every kind of planet, and which one a seed gets |
 | `scene.rs`, `map.rs`, `camera.rs`, `gesture.rs` | What is in the system, what is selected, and how touches move the view |
+| `orbit.rs` | The path of a planet around the star, and where it is on it |
 | `fleet.rs`, `hull.rs` | Where ships are, what they shoot at, and the shape of a ship |
 | `names.rs` | Room for the names of the planets, so that they do not cover each other |
 | `pace.rs` | When to draw, how sharply, and how speed is measured |
@@ -39,16 +41,16 @@ The map skips frames on fast screens to save battery, so a 120 Hz screen shows 6
 | Target | Limit | State |
 | --- | --- | --- |
 | Speed | At least 30 frames per second on the test phone, a Nothing Phone 2a in its Android browser | Not measured since the planets, sky and fleets were redrawn. Before that, 60 on 24 December 2026 |
-| Size | Everything the map downloads under 300 kB in total, and every hosted file under Cloudflare's 25 MiB | Met: 271 kB |
+| Size | Everything the map downloads under 300 kB in total, and every hosted file under Cloudflare's 25 MiB | Met: 276 kB |
 
 Sizes on 28 December 2026, after the [build steps](#build) below:
 
 | File | Size | Compressed with gzip |
 | --- | --- | --- |
-| `pkg/map3d_bg.wasm` | 221,571 bytes | 92 kB |
+| `pkg/map3d_bg.wasm` | 228,018 bytes | 92 kB |
 | `pkg/map3d.js` | 36,722 bytes | 8 kB |
 | `index.html` | 8,560 bytes | 3 kB |
-| `sample.json` | 2,658 bytes | 1 kB |
+| `sample.json` | 2,664 bytes | 1 kB |
 | `load.js` | 500 bytes | 1 kB |
 
 Weak devices get the plain 2D map in `web`.
