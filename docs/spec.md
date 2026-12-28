@@ -10,7 +10,7 @@ An invite-only web app, open source under the [MIT licence](../LICENSE), for a g
 
 **The games are played on the tabletop, not in Mimir.** After a game, one player records who won and another confirms it. The result becomes part of the story and can change who holds a planet. When a new idea is a move, a choice or a cost that decides how the game goes, it does not belong here.
 
-**Everything that players need for a game will be in Mimir**, also the stats and rules of their teams. Mimir provides the fields, and each player fills in their own team, with the rules in their own words. A team is entered once and used in every campaign. This is planned and not built yet, and the details are [to be decided](#to-be-decided). Until then, teams keep the link to their KTDash roster.
+**Everything that players need for a game will be in Mimir**, also the stats and rules of their teams. Mimir provides the fields, and each player fills in their own team, with the rules in their own words. A team is entered once and used in every campaign. This is [planned](https://github.com/DiogoBettencourt/Mimir/issues/119) and not built yet, and the details are [to be decided](#to-be-decided). Until then, teams keep the link to their KTDash roster.
 
 Some planned features sit between lore and gameplay. They are listed under [To be decided](#to-be-decided) and should not be built before that.
 
@@ -119,7 +119,7 @@ The long-term goal, after everything above works for one system.
 
 ## To be decided
 
-Most of these were planned when Mimir also ran the gameplay. Each could stay, change into something about the story, or go. The mission builder stays, and only the rest of its row is open. The last row is newer: that a game's information is in Mimir and that players fill in their teams is settled, and only the details are open.
+Most of these were planned when Mimir also ran the gameplay. Each could stay, change into something about the story, or go. The mission builder stays, and only the rest of its row is open. The last two rows are newer. That players fill in the stats and rules of their teams is settled, and only the details are open.
 
 | Feature | The plan so far |
 | --- | --- |
@@ -129,7 +129,8 @@ Most of these were planned when Mimir also ran the gameplay. Each could stay, ch
 | Winning | Victory conditions, standings and a winner. Campaign templates set them: Conquest, Narrative, Nemesis, Invasion, Relic crusade and Escalation |
 | Missions for the tabletop | A [secret pool](../README.md#secret-pool) of missions, twists, secret objectives and Nemesis plans that the app draws from, a mission library and a generator, next to the [mission builder](#mission-builder). Mission types are assassination, sabotage, rescue, extraction, defence, boarding action and boss fight. A mission sets killzone, deployment zones, objective markers, turn limit, scoring, twists, event cards and consequences |
 | Effects on tabletop games | Planets and events that change the rules of a game played there. This includes events that players write between games. [The proposal](https://github.com/DiogoBettencourt/Mimir/issues/110) is that the writer suggests an effect and another player approves it |
-| Information during a game | [The proposal](https://github.com/DiogoBettencourt/Mimir/issues/117) is a page that both players use at the table. It has the mission, both teams, wounds, the turn and the score, and only keeps what the players tell it. It also shows stats, abilities, weapon rules, ploys and equipment. Mimir ships no rules text from Games Workshop. Still open are the fields and how to make filling them in quicker. The links to KTDash go when this is built |
+| Stats and rules of teams | [Players fill in](https://github.com/DiogoBettencourt/Mimir/issues/119) stats, abilities, weapon rules, ploys and equipment. Mimir ships no rules text from Games Workshop. Still open are the fields and how to make filling them in quicker. The links to KTDash go when this is built |
+| Live battle page | [An experiment](https://github.com/DiogoBettencourt/Mimir/issues/117) with a page that both players use at the table. It has the mission, both teams, wounds, the turn and the score, and only keeps what the players tell it |
 
 ## Data and rules
 
