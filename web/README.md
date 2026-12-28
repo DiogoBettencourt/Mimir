@@ -71,11 +71,11 @@ trunk build --release
 
 The result goes to `web/dist/`, which the API Worker serves. Each file must stay under Cloudflare's 25 MiB limit.
 
-On 28 December 2026, the app took 1,701 kB, of which 1,646 kB is WebAssembly (533 kB compressed with gzip). The fonts add 94 kB and the picture 52 kB. The 3D map adds [about 260 kB](../map3d/README.md#targets), which the browser only loads in a campaign.
+On 28 December 2026, the app took 2,079 kB, of which 2,005 kB is WebAssembly (637 kB compressed with gzip). The fonts add 94 kB and the picture 52 kB. The 3D map adds [about 260 kB](../map3d/README.md#targets), which the browser only loads in a campaign.
 
 ## Test
 
-The browser test opens the [built app](#build) in Chrome, with a stand-in for the API. It checks, on a phone and a wide screen, the navigation, the map in 3D and flat, the pages of planets, factions, kill teams and operatives, planning, recording and confirming a game, signing in and out, invite codes, campaigns, the loading, empty and error states, contrast and labels with [axe](https://github.com/dequelabs/axe-core), the keyboard focus, and that everything fits a small phone:
+The browser test opens the [built app](#build) in Chrome, with a stand-in for the API. It checks, on a phone and a wide screen, the navigation, the map in 3D and flat, the pages of planets, factions, kill teams and operatives, planning, recording and confirming a game, the history of operatives, signing in and out, invite codes, campaigns, the loading, empty and error states, contrast and labels with [axe](https://github.com/dequelabs/axe-core), the keyboard focus, and that everything fits a small phone:
 
 ```sh
 cd web/browser-test

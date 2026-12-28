@@ -11,7 +11,7 @@ use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use shared::{
-    Battle, LONGEST_LINE, LONGEST_STORY, Operative as Person, OperativeEdit, TeamEdit, User,
+    Battle, Deeds, LONGEST_LINE, LONGEST_STORY, Operative as Person, OperativeEdit, TeamEdit, User,
 };
 
 /// Who leads a team and for whom it fights, such as `Lamp keepers, led by Bram for Lantern Host`.
@@ -69,6 +69,7 @@ pub fn Teams() -> impl IntoView {
                 <A href=open.address("/edit-team") attr:class="button main">"Add a kill team"</A>
                 <A href=open.address("/players") attr:class="button quiet">"Players and invitations"</A>
             </div>
+            {move || fallen(open, |_| true, true)}
         </article>
     }
 }
@@ -79,9 +80,21 @@ fn story(text: &str) -> Option<AnyView> {
     (!text.is_empty()).then(|| view! { <p class="story written">{text}</p> }.into_any())
 }
 
-fn person(open: Open, one: &Person) -> impl IntoView + use<> {
+/// An operative in a list, with what they did so far.
+fn person(open: Open, one: &Person, battles: &[Battle]) -> impl IntoView + use<> {
+    let deeds = Deeds::of(&one.id, battles);
+    let games = match deeds.games.len() {
+        0 => None,
+        games => Some(format!(
+            "{}, {}",
+            count(games, "game"),
+            count(deeds.kills as usize, "kill")
+        )),
+    };
+    let role = Some(one.role.clone()).filter(|role| !role.is_empty());
+    let role: Vec<_> = role.into_iter().chain(games).collect();
     let address = open.address(&format!("/operatives/{}", one.id));
-    let (name, role) = (full_name(one), one.role.clone());
+    let (name, role) = (full_name(one), role.join(", "));
     view! {
         <li>
             <A href=address attr:class="row">
@@ -91,8 +104,37 @@ fn person(open: Open, one: &Person) -> impl IntoView + use<> {
     }
 }
 
+/// The fallen that `which` picks, with where they fell, or nothing if there are none.
+fn fallen(open: Open, which: impl Fn(&Person) -> bool, with_team: bool) -> Option<AnyView> {
+    let battles = open.battles.get();
+    let operatives = open.operatives.get();
+    let rows = operatives.iter().filter(|one| which(one)).filter_map(|one| {
+        let battle = Deeds::of(&one.id, &battles).fell?;
+        let end = fell(open, battle);
+        let about = match open.team(&one.team_id).filter(|_| with_team) {
+            Some(team) => format!("{}. {end}", team.name),
+            None => end,
+        };
+        let address = open.address(&format!("/operatives/{}", one.id));
+        let name = full_name(one);
+        Some(view! {
+            <li>
+                <A href=address attr:class="row"><span><b>{name}</b><small>{about}</small></span></A>
+            </li>
+        })
+    });
+    let rows: Vec<_> = rows.collect();
+    (!rows.is_empty()).then(|| view! { <h2>"In memory"</h2><ul>{rows}</ul> }.into_any())
+}
+
+/// Where and when someone fell, such as `Fell at Hoarfall, 28 December 2026`.
+fn fell(open: Open, battle: &Battle) -> String {
+    let planet = open.planet_name(&battle.planet_id);
+    format!("Fell at {planet}, {}", games::day(battle.reported_at))
+}
+
 /// The name of an operative with the nickname, such as `Vesna “Wick”`.
-fn full_name(one: &Person) -> String {
+pub fn full_name(one: &Person) -> String {
     match one.nickname.is_empty() {
         true => one.name.clone(),
         false => format!("{} “{}”", one.name, one.nickname),
@@ -173,8 +215,13 @@ pub fn Team() -> impl IntoView {
                 {held}
                 {move || games::list(open, "Its games", plays)}
                 <h2>"Operatives"</h2>
-                <ul>{move || people().map(|one| person(open, &one)).collect_view()}</ul>
+                <ul>{move || {
+                    let battles = open.battles.get();
+                    let living = people().filter(|one| Deeds::of(&one.id, &battles).fell.is_none());
+                    living.map(|one| person(open, &one, &battles)).collect_view()
+                }}</ul>
                 <Recruit team=team.id.clone() />
+                {move || fallen(open, |one| id.with_value(|id| id == &one.team_id), false)}
                 {move || (!used()).then(|| view! { <RemoveTeam id=id.get_value() /> })}
             </article>
         }
@@ -437,16 +484,36 @@ pub fn Operative() -> impl IntoView {
             let id = id.clone();
             Box::pin(async move { api::remove_operative(&open.id(), &id).await }) as _
         };
+        let battles = open.battles.get();
+        let deeds = Deeds::of(&one.id, &battles);
+        let end = deeds.fell.map(|battle| fell(open, battle));
+        let scars = deeds.games.iter().map(|(_, fighter)| fighter.scar.clone());
+        let scars: Vec<_> = scars.filter(|scar| !scar.is_empty()).collect();
+        let history = games::history(open, &deeds);
+        // Also a report that nobody confirmed yet names them.
+        let mut named = battles.iter().flat_map(|battle| &battle.fighters);
+        let named = named.any(|fighter| fighter.operative_id == one.id);
         view! {
             <article>
                 <p class="kind"><Emblem of=emblem(open, &team) /><span>"Operative of "<A href=home.clone()>{team.name.clone()}</A></span></p>
                 <h1>{full_name(&one)}</h1>
                 {(!one.role.is_empty()).then(|| view! { <p class="lead">{one.role.clone()}</p> })}
+                {end.map(|end| view! { <p class="lead">{format!("{end}.")}</p> })}
                 {story(&one.story)}
+                <dl class="facts">
+                    <div><dt>"Games"</dt><dd>{deeds.games.len()}</dd></div>
+                    <div><dt>"Kills"</dt><dd>{deeds.kills}</dd></div>
+                    <div><dt>"Times taken out"</dt><dd>{deeds.taken_out}</dd></div>
+                </dl>
                 <div class="doit">
                     <A href=open.address(&format!("/edit-operative?operative={}", one.id)) attr:class="button quiet">"Edit or write more"</A>
                 </div>
-                <Remove what="Remove this operative" to=home request />
+                {(!scars.is_empty()).then(|| view! {
+                    <h2>"Scars and memories"</h2>
+                    <ul class="rows">{scars.into_iter().map(|scar| view! { <li>{scar}</li> }).collect_view()}</ul>
+                })}
+                {(!history.is_empty()).then(|| view! { <h2>"History"</h2><ul>{history}</ul> })}
+                {(!named).then(|| view! { <Remove what="Remove this operative" to=home request /> })}
             </article>
         }
         .into_any()

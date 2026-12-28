@@ -4,12 +4,14 @@ use crate::api;
 use crate::campaign::Open;
 use crate::components::{Emblem, Sending};
 use crate::game::{NobodyToPlay, Side, Sides, are_two, can_play, likely_teams, side};
+use crate::planets::count;
+use crate::teams::full_name;
 use js_sys::{Date, Reflect};
 use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
-use shared::{Battle, BattleReport, Outcome, User};
+use shared::{Battle, BattleReport, Deeds, Fate, Fighter, Outcome, User};
 
 /// How many of the latest games the overview and the timeline show.
 const LATEST: usize = 5;
@@ -38,7 +40,7 @@ fn winner(open: Open, battle: &Battle) -> Option<(usize, String)> {
 }
 
 /// A day, such as `28 December 2026`.
-fn day(time: i64) -> String {
+pub fn day(time: i64) -> String {
     let options = js_sys::Object::new();
     for (name, value) in [("day", "numeric"), ("month", "long"), ("year", "numeric")] {
         // Setting a field of a new object does not fail.
@@ -48,7 +50,8 @@ fn day(time: i64) -> String {
     date.to_locale_date_string("en-GB", &options).into()
 }
 
-fn row(open: Open, battle: &Battle) -> impl IntoView + use<> {
+/// A game in a list, also with what one of its fighters did, if that is what the list is about.
+fn row(open: Open, battle: &Battle, did: Option<String>) -> impl IntoView + use<> {
     let planet = open.planet_name(&battle.planet_id);
     let about = match battle.is_confirmed() {
         true => format!("At {planet}, {}", day(battle.reported_at)),
@@ -56,6 +59,10 @@ fn row(open: Open, battle: &Battle) -> impl IntoView + use<> {
             let reporter = open.player(&battle.reported_by_id);
             format!("At {planet}, reported by {reporter}")
         }
+    };
+    let about = match did {
+        Some(did) => format!("{about}. {did}"),
+        None => about,
     };
     let (emblem, title) = (winner(open, battle), result(open, battle));
     view! {
@@ -74,8 +81,56 @@ pub fn list(open: Open, heading: &'static str, which: impl Fn(&Battle) -> bool) 
     let games = battles
         .iter()
         .filter(|one| one.is_confirmed() && which(one));
-    let rows: Vec<_> = games.map(|battle| row(open, battle)).collect();
+    let rows: Vec<_> = games.map(|battle| row(open, battle, None)).collect();
     (!rows.is_empty()).then(|| view! { <h2>{heading}</h2><ul>{rows}</ul> }.into_any())
+}
+
+/// The games of an operative, with what they did in each.
+pub fn history(open: Open, deeds: &Deeds) -> Vec<impl IntoView + use<>> {
+    let games = deeds.games.iter();
+    let games = games.map(|(battle, fighter)| row(open, battle, Some(did(fighter))));
+    games.collect()
+}
+
+/// What an operative did in a game, such as `2 kills, taken out`.
+fn did(fighter: &Fighter) -> String {
+    let fate = match fighter.fate {
+        Fate::Standing => "still standing",
+        Fate::TakenOut => "taken out",
+        Fate::Fallen => "fell",
+    };
+    let kills = match fighter.kills {
+        0 => "No kills".to_owned(),
+        kills => count(kills as usize, "kill"),
+    };
+    format!("{kills}, {fate}")
+}
+
+/// Who fought in a game, or nothing if nobody wrote it down.
+fn fighters(open: Open, battle: &Battle) -> Option<AnyView> {
+    let operatives = open.operatives.get();
+    let rows = battle.fighters.iter().filter_map(|fighter| {
+        let mut operatives = operatives.iter();
+        let one = operatives.find(|one| one.id == fighter.operative_id)?;
+        let team = open.team(&one.team_id)?;
+        let emblem = side(open, &team.faction_id, None).emblem;
+        let address = open.address(&format!("/operatives/{}", one.id));
+        let name = full_name(one);
+        let did = match fighter.scar.is_empty() {
+            true => did(fighter),
+            false => format!("{}. {}", did(fighter), fighter.scar),
+        };
+        Some(view! {
+            <li>
+                <A href=address attr:class="row">
+                    <Emblem of=emblem />
+                    <span><b>{name}</b><small>{did}</small></span>
+                </A>
+            </li>
+        })
+    });
+    let rows: Vec<_> = rows.collect();
+    (!rows.is_empty()).then(|| view! { <h2>"Who fought"</h2><ul>{rows}</ul> }.into_any())
 }
 
 /// The reports that still need the word of another player.
@@ -85,7 +140,7 @@ pub fn Waiting() -> impl IntoView {
     move || {
         let battles = open.battles.get();
         let waiting = battles.iter().filter(|battle| !battle.is_confirmed());
-        let rows: Vec<_> = waiting.map(|battle| row(open, battle)).collect();
+        let rows: Vec<_> = waiting.map(|battle| row(open, battle, None)).collect();
         (!rows.is_empty()).then(|| view! { <h2>"Waiting to be confirmed"</h2><ul>{rows}</ul> })
     }
 }
@@ -97,8 +152,11 @@ pub fn War() -> impl IntoView {
     move || {
         let battles = open.battles.get();
         let games: Vec<_> = battles.iter().filter(|one| one.is_confirmed()).collect();
-        let last = row(open, games.first()?);
-        let rows = games.iter().take(LATEST).map(|battle| row(open, battle));
+        let last = row(open, games.first()?, None);
+        let rows = games
+            .iter()
+            .take(LATEST)
+            .map(|battle| row(open, battle, None));
         let rows = rows.collect_view();
         Some(view! {
             <section class="last"><h2>"Last game"</h2><ul>{last}</ul></section>
@@ -242,6 +300,7 @@ fn Report(battle: Battle) -> impl IntoView {
                 {confirmed_by.map(|name| view! { <div><dt>"Confirmed by"</dt><dd>{name}</dd></div> })}
                 <div><dt>"Reported on"</dt><dd>{day(battle.reported_at)}</dd></div>
             </dl>
+            {fighters(open, &battle)}
             {battle.is_confirmed().then(|| view! { <TakeBack id=battle.id.clone() /> })}
         </article>
     }
@@ -376,6 +435,8 @@ pub fn Record() -> impl IntoView {
     let story = before.as_ref().map(|battle| battle.story.clone());
     let story = RwSignal::new(story.unwrap_or_default());
     let is_new = before.is_none();
+    let fought = before.as_ref().map(|battle| battle.fighters.clone());
+    let fought = RwSignal::new(fought.unwrap_or_default());
     // The report that is on the server already. If the campaign does not load after a new one
     // is saved, pressing the button again must not record the game twice.
     let saved = StoredValue::new(before.map(|battle| battle.id));
@@ -389,6 +450,18 @@ pub fn Record() -> impl IntoView {
             outcome,
             takes_planet: outcome != Outcome::Draw && takes.get(),
             story: story.get(),
+            // Without those of a team that was chosen before.
+            fighters: {
+                let fielded = open.operatives.with(|all| {
+                    let all = all.iter();
+                    let all =
+                        all.filter(|who| who.team_id == one.get() || who.team_id == other.get());
+                    all.map(|who| who.id.clone()).collect::<Vec<_>>()
+                });
+                let mut fighters = fought.get();
+                fighters.retain(|fighter| fielded.contains(&fighter.operative_id));
+                fighters
+            },
         })
     };
     let form = Sending::default();
@@ -506,6 +579,7 @@ pub fn Record() -> impl IntoView {
                     {choice(Outcome::Draw, None, "Nobody, it was a draw")}
                 </fieldset>
                 {holding}
+                <WhoFought teams=[one, other] fought />
                 <div class="field">
                     <label for="story">"What will everyone remember?"</label>
                     <textarea id="story" rows="5" maxlength=BattleReport::LONGEST_STORY.to_string() bind:value=story aria-describedby="story-hint"></textarea>
@@ -523,4 +597,121 @@ pub fn Record() -> impl IntoView {
         </article>
     }
     .into_any()
+}
+
+/// Chooses the operatives who fought, and what became of each. Nobody has to fill this in.
+#[component]
+fn WhoFought(teams: [RwSignal<String>; 2], fought: RwSignal<Vec<Fighter>>) -> impl IntoView {
+    let open = expect_context::<Open>();
+    // Those who are in the report already stay in it, also if they fell since.
+    let before = fought.get_untracked();
+    let is_open = !before.is_empty();
+    let before: Vec<_> = before.into_iter().map(|one| one.operative_id).collect();
+    let lists = teams.map(|team| {
+        let before = before.clone();
+        move || {
+            let team = open.team(&team.get())?;
+            let battles = open.battles.get_untracked();
+            let operatives = open.operatives.get_untracked().into_iter();
+            let operatives = operatives.filter(|one| {
+                one.team_id == team.id
+                    && (before.contains(&one.id) || Deeds::of(&one.id, &battles).fell.is_none())
+            });
+            let rows: Vec<_> = operatives
+                .map(|one| view! { <OneFighter id=one.id.clone() name=full_name(&one) fought /> })
+                .collect();
+            Some(view! {
+                <fieldset>
+                    <legend>{team.name}</legend>
+                    {rows.is_empty().then(|| view! { <p class="hint">"This team has no operatives yet."</p> })}
+                    {rows}
+                </fieldset>
+            })
+        }
+    });
+    view! {
+        <details open=is_open>
+            <summary>"Write down who fought"</summary>
+            {lists.into_iter().collect_view()}
+        </details>
+    }
+}
+
+#[component]
+fn OneFighter(id: String, name: String, fought: RwSignal<Vec<Fighter>>) -> impl IntoView {
+    let id = StoredValue::new(id);
+    let is_it = move |one: &Fighter| id.with_value(|id| id == &one.operative_id);
+    let fights = Memo::new(move |_| fought.with(|all| all.iter().any(is_it)));
+    let choose = move |event| {
+        let chosen = event_target_checked(&event);
+        fought.update(|all| match chosen {
+            true => all.push(Fighter {
+                operative_id: id.get_value(),
+                kills: 0,
+                fate: Fate::Standing,
+                scar: String::new(),
+            }),
+            false => all.retain(|one| !is_it(one)),
+        });
+    };
+    let change = move |change: &dyn Fn(&mut Fighter)| {
+        fought.update(|all| {
+            if let Some(one) = all.iter_mut().find(|one| is_it(one)) {
+                change(one);
+            }
+        });
+    };
+    let who = name.clone();
+    // Only the choice of who fights draws this again, so that typing is not interrupted.
+    let more = move || {
+        fights.get().then(|| {
+            let one = fought.with_untracked(|all| all.iter().find(|one| is_it(one)).cloned())?;
+            let fates = [
+                (Fate::Standing, "Still stood at the end"),
+                (Fate::TakenOut, "Was taken out"),
+                (Fate::Fallen, "Fell, and will not return"),
+            ];
+            let fates = fates.into_iter().enumerate().map(|(index, (fate, label))| {
+                view! { <option value=index.to_string() selected=fate == one.fate>{label}</option> }
+            });
+            let set_fate = move |event| {
+                let fate = match event_target_value(&event).as_str() {
+                    "1" => Fate::TakenOut,
+                    "2" => Fate::Fallen,
+                    _ => Fate::Standing,
+                };
+                change(&|one| one.fate = fate);
+            };
+            let set_kills = move |event| {
+                let kills = event_target_value(&event).parse().unwrap_or_default();
+                change(&|one| one.kills = kills);
+            };
+            let set_scar = move |event| {
+                let scar = event_target_value(&event);
+                change(&|one| one.scar.clone_from(&scar));
+            };
+            Some(view! {
+                <div class="deeds">
+                    <label>"Kills"
+                        <input type="number" inputmode="numeric" min="0" max=Fighter::MOST_KILLS.to_string() value=one.kills.to_string()
+                            aria-label=format!("Kills of {who}") on:input=set_kills />
+                    </label>
+                    <label>"In the end"
+                        <select aria-label=format!("What became of {who}") on:change=set_fate>{fates.collect_view()}</select>
+                    </label>
+                    <label class="broad">"Scar or memory"
+                        <input maxlength=Fighter::LONGEST_SCAR.to_string() autocomplete="off" value=one.scar
+                            aria-label=format!("Scar or memory of {who}") on:input=set_scar />
+                    </label>
+                </div>
+            })
+        })
+    };
+    view! {
+        <label class="choice">
+            <input type="checkbox" prop:checked=move || fights.get() on:change=choose />
+            <span>{name}</span>
+        </label>
+        {more}
+    }
 }

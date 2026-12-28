@@ -53,7 +53,7 @@ Any player can do this with the codes that lead into no campaign, also with thos
 | `PATCH /api/campaigns/<id>` | Nothing. Changes the `name`, the `description` or both |
 | `PUT /api/campaigns/<id>/next-game` | Nothing. Plans the next game or changes the plan. Takes `{"planet_id":"…","team_a_id":"…","team_b_id":"…"}`, with two different kill teams |
 | `DELETE /api/campaigns/<id>/next-game` | Nothing. Calls the next game off |
-| `POST /api/campaigns/<id>/battles` | The battle. Reports a game that was played, and ends the plan for a game on that planet. Takes `{"planet_id":"…","team_a_id":"…","team_b_id":"…","outcome":"side_a","takes_planet":true,"story":"…"}`, where the outcome is `side_a`, `side_b` or `draw` |
+| `POST /api/campaigns/<id>/battles` | The battle. Reports a game that was played, and ends the plan for a game on that planet. Takes `{"planet_id":"…","team_a_id":"…","team_b_id":"…","outcome":"side_a","takes_planet":true,"story":"…","fighters":[{"operative_id":"…","kills":2,"fate":"taken_out","scar":"…"}]}`, where the outcome is `side_a`, `side_b` or `draw`, and a fate is `standing`, `taken_out` or `fallen`. The fighters can be left out |
 | `PUT /api/campaigns/<id>/battles/<battle>` | Nothing. Corrects a report that nobody confirmed, with the same fields |
 | `DELETE /api/campaigns/<id>/battles/<battle>` | Nothing. Removes a report that nobody confirmed |
 | `PUT /api/campaigns/<id>/battles/<battle>/confirmation` | Nothing. Confirms the result, which gives the planet to its new holder. Takes the battle as the player saw it, and refuses if it was corrected since |
@@ -62,7 +62,7 @@ Any player can do this with the codes that lead into no campaign, also with thos
 | `PUT /api/campaigns/<id>/teams/<team>` | Nothing. Changes a kill team, with the same fields |
 | `DELETE /api/campaigns/<id>/teams/<team>` | Nothing. Removes a kill team that has no operatives and no games |
 | `POST /api/campaigns/<id>/teams/<team>/operatives` | The new operative. Takes `{"name":"…","nickname":"…","role":"…","story":"…"}`, where only the name is needed |
-| `PUT` and `DELETE /api/campaigns/<id>/operatives/<operative>` | Nothing. Changes an operative, with the same fields, or removes it |
+| `PUT` and `DELETE /api/campaigns/<id>/operatives/<operative>` | Nothing. Changes an operative, with the same fields, or removes it while no battle names them |
 | `GET /api/campaigns/<id>/map` | Factions, systems, planets and routes |
 | `GET /api/campaigns/<id>/lore` | The lore entries that the player may see, without their texts |
 | `GET /api/campaigns/<id>/lore/<id>` | One lore entry |

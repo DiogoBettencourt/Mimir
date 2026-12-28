@@ -594,7 +594,7 @@ test("a player fills a kill team with operatives, and writes about them", async 
 const battle = (changes) => ({
   id: "battle", campaign_id: "war", planet_id: planetId("Vesper Hold"),
   side_a_id: factionId("Lantern Host"), side_b_id: factionId("Rust Synod"), team_a_id: "lamps", team_b_id: "rust",
-  outcome: "side_b", new_holder_id: factionId("Rust Synod"), story: "The lamps went out.\nNobody ran.",
+  outcome: "side_b", new_holder_id: factionId("Rust Synod"), story: "The lamps went out.\nNobody ran.", fighters: null,
   reported_by_id: "other", reported_at: 1_798_400_000, confirmed_by_id: null, confirmed_at: null, ...changes,
 });
 const CONFIRMED = { confirmed_by_id: "user", confirmed_at: 1_798_400_100 };
@@ -630,7 +630,7 @@ test("a player records the planned game, which ends the plan", async () => {
   let sent;
   api["POST campaigns/war/battles"] = async (response, request) => {
     sent = await bodyOf(request);
-    const { takes_planet, ...rest } = sent;
+    const { takes_planet, fighters, ...rest } = sent;
     const mine = battle({ ...rest, reported_by_id: "user" });
     api["GET campaigns/war"] = (response) => response.writeHead(502).end();
     send(response, 200, mine);
@@ -641,7 +641,7 @@ test("a player records the planned game, which ends the plan", async () => {
   let again = 0;
   api["POST campaigns/war/battles"] = (response) => { again += 1; response.writeHead(502).end(); };
   api["PUT campaigns/war/battles/battle"] = (response) => {
-    const { takes_planet, ...rest } = sent;
+    const { takes_planet, fighters, ...rest } = sent;
     serveCampaign(CAMPAIGN, null, [battle({ ...rest, reported_by_id: "user" })]);
     response.writeHead(204).end();
   };
@@ -649,7 +649,7 @@ test("a player records the planned game, which ends the plan", async () => {
   await page.getByText("This counts once another player confirms it.").waitFor();
   assert.equal(again, 0);
   assert.deepEqual(sent, {
-    planet_id: plan.planet_id, team_a_id: "lamps", team_b_id: "rust", outcome: "side_b", takes_planet: true, story: "The lamps went out.",
+    planet_id: plan.planet_id, team_a_id: "lamps", team_b_id: "rust", outcome: "side_b", takes_planet: true, story: "The lamps went out.", fighters: [],
   });
   assert.equal(await page.getByRole("button", { name: "Confirm the result" }).count(), 0);
   await inspect("reported");
@@ -740,6 +740,66 @@ test("a report can be corrected and removed", async () => {
   await inspect("games-empty");
   await page.goto(`${address}/campaigns/war/games/battle`);
   await page.getByText("This campaign has no such game.").waitFor();
+  assert.deepEqual(problems, []);
+});
+
+const OSK = { ...VESNA, id: "osk", team_id: "rust", name: "Osk", role: "" };
+const fighter = (operative_id, changes) => ({ operative_id, kills: 0, fate: "standing", scar: "", ...changes });
+
+test("a player writes down who fought, and the operatives remember it", async () => {
+  const ilse = { ...VESNA, id: "ilse", name: "Ilse" };
+  const operatives = [VESNA, ilse, OSK];
+  const past = battle({ id: "past", ...CONFIRMED, new_holder_id: null, fighters: JSON.stringify([fighter("ilse", { fate: "fallen" })]) });
+  serveCampaign(CAMPAIGN, PLAN, [past], MAP, undefined, operatives);
+  await page.goto(`${address}/campaigns/war/record`);
+  await page.getByRole("radio", { name: "Ninth Cog" }).check();
+  await page.getByText("Write down who fought").tap();
+  await page.getByRole("checkbox", { name: "Vesna" }).check();
+  // Ilse fell in the game before.
+  assert.equal(await page.getByRole("checkbox", { name: "Ilse" }).count(), 0);
+  await page.getByLabel("Kills of Vesna").fill("2");
+  await page.getByLabel("What became of Vesna").selectOption("Was taken out");
+  await page.getByLabel("Scar or memory of Vesna").pressSequentially("Lost an eye");
+  await page.getByRole("checkbox", { name: "Osk" }).check();
+  await page.getByLabel("What became of Osk").selectOption("Fell, and will not return");
+  await inspect("record-fighters");
+  let sent;
+  const fought = () => battle({ fighters: JSON.stringify(sent.fighters) });
+  api["POST campaigns/war/battles"] = async (response, request) => {
+    sent = await bodyOf(request);
+    serveCampaign(CAMPAIGN, null, [fought(), past], MAP, undefined, operatives);
+    send(response, 200, fought());
+  };
+  await page.getByRole("button", { name: "Record this game" }).tap();
+  await heading("Who fought", 2).waitFor();
+  assert.deepEqual(sent.fighters, [
+    fighter("vesna", { kills: 2, fate: "taken_out", scar: "Lost an eye" }), fighter("osk", { fate: "fallen" }),
+  ]);
+  await inspect("fought");
+
+  // A correction starts with what the report says.
+  await page.getByRole("link", { name: "Correct it" }).tap();
+  assert.equal(await page.getByLabel("Kills of Vesna").inputValue(), "2");
+  assert.equal(await page.getByLabel("What became of Osk").evaluate((select) => select.selectedOptions[0].text), "Fell, and will not return");
+  await page.goBack();
+  await page.getByRole("link", { name: "Vesna 2 kills, taken out. Lost an eye" }).tap();
+  // Nobody has confirmed it yet, but it names Vesna.
+  await heading("Vesna", 1).waitFor();
+  assert.equal(await heading("History", 2).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Remove this operative" }).count(), 0);
+
+  serveCampaign(CAMPAIGN, null, [{ ...fought(), ...CONFIRMED }, past], MAP, undefined, operatives);
+  await page.reload();
+  await heading("History", 2).waitFor();
+  await heading("Scars and memories", 2).waitFor();
+  await inspect("operative-history");
+  await section("Teams").tap();
+  await heading("In memory", 2).waitFor();
+  await page.getByRole("link", { name: /^Osk Ninth Cog\. Fell at Vesper Hold, / }).waitFor();
+  await inspect("memorial");
+  await page.getByRole("link", { name: "The Lamplighters Lamp keepers" }).tap();
+  await page.getByRole("link", { name: "Vesna Sniper, 1 game, 2 kills" }).waitFor();
+  await page.getByRole("link", { name: /^Ilse Fell at/ }).waitFor();
   assert.deepEqual(problems, []);
 });
 
