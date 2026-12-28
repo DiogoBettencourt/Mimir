@@ -83,3 +83,5 @@ npm test
 ```
 
 To use Edge instead, set the environment variable `BROWSER` to `msedge`. Pictures of the screens are saved in `pictures/`. On GitHub they are attached to each run of the checks.
+
+The 3D map loads and runs in every test, but only the tests that call `drawMap` fill in its pixels, because that is slow without a graphics chip. In the pictures of the other tests, the map is dark. How the planets look is checked by the [map's own test](../map3d/README.md#test).

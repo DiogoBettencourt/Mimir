@@ -68,6 +68,24 @@ after(async () => {
   server.close();
 });
 
+/**
+ * Lets the 3D map do everything but fill in its pixels, unless a test asks for them with `drawMap`.
+ * Without a graphics chip, they take most of the time of a test that shows the map. The browser
+ * test of map3d checks what every planet looks like.
+ */
+function leaveMapDark() {
+  const map = WebGL2RenderingContext.prototype;
+  for (const name of ["drawArrays", "drawElements", "generateMipmap"]) {
+    const real = map[name];
+    map[name] = function (...how) {
+      if (window.mapIsDrawn) real.apply(this, how);
+    };
+  }
+}
+
+/** For tests of the map itself: draws it for real, from the next page that opens. */
+const drawMap = () => page.addInitScript(() => { window.mapIsDrawn = true; });
+
 beforeEach(async () => {
   api = { me: signedIn, "GET campaigns": (response) => send(response, 200, []) };
   problems = [];
@@ -75,6 +93,7 @@ beforeEach(async () => {
   // CI computers draw the 3D map without a graphics chip, and the page waits while they do.
   page.setDefaultTimeout(40_000);
   page.on("pageerror", (error) => problems.push(error.message));
+  await page.addInitScript(leaveMapDark);
 });
 
 afterEach(() => page.close());
@@ -242,6 +261,7 @@ const drawnMeanwhile = () => page.evaluate(async () => {
 });
 
 test("on a phone, the 3D map only runs where it can be seen", async () => {
+  await drawMap();
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await countDrawing();
   serveCampaign();
@@ -272,6 +292,7 @@ test("on a phone, the 3D map only runs where it can be seen", async () => {
 });
 
 test("a tap on the 3D map leads to a planet and back", async () => {
+  await drawMap();
   serveCampaign();
   await page.goto(`${address}/campaigns/war/map`);
   await mapReady();
@@ -295,6 +316,7 @@ test("a tap on the 3D map leads to a planet and back", async () => {
 const name = (text) => label(text).getByText(text, { exact: true });
 
 test("the map shows the name of a planet that something points at", async () => {
+  await drawMap();
   serveCampaign(CAMPAIGN, {
     id: "game", campaign_id: "war", planet_id: planetId("Vesper Hold"),
     side_a_id: factionId("Lantern Host"), side_b_id: factionId("Rust Synod"),
@@ -332,6 +354,7 @@ test("the map shows the name of a planet that something points at", async () => 
 });
 
 test("the 3D map comes back after leaving the campaign", async () => {
+  await drawMap();
   serveCampaign();
   await page.goto(`${address}/campaigns/war/map`);
   for (let visit = 0; visit < 3; visit++) {
@@ -343,6 +366,11 @@ test("the 3D map comes back after leaving the campaign", async () => {
     assert.equal(await page.locator("canvas").count(), 0);
     await page.getByRole("link", { name: "Ember war" }).tap();
   }
+  assert.deepEqual(problems, []);
+});
+
+test("the map leaves room for the page below it on small screens", async () => {
+  serveCampaign();
   await page.goto(`${address}/campaigns/war/planets/${planetId("Hoarfall")}`);
   await page.locator(".sky.ready").waitFor({ timeout: 60_000 });
   for (const size of [PHONE, { width: 320, height: 568 }, { width: 740, height: 360 }]) {
