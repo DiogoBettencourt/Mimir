@@ -183,6 +183,10 @@ async function mapReady() {
 
 /** Taps the planet above its name, as a finger does: the names let touches through to the map. */
 async function tapPlanet(text) {
+  // The map moves the names with its next picture, after the screen changed its size.
+  await page.evaluate(async () => {
+    for (let frames = 0; frames < 3; frames++) await new Promise((next) => { requestAnimationFrame(next); });
+  });
   const { x, y, width } = await label(text).boundingBox();
   await page.touchscreen.tap(x + width / 2, y - 14);
 }
