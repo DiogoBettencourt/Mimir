@@ -5,6 +5,7 @@
 mod access;
 mod campaign;
 mod change;
+mod deeds;
 mod error;
 mod game;
 mod health;
@@ -21,6 +22,7 @@ pub use campaign::{
     Campaign, CampaignDetails, CampaignEdit, Membership, NewCampaign, Player, Template, User,
 };
 pub use change::{Change, ChangeAction, ChangeKind, ChangeSummary};
+pub use deeds::{Deeds, Fate, Fighter};
 pub use error::{ApiError, ErrorCode};
 pub use game::{Battle, BattleReport, GamePlan, NextGame, Outcome};
 pub use health::Health;

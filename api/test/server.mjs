@@ -939,7 +939,7 @@ test("a reported game changes the map once another player confirms it", async ()
   assert.deepEqual(rest, {
     campaign_id: war.id, planet_id: war.planet.id, side_a_id: war.one.id, side_b_id: war.two.id,
     team_a_id: war.teams[0].id, team_b_id: war.teams[1].id, outcome: "side_b",
-    new_holder_id: war.two.id, story: "They held\nthe door.", reported_by_id: war.ids.ansel, confirmed_by_id: null, confirmed_at: null,
+    new_holder_id: war.two.id, story: "They held\nthe door.", fighters: null, reported_by_id: war.ids.ansel, confirmed_by_id: null, confirmed_at: null,
   });
   assert.deepEqual((await war.details()).battles, [battle]);
   assert.equal(await war.holder(), war.one.id);
@@ -1084,7 +1084,7 @@ test("a team that has a game stays, and keeps its faction", async () => {
 
 test("a game from before there were teams can still be confirmed and taken back", async () => {
   const war = await played("Before teams");
-  const NEW = ["team_a_id", "team_b_id", "holding_team_id"];
+  const NEW = ["team_a_id", "team_b_id", "holding_team_id", "fighters"];
   /** As if the server had never heard of teams. */
   const forget = async () => {
     await database.prepare("UPDATE battles SET team_a_id = NULL, team_b_id = NULL WHERE campaign_id = ?").bind(war.id).run();
@@ -1167,6 +1167,42 @@ test("a kill team has to make sense, and concerns only its campaign", async () =
   const elsewhere = await started("Third", war.ansel);
   await assertError(await post(`/api/campaigns/${elsewhere}/teams/${id}`, { method: "DELETE", headers: { cookie: war.ansel } }), 404, "not_found");
   assert.deepEqual((await war.details()).operatives, []);
+});
+
+test("a game says what became of the operatives who fought", async () => {
+  const war = await played("Fought");
+  const recruit = async (team, name) =>
+    (await war.send("POST", `teams/${war.teams[team].id}/operatives`, { name }, war.ansel)).json();
+  const [vesna, osk, stranger] = [await recruit(0, "Vesna"), await recruit(1, "Osk"), await recruit(2, "Stranger")];
+  const fighter = (one, changes) => ({ operative_id: one.id, kills: 0, fate: "standing", scar: "", ...changes });
+  const report = {
+    ...war.report, fighters: [fighter(vesna, { kills: 2, fate: "taken_out", scar: " Lost an eye " }), fighter(osk, { fate: "fallen" })],
+  };
+  for (const fighters of [
+    [fighter(stranger)], [fighter({ id: "nobody" })], [fighter(vesna), fighter(vesna)], [fighter(vesna, { kills: 100 })],
+    [fighter(vesna, { kills: -1 })], [fighter(vesna, { fate: "asleep" })],
+  ]) await assertError(await war.send("POST", "battles", { ...report, fighters }, war.ansel), 400, "invalid");
+
+  const battle = await war.add(report);
+  assert.deepEqual(JSON.parse(battle.fighters), [fighter(vesna, { kills: 2, fate: "taken_out", scar: "Lost an eye" }), fighter(osk, { fate: "fallen" })]);
+  assert.deepEqual((await war.details()).battles, [battle]);
+  // Nobody has confirmed that Osk fell, so another game can still name Osk.
+  const other = await war.add({ ...war.report, fighters: [fighter(osk)] });
+  assert.equal((await war.confirm(battle, war.bram)).status, 204);
+  const { message } = await assertError(await war.send("POST", "battles", { ...war.report, fighters: [fighter(osk)] }, war.ansel), 400, "invalid");
+  assert.match(message, /Osk fell/);
+  // The one that did stays, also when it is corrected.
+  assert.equal((await war.send("PUT", `battles/${other.id}`, { ...war.report, story: "", fighters: [fighter(osk)] }, war.bram)).status, 204);
+
+  // Who fought is remembered, also when adding them is undone.
+  await assertError(await war.send("DELETE", `operatives/${vesna.id}`, undefined, war.ansel), 409, "conflict");
+  const added = (await war.changes()).find(({ thing_id, action }) => thing_id === vesna.id && action === "added");
+  await assertError(await war.send("POST", `changes/${added.id}/undo`, undefined, war.ansel), 409, "conflict");
+  assert.equal((await war.send("DELETE", `operatives/${stranger.id}`, undefined, war.ansel)).status, 204);
+
+  // Taking the confirmation back takes back that Osk fell.
+  assert.equal((await war.send("DELETE", `battles/${battle.id}/confirmation`, undefined, war.ansel)).status, 204);
+  await war.add({ ...war.report, fighters: [fighter(osk)] });
 });
 
 test("a campaign code brings one player in", async () => {

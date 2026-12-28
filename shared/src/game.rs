@@ -1,3 +1,4 @@
+use crate::deeds::{self, Fighter};
 use serde::{Deserialize, Serialize};
 
 /// The Kill Team game that a campaign plays next on the tabletop. A campaign has at most one.
@@ -49,6 +50,9 @@ pub struct Battle {
     /// The faction of the winner, if the winner took the planet with this game.
     pub new_holder_id: Option<String>,
     pub story: String,
+    /// The operatives who fought. Empty if nobody wrote it down.
+    #[serde(default, with = "deeds::as_text")]
+    pub fighters: Vec<Fighter>,
     /// Who reported it, or corrected the report last.
     pub reported_by_id: String,
     pub reported_at: i64,
@@ -97,6 +101,9 @@ pub struct BattleReport {
     pub takes_planet: bool,
     #[serde(default)]
     pub story: String,
+    /// The operatives who fought, as far as the player says.
+    #[serde(default)]
+    pub fighters: Vec<Fighter>,
 }
 
 impl BattleReport {
@@ -115,7 +122,7 @@ impl BattleReport {
         if self.story.trim().chars().count() > Self::LONGEST_STORY {
             return Some("The story can have at most 5000 letters.");
         }
-        None
+        deeds::problem(&self.fighters)
     }
 
     /// The kill team that takes the planet, if it is not already the one that holds it. It can take
@@ -148,6 +155,7 @@ mod tests {
             outcome,
             takes_planet: outcome != Outcome::Draw,
             story: String::new(),
+            fighters: Vec::new(),
         }
     }
 
@@ -163,6 +171,7 @@ mod tests {
             outcome,
             new_holder_id: None,
             story: String::new(),
+            fighters: Vec::new(),
             reported_by_id: "ansel".into(),
             reported_at: 1,
             confirmed_by_id: None,

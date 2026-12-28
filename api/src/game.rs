@@ -3,9 +3,12 @@
 use crate::access::Member;
 use crate::change::{self, Row, Step};
 use crate::error::{Result, conflict, invalid, not_found};
+use crate::team::OPERATIVES;
 use crate::{now, secret};
 use serde_json::Value;
-use shared::{Battle, BattleReport, ChangeKind, GamePlan, NextGame, Planet, Team};
+use shared::{
+    Battle, BattleReport, ChangeKind, Deeds, Fighter, GamePlan, NextGame, Operative, Planet, Team,
+};
 use worker::{D1Database, Request, Response, ResponseBuilder};
 
 /// Finds the next game of the campaign `?1`.
@@ -92,11 +95,13 @@ pub async fn call_off(database: &D1Database, member: &Member) -> Result<Response
     Ok(ResponseBuilder::new().with_status(204).empty())
 }
 
-/// Reads a report from a request, and turns it into the columns that a player decides about.
+/// Reads a report from a request, and turns it into the columns that a player decides about. A
+/// correction comes with the fighters that the report has so far.
 async fn reported(
     request: &mut Request,
     database: &D1Database,
     member: &Member,
+    before: &[Fighter],
 ) -> Result<(BattleReport, Row)> {
     let unusable =
         || invalid("A result needs a planet, two kill teams of this campaign and a winner.");
@@ -114,6 +119,7 @@ async fn reported(
         true => factions[0].clone(),
         false => factions[1].clone(),
     });
+    let fighters = checked_fighters(database, member, &report, before).await?;
     let mut fields = sides(factions, &report.team_a_id, &report.team_b_id);
     let mut set = |name: &str, value: Value| fields.insert(name.to_owned(), value);
     set("planet_id", report.planet_id.clone().into());
@@ -121,8 +127,52 @@ async fn reported(
     set("outcome", outcome);
     set("new_holder_id", new_holder.into());
     set("story", report.story.trim().into());
+    set("fighters", fighters);
     set("reported_by_id", member.user_id().into());
     Ok((report, fields))
+}
+
+/// The operatives in a report, as their column keeps them. They must belong to its teams, and those
+/// who fell in a game that counts are not added to another.
+async fn checked_fighters(
+    database: &D1Database,
+    member: &Member,
+    report: &BattleReport,
+    before: &[Fighter],
+) -> Result<Value> {
+    if report.fighters.is_empty() {
+        return Ok(Value::Null);
+    }
+    let mut fighters = report.fighters.clone();
+    for one in &mut fighters {
+        one.scar = one.scar.trim().to_owned();
+    }
+    let found = database
+        .batch(vec![
+            member.query(database, OPERATIVES)?,
+            member.query(database, BATTLES)?,
+        ])
+        .await?;
+    let operatives: Vec<Operative> = found[0].results()?;
+    let battles: Vec<Battle> = found[1].results()?;
+    for one in &fighters {
+        let mut operatives = operatives.iter();
+        let operative = operatives.find(|operative| operative.id == one.operative_id);
+        let operative = operative
+            .filter(|one| [&report.team_a_id, &report.team_b_id].contains(&&one.team_id))
+            .ok_or_else(|| invalid("Only operatives of the two kill teams can fight."))?;
+        let is_new = before
+            .iter()
+            .all(|other| other.operative_id != operative.id);
+        if is_new && Deeds::of(&operative.id, &battles).fell.is_some() {
+            return Err(invalid(&format!(
+                "{} fell in another game.",
+                operative.name
+            )));
+        }
+    }
+    let text = serde_json::to_string(&fighters).map_err(worker::Error::from)?;
+    Ok(text.into())
 }
 
 fn record<T: serde::de::DeserializeOwned>(row: Row) -> Result<T> {
@@ -152,7 +202,7 @@ pub async fn report(
     database: &D1Database,
     member: &Member,
 ) -> Result<Response> {
-    let (report, mut fields) = reported(request, database, member).await?;
+    let (report, mut fields) = reported(request, database, member, &[]).await?;
     let id = secret::random()?;
     fields.insert("id".to_owned(), id.clone().into());
     fields.insert("campaign_id".to_owned(), member.campaign_id().into());
@@ -181,7 +231,7 @@ pub async fn correct(
 ) -> Result<Response> {
     let (battle, row) = find(database, member, id).await?;
     only_unconfirmed(&battle)?;
-    let (_, fields) = reported(request, database, member).await?;
+    let (_, fields) = reported(request, database, member, &battle.fighters).await?;
     if let Some(step) = Step::edit(ChangeKind::Battle, id, row, fields) {
         change::apply(database, member, vec![step]).await?;
     }

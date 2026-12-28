@@ -191,6 +191,12 @@ fn battle() -> Battle {
         outcome: Outcome::SideB,
         new_holder_id: Some("rival".into()),
         story: "The lamps went out.".into(),
+        fighters: vec![Fighter {
+            operative_id: "operative".into(),
+            kills: 2,
+            fate: Fate::TakenOut,
+            scar: "Lost an eye".into(),
+        }],
         reported_by_id: "author".into(),
         reported_at: 1_798_000_000,
         confirmed_by_id: Some("friend".into()),

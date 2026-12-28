@@ -174,6 +174,11 @@ pub async fn apply(database: &D1Database, member: &Member, mut steps: Vec<Step>)
     if steps.is_empty() {
         return Ok(());
     }
+    for step in &steps {
+        if step.kind == ChangeKind::Operative && step.new.is_none() {
+            has_not_fought(database, member, &step.id).await?;
+        }
+    }
     let now = now();
     let together = match steps.len() {
         1 => JsValue::NULL,
@@ -255,6 +260,25 @@ pub async fn apply(database: &D1Database, member: &Member, mut steps: Vec<Step>)
         ));
     }
     Ok(())
+}
+
+/// Refuses to remove an operative whom a game names. The database cannot do that, because the names
+/// are in a list inside the row of the game.
+async fn has_not_fought(database: &D1Database, member: &Member, id: &str) -> Result<()> {
+    let game = database
+        .prepare(
+            "SELECT battles.id FROM battles, json_each(battles.fighters) AS fighter
+             WHERE battles.campaign_id = ? AND fighter.value ->> 'operative_id' = ? LIMIT 1",
+        )
+        .bind(&[member.campaign_id().into(), id.into()])?
+        .first::<String>(Some("id"))
+        .await?;
+    match game {
+        Some(_) => Err(error::conflict(
+            "This operative has fought in a game, and is remembered.",
+        )),
+        None => Ok(()),
+    }
 }
 
 /// Finds a row while it is as given. Takes the values of all its columns.
