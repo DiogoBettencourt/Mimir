@@ -137,10 +137,10 @@ const factionId = (name) => MAP.factions.find((faction) => faction.name === name
 
 const TEAM = {
   id: "lamps", campaign_id: "war", faction_id: factionId("Lantern Host"), owner_id: "user", name: "The Lamplighters",
-  kind: "Lamp keepers", ktdash: "https://ktdash.app/rosters/abc", story: "They keep the lamps.", created_at: 1_798_000_000,
+  kind: "Lamp keepers", story: "They keep the lamps.", created_at: 1_798_000_000,
 };
 const RIVALS = {
-  ...TEAM, id: "rust", faction_id: factionId("Rust Synod"), owner_id: "other", name: "Ninth Cog", kind: "", ktdash: null, story: "",
+  ...TEAM, id: "rust", faction_id: factionId("Rust Synod"), owner_id: "other", name: "Ninth Cog", kind: "", story: "",
 };
 const VESNA = {
   id: "vesna", campaign_id: "war", team_id: "lamps", name: "Vesna", nickname: "", role: "Sniper", story: "", created_at: 1_798_000_000,
@@ -504,14 +504,12 @@ test("a player adds a kill team, which has a page", async () => {
   // The player who adds it, unless they say otherwise.
   assert.equal(await page.getByLabel("Led by").inputValue(), "user");
   await page.getByLabel("What is it on the tabletop?").fill("Lamp keepers");
-  await page.getByLabel("Roster in KTDash").fill("example.org");
   await inspect("add-team");
   const button = page.getByRole("button", { name: "Add this team" });
-  const wrong = { code: "invalid", message: "Use the address of a roster in KTDash." };
+  const wrong = { code: "invalid", message: "The name is missing." };
   api["POST campaigns/war/teams"] = (response) => send(response, 400, wrong);
   await button.tap();
   await page.getByRole("alert").getByText(wrong.message).waitFor();
-  await page.getByLabel("Roster in KTDash").fill(TEAM.ktdash);
   let sent;
   api["POST campaigns/war/teams"] = async (response, request) => {
     sent = await bodyOf(request);
@@ -521,10 +519,8 @@ test("a player adds a kill team, which has a page", async () => {
   await button.tap();
   await heading("The Lamplighters", 1).waitFor();
   assert.deepEqual(sent, {
-    name: "The Lamplighters", faction_id: TEAM.faction_id, owner_id: "user", kind: "Lamp keepers", ktdash: TEAM.ktdash, story: "",
+    name: "The Lamplighters", faction_id: TEAM.faction_id, owner_id: "user", kind: "Lamp keepers", story: "",
   });
-  const roster = page.getByRole("link", { name: "Roster in KTDash" });
-  assert.equal(await roster.getAttribute("href"), TEAM.ktdash);
   await page.locator("main").getByRole("link", { name: "Lantern Host" }).tap();
   await heading("Its kill teams", 2).waitFor();
   await section("Overview").tap();

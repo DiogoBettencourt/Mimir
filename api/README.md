@@ -58,7 +58,7 @@ Any player can do this with the codes that lead into no campaign, also with thos
 | `DELETE /api/campaigns/<id>/battles/<battle>` | Nothing. Removes a report that nobody confirmed |
 | `PUT /api/campaigns/<id>/battles/<battle>/confirmation` | Nothing. Confirms the result, which gives the planet to its new holder. Takes the battle as the player saw it, and refuses if it was corrected since |
 | `DELETE /api/campaigns/<id>/battles/<battle>/confirmation` | Nothing. Takes the confirmation back, and the planet with it |
-| `POST /api/campaigns/<id>/teams` | The new kill team. Takes `{"name":"…","faction_id":"…","owner_id":"…","kind":"…","ktdash":"…","story":"…"}`. The last three can be left out |
+| `POST /api/campaigns/<id>/teams` | The new kill team. Takes `{"name":"…","faction_id":"…","owner_id":"…","kind":"…","story":"…"}`. The last two can be left out |
 | `PUT /api/campaigns/<id>/teams/<team>` | Nothing. Changes a kill team, with the same fields |
 | `DELETE /api/campaigns/<id>/teams/<team>` | Nothing. Removes a kill team that has no operatives and no games |
 | `POST /api/campaigns/<id>/teams/<team>/operatives` | The new operative. Takes `{"name":"…","nickname":"…","role":"…","story":"…"}`, where only the name is needed |

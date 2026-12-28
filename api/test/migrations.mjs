@@ -41,3 +41,31 @@ test("games from before there were kill teams stay as they were", () => {
   });
   assert.deepEqual(database.prepare("PRAGMA foreign_key_check").all(), []);
 });
+
+test("changes of teams can still be undone without the links that they had", () => {
+  const database = new DatabaseSync(":memory:");
+  const files = readdirSync(MIGRATIONS).sort();
+  const last = files.findIndex((file) => file.startsWith("0011"));
+  const apply = (names) => names.forEach((file) => database.exec(readFileSync(new URL(file, MIGRATIONS), "utf8")));
+  apply(files.slice(0, last));
+  const team = { id: "lamps", campaign_id: "war", faction_id: "one", owner_id: "ansel", name: "Lamps", kind: "", ktdash: "https://example.org", story: "", created_at: 1, sheet_id: null };
+  database.exec(`
+    INSERT INTO users VALUES ('ansel', '1', 'Ansel', 1);
+    INSERT INTO campaigns (id, name, template, created_at) VALUES ('war', 'Ember war', 'conquest', 1);
+    INSERT INTO memberships VALUES ('war', 'ansel', 1);
+    INSERT INTO factions VALUES ('one', 'war', 'One', '#ffffff');
+  `);
+  const names = Object.keys(team);
+  database.prepare(`INSERT INTO teams (${names}) VALUES (${names.map(() => "?")})`).run(...Object.values(team));
+  const log = database.prepare("INSERT INTO changes (id, campaign_id, user_id, made_at, kind, thing_id, old, new) VALUES (?, 'war', 'ansel', 1, ?, 'thing', ?, ?)");
+  log.run("added", "team", null, JSON.stringify(team));
+  log.run("removed", "team", JSON.stringify(team), null);
+  log.run("other", "planet", '{"name":"Hoarfall"}', '{"name":"Rime"}');
+  apply(files.slice(last));
+  const { ktdash, ...rest } = team;
+  assert.deepEqual({ ...database.prepare("SELECT * FROM teams").get() }, rest);
+  const changes = database.prepare("SELECT old, new FROM changes ORDER BY number").all();
+  assert.deepEqual(changes.map(({ old, new: now }) => [JSON.parse(old), JSON.parse(now)]), [
+    [null, rest], [rest, null], [{ name: "Hoarfall" }, { name: "Rime" }],
+  ]);
+});

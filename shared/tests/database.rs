@@ -212,7 +212,6 @@ fn team() -> Team {
         owner_id: "author".into(),
         name: "The Lamplighters".into(),
         kind: "Lamp keepers".into(),
-        ktdash: Some("https://ktdash.app/rosters/abc".into()),
         story: "They keep the lamps.".into(),
         created_at: 1_798_000_000,
         sheet_id: Some("sheet".into()),

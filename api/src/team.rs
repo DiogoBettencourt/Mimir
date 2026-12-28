@@ -56,7 +56,6 @@ pub async fn add(
         owner_id: edit.owner_id,
         name: edit.name,
         kind: edit.kind,
-        ktdash: Some(edit.ktdash).filter(|address| !address.is_empty()),
         story: edit.story,
         created_at: now(),
         sheet_id: None,
@@ -73,10 +72,7 @@ pub async fn edit(
     id: &str,
 ) -> Result<Response> {
     let edit = read(request, database, member).await?;
-    let mut fields = columns(&edit)?;
-    if edit.ktdash.is_empty() {
-        fields.insert("ktdash".to_owned(), Value::Null);
-    }
+    let fields = columns(&edit)?;
     change::edit(database, member, ChangeKind::Team, id, fields).await?;
     done()
 }

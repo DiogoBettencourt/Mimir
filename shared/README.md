@@ -21,7 +21,7 @@ Database access, network calls, interface code and rendering belong in the other
 | Session, Invite | Hash of the secret, user, expiry |
 | Campaign | Name, template |
 | Faction | Name, colour |
-| Team | Name, faction, the player who leads it, what it is on the tabletop, KTDash link, story, the sheet that it uses |
+| Team | Name, faction, the player who leads it, what it is on the tabletop, story, the sheet that it uses |
 | Operative | Team, name, nickname, role, story, its entry in the sheet of the team. The rest of the history follows from the battles |
 | Sheet, SheetVersion | The player who filled it in, name, revision, and its content: operatives with their stats and weapons, and the rules of the team, its operatives and its weapons |
 | System, Planet, Route | Position, seed, planet type, the faction that controls it and the kill team that took it, visibility |
@@ -45,7 +45,7 @@ Missions, pool entries and rewards such as Renown are [to be decided](../docs/sp
 - A kill team that has a game stays, and keeps its faction.
 - What operatives did follows from the confirmed battles, so taking a confirmation back takes that back too. Who fell in one is not added to other battles. An operative whom a battle names cannot be removed.
 - Reporting a battle on the planet of the next game ends that plan.
-- A kill team fights for one faction, and a player of the campaign leads it. Only addresses in KTDash are accepted for its roster.
+- A kill team fights for one faction, and a player of the campaign leads it.
 - A sheet has the stats and rules of a kind of kill team. Everything in it except the names can stay empty. Mimir only keeps what players write there, and applies none of it.
 - Everyone who may see a sheet can use and copy it, but only the player who filled it in changes it.
 - A rule is written once in a sheet, and all operatives or weapons that have it point to it.

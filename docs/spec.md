@@ -65,7 +65,7 @@ The most important come first.
 
 - A team belongs to a player and fights for a faction. Two teams can fight for the same one, also against each other.
 - A team that takes a planet holds it for its faction.
-- Each team can link to its KTDash roster. The link goes once its [stats and rules](#stats-and-rules) have proven themselves.
+- Each team can use a sheet with its [stats and rules](#stats-and-rules).
 - Each operative has a history: battles, kills, scars, nicknames and rivalries. A battle report can say who fought and what became of them. The fallen appear on a memorial.
 
 ### Stats and rules

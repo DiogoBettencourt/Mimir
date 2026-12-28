@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-/// A kill team that a player leads in a campaign. Its rules and game values stay in KTDash.
+/// A kill team that a player leads in a campaign. Its stats and rules are in a sheet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Team {
     pub id: String,
@@ -12,8 +12,6 @@ pub struct Team {
     pub name: String,
     /// What it is on the tabletop, in the words of the player. Can be empty.
     pub kind: String,
-    /// The address of its roster in KTDash, if it has one.
-    pub ktdash: Option<String>,
     pub story: String,
     pub created_at: i64,
     /// The sheet with its stats and rules, if it has one.
@@ -28,9 +26,6 @@ pub struct TeamEdit {
     pub owner_id: String,
     #[serde(default)]
     pub kind: String,
-    /// Empty if it has no roster in KTDash.
-    #[serde(default)]
-    pub ktdash: String,
     #[serde(default)]
     pub story: String,
 }
@@ -43,11 +38,6 @@ impl TeamEdit {
             name: checked_name(&self.name)?,
             kind: checked_line(&self.kind)?,
             story: checked_story(&self.story)?,
-            ktdash: match self.ktdash.trim() {
-                "" => String::new(),
-                address => ktdash_address(address)
-                    .ok_or("Use the address of a roster in KTDash, such as https://ktdash.app/rosters/abc, or leave it empty.")?,
-            },
             ..self
         };
         Ok(edit)
@@ -127,16 +117,6 @@ fn checked_story(story: &str) -> Result<String, &'static str> {
     }
 }
 
-/// The address of a page in KTDash, if it is one. Players press it, so nothing else gets through.
-fn ktdash_address(text: &str) -> Option<String> {
-    let rest = text.strip_prefix("https://").unwrap_or(text);
-    let rest = rest.strip_prefix("www.").unwrap_or(rest);
-    let page = rest.strip_prefix("ktdash.app/")?;
-    let usual = |letter: char| letter.is_ascii_alphanumeric() || "/-_.?=&%#".contains(letter);
-    let fits = !page.is_empty() && page.len() <= 200 && page.chars().all(usual);
-    fits.then(|| format!("https://ktdash.app/{page}"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -147,7 +127,6 @@ mod tests {
             faction_id: "faction".into(),
             owner_id: "ansel".into(),
             kind: String::new(),
-            ktdash: String::new(),
             story: "\nThey keep\nthe lamps. ".into(),
         }
     }
@@ -182,38 +161,5 @@ mod tests {
             .checked()
             .is_err()
         );
-    }
-
-    #[test]
-    fn only_addresses_in_ktdash_are_accepted() {
-        let address = |ktdash: &str| {
-            let ktdash = ktdash.to_owned();
-            TeamEdit { ktdash, ..team() }
-                .checked()
-                .ok()
-                .map(|edit| edit.ktdash)
-        };
-        let roster = "https://ktdash.app/rosters/ZXFYrQBQta".to_owned();
-        for same in [
-            " https://ktdash.app/rosters/ZXFYrQBQta ",
-            "https://www.ktdash.app/rosters/ZXFYrQBQta",
-            "ktdash.app/rosters/ZXFYrQBQta",
-        ] {
-            assert_eq!(address(same).as_ref(), Some(&roster), "{same}");
-        }
-        assert_eq!(address(" "), Some(String::new()));
-        for wrong in [
-            "https://ktdash.app",
-            "https://ktdash.app/",
-            "http://ktdash.app/rosters/a",
-            "javascript:alert(1)",
-            "https://ktdash.app.example.org/rosters/a",
-            "https://ktdash.app@example.org/rosters/a",
-            "https://example.org/ktdash.app/rosters/a",
-            "https://ktdash.app/rosters/a b",
-            "https://ktdash.app/rosters/\"onclick",
-        ] {
-            assert_eq!(address(wrong), None, "{wrong}");
-        }
     }
 }

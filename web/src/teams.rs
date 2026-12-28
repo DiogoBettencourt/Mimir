@@ -209,9 +209,6 @@ pub fn Team() -> impl IntoView {
                     {move || score().map(|score| view! { <div><dt>"Games won"</dt><dd>{score}</dd></div> })}
                 </dl>
                 <div class="doit">
-                    {team.ktdash.clone().map(|address| view! {
-                        <a href=address target="_blank" rel="noopener noreferrer" class="button quiet">"Roster in KTDash"</a>
-                    })}
                     <A href=open.address(&format!("/edit-team?team={}", team.id)) attr:class="button quiet">"Edit this team"</A>
                 </div>
                 {held}
@@ -534,7 +531,6 @@ pub fn EditTeam() -> impl IntoView {
             faction_id: team.faction_id,
             owner_id: team.owner_id,
             kind: team.kind,
-            ktdash: team.ktdash.unwrap_or_default(),
             story: team.story,
         },
         None => TeamEdit {
@@ -545,7 +541,6 @@ pub fn EditTeam() -> impl IntoView {
                 .unwrap_or_default(),
             owner_id: expect_context::<User>().id,
             kind: String::new(),
-            ktdash: String::new(),
             story: String::new(),
         },
     };
@@ -553,7 +548,6 @@ pub fn EditTeam() -> impl IntoView {
     let faction = RwSignal::new(start.faction_id);
     let owner = RwSignal::new(start.owner_id);
     let kind = RwSignal::new(start.kind);
-    let ktdash = RwSignal::new(start.ktdash);
     let story = RwSignal::new(start.story);
 
     let form = Sending::default();
@@ -566,7 +560,6 @@ pub fn EditTeam() -> impl IntoView {
             faction_id: faction.get_untracked(),
             owner_id: owner.get_untracked(),
             kind: kind.get_untracked(),
-            ktdash: ktdash.get_untracked(),
             story: story.get_untracked(),
         };
         let done = async move {
@@ -616,11 +609,6 @@ pub fn EditTeam() -> impl IntoView {
                     <label for="kind">"What is it on the tabletop?"</label>
                     <input id="kind" maxlength=LONGEST_LINE.to_string() autocomplete="off" bind:value=kind aria-describedby="kind-hint" />
                     <p class="hint" id="kind-hint">"The kill team that you play. You can leave it empty."</p>
-                </div>
-                <div class="field">
-                    <label for="ktdash">"Roster in KTDash"</label>
-                    <input id="ktdash" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" bind:value=ktdash aria-describedby="ktdash-hint" />
-                    <p class="hint" id="ktdash-hint">"Its address, such as https://ktdash.app/rosters/abc. You can leave it empty."</p>
                 </div>
                 <Story story of="the team" />
                 {form.problem()}
