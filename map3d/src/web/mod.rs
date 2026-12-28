@@ -158,13 +158,24 @@ pub fn open(place: &Element, map: &str, system: usize, calm: bool) -> Result<(),
     Ok(())
 }
 
-/// Stops drawing until the next [`open`].
+/// Stops drawing until the next [`resume`] or [`open`].
 #[wasm_bindgen]
 pub fn pause() {
     with_app(|app| {
         app.running = false;
         app.names = Names::default();
     });
+}
+
+/// Draws the map again as it was. It needs its names again.
+#[wasm_bindgen]
+pub fn resume() -> Result<(), JsValue> {
+    let mut result = Ok(());
+    with_app(|app| {
+        app.map.touch();
+        result = app.resume();
+    });
+    result
 }
 
 /// Sets the element whose children are the names of the planets, in the order of the map. Call it

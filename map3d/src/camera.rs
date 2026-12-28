@@ -140,7 +140,7 @@ pub fn overview(bodies: &[Body], screen: &Screen) -> View {
         target: Vec3::ZERO,
         yaw: 0.0,
         // A tall screen looks down more steeply, so that the system fills it.
-        pitch: (1.3 - 0.42 * (free.x / free.y)).clamp(0.5, 0.84),
+        pitch: (1.3 - 0.42 * (free.x / free.y)).clamp(0.5, 1.05),
         distance: OVERVIEW.1,
     };
     let room = (free / 2.0 - Vec2::new(14.0, 16.0)).max(Vec2::ONE);
