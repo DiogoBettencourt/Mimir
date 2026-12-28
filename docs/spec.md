@@ -87,7 +87,7 @@ The lore gives the games a reason and remembers their results.
 
 ### Look and feel
 
-- The visual design is still being chosen. The terminal look of the first plan is dropped. Planet scans, a boot-up screen and sound that can be muted are ideas to check against the new design.
+- An atlas in near-black and off-white, with the map always in sight. [`web`](../web/README.md#rules-for-this-crate) has its rules. Sound that can be muted is an idea for later.
 - Readable and usable on a phone first.
 
 ## To be decided
