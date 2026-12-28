@@ -30,7 +30,7 @@ Missions, pool entries and rewards such as Renown are [to be decided](../docs/sp
 
 ## Starter map
 
-[`starter.rs`](src/starter.rs) has the map that a Conquest campaign starts from: 9 systems, 19 planets, 12 routes and 4 factions, all of them original. Each faction holds one system at the edge with two planets, and all four are as far from the middle. The tests check this.
+[`starter.rs`](src/starter.rs) has the map that a Conquest campaign starts from: one system with 12 planets, and 4 factions, all of them original. Each faction holds two planets, and all four are about as far from the star. Nobody holds the four planets closest to it. The tests check this.
 
 ## Rules
 
