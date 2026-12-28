@@ -291,6 +291,45 @@ test("a tap on the 3D map leads to a planet and back", async () => {
   assert.deepEqual(problems, []);
 });
 
+const name = (text) => label(text).getByText(text, { exact: true });
+
+test("the map shows the name of a planet that something points at", async () => {
+  serveCampaign(CAMPAIGN, {
+    id: "game", campaign_id: "war", planet_id: planetId("Vesper Hold"),
+    side_a_id: factionId("Lantern Host"), side_b_id: factionId("Rust Synod"),
+  });
+  await page.setViewportSize(WIDE);
+  await page.goto(`${address}/campaigns/war`);
+  await mapReady();
+  await name("Vesper Hold").waitFor();
+  assert.ok(await name("Hoarfall").isHidden());
+  // Nobody holds it, so there is nothing to show.
+  assert.ok(await label("Glasswater").locator("svg").isHidden());
+
+  // The mouse on the planet, which is above its emblem.
+  const { x, y, width } = await label("Hoarfall").boundingBox();
+  await page.mouse.move(x + width / 2, y - 14);
+  await name("Hoarfall").waitFor();
+  await inspect("map-pointed");
+  await page.setViewportSize(WIDE);
+  await page.mouse.move(1200, 600);
+  await name("Hoarfall").waitFor({ state: "hidden" });
+
+  // The keyboard, on the map and in a list.
+  const map = page.getByRole("region", { name: "Map" });
+  assert.equal(await map.getByRole("link").count(), 12);
+  await map.getByRole("link", { name: "Glasswater" }).focus();
+  await name("Glasswater").waitFor();
+  await section("Planets").click();
+  await name("Glasswater").waitFor({ state: "hidden" });
+  await page.locator("main").getByRole("link", { name: "Hoarfall" }).focus();
+  await name("Hoarfall").waitFor();
+  await page.keyboard.press("Enter");
+  await heading("Hoarfall", 1).waitFor();
+  assert.equal(await map.getByRole("link").count(), 1);
+  assert.deepEqual(problems, []);
+});
+
 test("the 3D map comes back after leaving the campaign", async () => {
   serveCampaign();
   await page.goto(`${address}/campaigns/war/map`);
@@ -350,7 +389,7 @@ test("players plan the next game, see it on the map, and call it off", async () 
   await page.getByLabel("One side").selectOption("Lantern Host");
   await page.getByRole("alert").getByText("Choose two different factions.").waitFor();
   assert.ok(await button.isDisabled());
-  await page.getByLabel("Planet").selectOption("Vesper Hold");
+  await page.getByLabel("Planet", { exact: true }).selectOption("Vesper Hold");
   await page.getByLabel("The other side").selectOption("Rust Synod");
   api["PUT campaigns/war/next-game"] = (response) => response.writeHead(502).end();
   await button.tap();
@@ -389,7 +428,7 @@ test("the page of a planet leads to a plan for a game there", async () => {
   await page.goto(`${address}/campaigns/war/planets/${planetId("Glasswater")}`);
   await page.getByRole("link", { name: "Plan the next game here" }).tap();
   await heading("Next game", 1).waitFor();
-  assert.equal(await page.getByLabel("Planet").inputValue(), planetId("Glasswater"));
+  assert.equal(await page.getByLabel("Planet", { exact: true }).inputValue(), planetId("Glasswater"));
   assert.deepEqual(problems, []);
 });
 

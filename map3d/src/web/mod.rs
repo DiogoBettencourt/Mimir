@@ -43,6 +43,8 @@ enum Event {
     Complete,
     /// The player selected a planet, or none.
     Selected,
+    /// The mouse is on another planet, or on none.
+    Pointed,
     Measured(Vec<Speed>),
     /// The graphics chip was taken away during a measurement.
     Interrupted,
@@ -55,6 +57,9 @@ struct App {
     map: Map,
     insets: Insets,
     names: Names,
+    /// The planet under the mouse, and the one that the page points at.
+    hovered: Option<usize>,
+    pointed: Option<usize>,
     running: bool,
     /// Whether drawing does not work on this device.
     broken: bool,
@@ -129,6 +134,8 @@ pub fn open(place: &Element, map: &str, system: usize, calm: bool) -> Result<(),
         map: Map::new(bodies, size_of(&canvas), calm),
         insets: Insets::default(),
         names: Names::default(),
+        hovered: None,
+        pointed: None,
         running: false,
         broken: false,
         waiting: false,
@@ -185,8 +192,14 @@ pub fn set_names(names: &Element) {
     with_app(|app| {
         let children = names.children();
         let list = (0..children.length()).filter_map(|index| children.item(index));
+        let list: Vec<_> = list.map(JsCast::unchecked_into).collect();
+        let mut sides = std::mem::take(&mut app.names.sides);
+        if sides.len() != list.len() {
+            sides.clear();
+        }
         app.names = Names {
-            list: list.map(JsCast::unchecked_into).collect(),
+            list,
+            sides,
             ..Names::default()
         };
         app.map.touch();
@@ -220,6 +233,16 @@ pub fn set_wars(wars: &Array) -> Result<(), JsValue> {
 pub fn select_planet(index: Option<usize>) {
     with_app(|app| {
         app.select(|map| map.select(index));
+    });
+}
+
+/// Gives the name of a planet room before all others, for example because it is the only one that
+/// shows. Without a number, that is the planet of the next game.
+#[wasm_bindgen(js_name = pointAt)]
+pub fn point_at(index: Option<usize>) {
+    with_app(|app| {
+        app.pointed = index;
+        app.map.touch();
     });
 }
 
@@ -270,6 +293,7 @@ impl App {
         self.map = create(size_of(&self.canvas));
         self.insets = Insets::default();
         self.names = Names::default();
+        (self.hovered, self.pointed) = (None, None);
         self.drawn = false;
         self.fine = false;
         if let Some(renderer) = &mut self.renderer {
@@ -419,13 +443,24 @@ impl App {
             *sizes = list.iter().map(size).collect();
             places.clear();
         }
-        // Close to a planet, its name is on the page already.
         let new = match self.map.selection() {
-            Some(_) => vec![None; list.len()],
+            // Close to a planet, its name is on the page already.
+            Some(index) => {
+                let mut places = vec![None; list.len()];
+                if let (true, Some(place), Some(size)) = (
+                    self.map.is_flying(),
+                    places.get_mut(index),
+                    sizes.get(index),
+                ) {
+                    let (camera, body) = (self.map.camera(), &self.map.bodies[index]);
+                    *place = names::below(body, *size, &camera, self.map.screen());
+                }
+                places
+            }
             None => names::place(
                 &self.map.bodies,
                 sizes,
-                self.map.next(),
+                self.pointed.or(self.map.next()),
                 sides,
                 &self.map.camera(),
                 self.map.screen(),
@@ -473,6 +508,13 @@ impl App {
         size
     }
 
+    fn hover(&mut self, planet: Option<usize>) {
+        if planet != self.hovered {
+            self.hovered = planet;
+            self.events.push(Event::Pointed);
+        }
+    }
+
     fn stop_measuring(&mut self) {
         self.measurement = None;
         self.map.spinning = false;
@@ -498,6 +540,7 @@ impl App {
             app.map.move_to(id(&event), place(&event));
             if event.pointer_type() == "mouse" && event.buttons() == 0 {
                 let over = app.map.pick(place(&event));
+                app.hover(over.filter(|_| app.map.selection().is_none()));
                 let cursor = match over.is_some() && over != app.map.selection() {
                     true => "pointer",
                     false => "grab",
@@ -510,6 +553,7 @@ impl App {
                 app.events.push(Event::Selected);
             }
         })?;
+        self.on("pointerleave", |app, _: PointerEvent| app.hover(None))?;
         self.on("pointercancel", move |app, event: PointerEvent| {
             app.map.cancel(id(&event));
         })?;
@@ -572,6 +616,10 @@ impl App {
                     ("index", (index as u32).into()),
                 ]),
             },
+            Event::Pointed => object([
+                ("type", "pointed".into()),
+                ("index", self.hovered.map(|index| index as u32).into()),
+            ]),
             Event::Measured(speeds) => {
                 let passes: Array = speeds
                     .iter()

@@ -40,8 +40,17 @@ fn row(open: Open, planet: &Place) -> impl IntoView + use<> {
     let holder = open.holder(planet);
     let emblem = holder.map(|(index, faction)| (index, faction.colour));
     let (name, about) = (planet.name.clone(), about(open, planet));
+    let index = open
+        .map
+        .with_value(|map| map.planets.iter().position(|one| one.id == planet.id));
     view! {
-        <li>
+        // Shows the name on the map too.
+        <li
+            on:pointerenter=move |_| open.pointed.set(index)
+            on:pointerleave=move |_| open.pointed.set(None)
+            on:focusin=move |_| open.pointed.set(index)
+            on:focusout=move |_| open.pointed.set(None)
+        >
             <A href=open.address(&format!("/planets/{}", planet.id)) attr:class="row">
                 <Emblem of=emblem />
                 <span><b>{name}</b><small>{about}</small></span>

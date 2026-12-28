@@ -112,6 +112,19 @@ pub fn place(
     places
 }
 
+/// Where the name of the planet goes that the view flies to: below it, or nowhere once it is too
+/// close for that.
+pub fn below(body: &Body, size: Vec2, camera: &Camera, screen: &Screen) -> Option<Vec2> {
+    let spot = camera.spot(body.position);
+    let radius = body.radius * spot.scale * body.reach();
+    let corner = spot.place + Vec2::new(-size.x / 2.0, radius + 6.0);
+    let insets = screen.insets;
+    let low = Vec2::new(insets.left, insets.top);
+    let high = screen.size - Vec2::new(insets.right, insets.bottom);
+    let fits = corner.cmpgt(low).all() && (corner + size).cmplt(high).all();
+    (spot.depth > 0.0 && fits).then_some(corner)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,6 +155,23 @@ mod tests {
                 assert!((*one - *other).abs().cmpge(name).any(), "{one} and {other}");
             }
         }
+    }
+
+    #[test]
+    fn the_name_of_a_planet_that_fills_the_view_has_no_place() {
+        let screen = Screen {
+            size: Vec2::new(390.0, 400.0),
+            insets: Insets::default(),
+        };
+        let bodies = bodies(starter(), 0);
+        let mut view = overview(&bodies, &screen);
+        view.target = bodies[5].position;
+        let name = Vec2::new(90.0, 18.0);
+        let far = below(&bodies[5], name, &Camera::new(&view, &screen), &screen).unwrap();
+        assert!((far.x + 45.0 - 195.0).abs() < 0.5 && far.y > 200.0);
+        view.distance = bodies[5].radius * 2.5;
+        let close = below(&bodies[5], name, &Camera::new(&view, &screen), &screen);
+        assert_eq!(close, None);
     }
 
     #[test]

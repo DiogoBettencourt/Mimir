@@ -33,6 +33,8 @@ pub struct Open {
     /// The star system of that planet, or else the first one.
     pub system: Memo<Option<String>>,
     pub next_game: Memo<Option<NextGame>>,
+    /// The planet that the mouse or the keyboard points at, on the map or on a page.
+    pub pointed: RwSignal<Option<usize>>,
     /// Whether the screen is as narrow as a phone. The same width as in style.css.
     pub narrow: Memo<bool>,
 }
@@ -113,6 +115,7 @@ fn open((details, map): (CampaignDetails, CampaignMap)) -> impl IntoView {
         planet,
         system,
         next_game,
+        pointed: RwSignal::new(None),
         narrow,
     };
     provide_context(open);
@@ -122,6 +125,8 @@ fn open((details, map): (CampaignDetails, CampaignMap)) -> impl IntoView {
     let path = use_location().pathname;
     Effect::new(move |_| {
         path.track();
+        // What it pointed at may be gone, and says nothing about that.
+        open.pointed.set(None);
         if let Some(read) = read.get_untracked() {
             read.set_scroll_top(0);
         }
