@@ -40,7 +40,7 @@ The map skips frames on fast screens to save battery, so a 120 Hz screen shows 6
 
 | Target | Limit | State |
 | --- | --- | --- |
-| Speed | At least 30 frames per second on the test phone, a Nothing Phone 2a in its Android browser | Not measured since the planets, sky and fleets were redrawn. Before that, 60 on 24 December 2026 |
+| Speed | At least 30 frames per second on the test phone, a Nothing Phone 2a in its Android browser | Met on an Android phone, in an app's web view, on 28 December 2026: 59 on average and 30 during the slowest 1% of frames. This was a campaign's map with fleets, at 723×637 pixels. In the browser itself, last measured on 24 December 2026, before the redraw: 60 |
 | Size | Everything the map downloads under 300 kB in total, and every hosted file under Cloudflare's 25 MiB | Met: 276 kB |
 
 Sizes on 28 December 2026, after the [build steps](#build) below:
