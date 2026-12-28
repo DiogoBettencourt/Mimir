@@ -72,7 +72,8 @@ beforeEach(async () => {
   api = { me: signedIn, "GET campaigns": (response) => send(response, 200, []) };
   problems = [];
   page = await browser.newPage({ viewport: PHONE, hasTouch: true, reducedMotion: "reduce" });
-  page.setDefaultTimeout(10_000);
+  // CI computers draw the 3D map without a graphics chip, and the page waits while they do.
+  page.setDefaultTimeout(40_000);
   page.on("pageerror", (error) => problems.push(error.message));
 });
 
