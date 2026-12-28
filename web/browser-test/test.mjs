@@ -212,18 +212,37 @@ async function colours() {
   }, picture.toString("base64"));
 }
 
-/** Whether the 3D map asks the browser for more pictures. */
-const draws = () => page.evaluate(async () => {
+/** Counts what the 3D map draws, from the next page that opens. */
+const countDrawing = () => page.addInitScript(() => {
+  window.drawn = 0;
   const { drawArrays } = WebGL2RenderingContext.prototype;
-  let calls = 0;
-  WebGL2RenderingContext.prototype.drawArrays = function (...how) { calls += 1; drawArrays.apply(this, how); };
-  await new Promise((next) => { setTimeout(next, 700); });
-  WebGL2RenderingContext.prototype.drawArrays = drawArrays;
-  return calls > 0;
+  WebGL2RenderingContext.prototype.drawArrays = function (...how) {
+    window.drawn += 1;
+    return drawArrays.apply(this, how);
+  };
+});
+
+/** Waits until the 3D map draws again, however slow the computer is. */
+async function mapMoves() {
+  const before = await page.evaluate(() => window.drawn);
+  await page.waitForFunction((before) => window.drawn > before, before);
+}
+
+/** How much the 3D map draws during the next twenty pictures of the browser. */
+const drawnMeanwhile = () => page.evaluate(async () => {
+  const frames = async (count) => {
+    for (let frame = 0; frame < count; frame++) await new Promise((next) => { requestAnimationFrame(next); });
+  };
+  // What had begun before may still finish.
+  await frames(3);
+  const before = window.drawn;
+  await frames(20);
+  return window.drawn - before;
 });
 
 test("on a phone, the 3D map only runs where it can be seen", async () => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
+  await countDrawing();
   serveCampaign();
   await page.goto(`${address}/campaigns/war`);
   await heading("Ember war", 1).waitFor();
@@ -232,14 +251,14 @@ test("on a phone, the 3D map only runs where it can be seen", async () => {
   await mapReady();
   const { height } = await page.locator(".space").boundingBox();
   assert.equal(height, PHONE.height - 65);
-  assert.ok(await draws(), "the map stands still");
+  await mapMoves();
   await section("Settings").tap();
   await heading("Settings", 1).waitFor();
   assert.ok(await page.locator(".space").isHidden());
-  assert.ok(!await draws(), "the map runs while nobody sees it");
+  assert.equal(await drawnMeanwhile(), 0, "the map runs while nobody sees it");
   await section("Map").tap();
   await label("Hoarfall").waitFor();
-  assert.ok(await draws(), "the map does not go on");
+  await mapMoves();
 
   // Next to every page on a wide screen, also when the window changes its size.
   await section("Settings").tap();
