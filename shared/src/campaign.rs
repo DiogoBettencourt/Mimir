@@ -1,3 +1,4 @@
+use crate::NextGame;
 use serde::{Deserialize, Serialize};
 
 /// Someone with an account. Times are whole seconds since 1970, here and in the other records.
@@ -58,11 +59,12 @@ pub struct Player {
     pub name: String,
 }
 
-/// A campaign with everyone who plays in it.
+/// A campaign with everyone who plays in it, and what they play next.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CampaignDetails {
     pub campaign: Campaign,
     pub players: Vec<Player>,
+    pub next_game: Option<NextGame>,
 }
 
 /// Makes a user a player in a campaign. There are no roles.

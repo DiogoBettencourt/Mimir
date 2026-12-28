@@ -790,7 +790,7 @@ test("a player starts a campaign from the ready-made map", async () => {
   assert.equal(campaign.description, "For\nthe gate");
   assert.equal(campaign.template, "conquest");
   assert.deepEqual(await read(`campaigns/${campaign.id}`, cookies.ansel), {
-    campaign, players: [{ id: ids.ansel, name: "Ansel" }],
+    campaign, players: [{ id: ids.ansel, name: "Ansel" }], next_game: null,
   });
   assert.equal((await read("campaigns", cookies.ansel))[0].id, campaign.id);
 
@@ -833,6 +833,48 @@ test("the settings can be edited one by one, and each edit undone", async () => 
   assert.equal(undone.status, 204);
   const { campaign } = await read(`campaigns/${id}`, cookies.ansel);
   assert.deepEqual([campaign.name, campaign.description], ["Renamed", ""]);
+});
+
+test("players plan the next game, change it and call it off", async () => {
+  const { cookies } = await campaigns();
+  const id = await started("Planned", cookies.ansel);
+  const { planets, factions: [one, two, three] } = await read(`campaigns/${id}/map`, cookies.ansel);
+  const plan = (body, cookie = cookies.ansel) => post(`/api/campaigns/${id}/next-game`, {
+    method: "PUT", headers: { cookie }, body: JSON.stringify(body),
+  });
+  const callOff = (cookie = cookies.ansel) =>
+    post(`/api/campaigns/${id}/next-game`, { method: "DELETE", headers: { cookie } });
+  const next = async () => (await read(`campaigns/${id}`, cookies.ansel)).next_game;
+  const changes = () => read(`campaigns/${id}/changes`, cookies.ansel);
+  const undoLast = async () => post(
+    `/api/campaigns/${id}/changes/${(await changes())[0].id}/undo`, { headers: { cookie: cookies.ansel } },
+  );
+  await assertError(await callOff(), 404, "not_found");
+
+  const game = { planet_id: planets[2].id, side_a_id: one.id, side_b_id: two.id };
+  const other = await read(`campaigns/${await started("Other", cookies.ansel)}/map`, cookies.ansel);
+  for (const wrong of [
+    {}, { ...game, side_b_id: one.id }, { ...game, side_b_id: "nobody" },
+    { ...game, planet_id: other.planets[0].id }, { ...game, side_a_id: other.factions[0].id },
+  ]) await assertError(await plan(wrong), 400, "invalid");
+  await assertError(await plan(game, cookies.bram), 404, "not_found");
+  assert.equal(await next(), null);
+
+  assert.equal((await plan(game)).status, 204);
+  const first = await next();
+  assert.deepEqual(first, { ...game, id: first.id, campaign_id: id });
+  // There is only one, so another plan changes it.
+  assert.equal((await plan({ ...game, side_b_id: three.id })).status, 204);
+  assert.deepEqual(await next(), { ...first, side_b_id: three.id });
+  assert.deepEqual((await changes()).map(({ kind, action, fields }) => [kind, action, fields]), [
+    ["next_game", "edited", ["side_b_id"]], ["next_game", "added", []],
+  ]);
+
+  await assertError(await callOff(cookies.bram), 404, "not_found");
+  assert.equal((await callOff()).status, 204);
+  assert.equal(await next(), null);
+  assert.equal((await undoLast()).status, 204);
+  assert.deepEqual(await next(), { ...first, side_b_id: three.id });
 });
 
 test("a campaign code brings one player in", async () => {

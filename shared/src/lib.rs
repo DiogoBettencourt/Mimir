@@ -6,6 +6,7 @@ mod access;
 mod campaign;
 mod change;
 mod error;
+mod game;
 mod health;
 mod lore;
 mod map;
@@ -20,6 +21,7 @@ pub use campaign::{
 };
 pub use change::{Change, ChangeAction, ChangeKind, ChangeSummary};
 pub use error::{ApiError, ErrorCode};
+pub use game::{GamePlan, NextGame};
 pub use health::Health;
 pub use lore::{LoreEntry, LoreKind, LoreSummary, Visibility};
 pub use map::{CampaignMap, Faction, Route, System};

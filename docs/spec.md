@@ -24,7 +24,7 @@ Out of scope:
 | Part | Choice |
 | --- | --- |
 | Interface | Rust with Leptos, client-side rendering |
-| 3D map | Rust with a small WebGL2 renderer of its own, compiled to WebAssembly and loaded only on the map screen |
+| 3D map | Rust with a small WebGL2 renderer of its own, compiled to WebAssembly and loaded only in a campaign |
 | API | Cloudflare Workers with workers-rs |
 | Database | Cloudflare D1 (SQLite) |
 | Images | Cloudflare R2 |
@@ -54,7 +54,8 @@ The most important come first.
 
 - Battles are Kill Team games, played on the tabletop. Afterwards, a player reports the planet, the teams, who won and what happened, on a phone at the table if they like.
 - Once another player confirms the report, it appears in the chronicle and on the pages of the planet, the teams and the operatives. If the winner took the planet, the map changes too.
-- Battles can be reported at any time and in any number. The app does not say whose turn it is or which battle comes next.
+- Battles can be reported at any time and in any number. The app does not say whose turn it is.
+- Players can plan the next game: a planet and two sides, without a date. It leads the campaign's overview, and on the map two fleets fight over the planet until the plan changes or is called off. Later, recording the result ends it too. Until teams exist, the sides are factions.
 
 ### Teams
 

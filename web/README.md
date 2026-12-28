@@ -2,7 +2,7 @@
 
 Mimir's interface, written in Rust with [Leptos](https://leptos.dev/) and rendered in the browser. It covers everything except the 3D map, which comes from [`map3d`](../map3d/README.md).
 
-> **Status: started.** Players can sign in, start, join and edit campaigns, and invite others. A campaign shows its map in 3D next to a page to read: an overview, its planets, its factions and its players. Games, teams and stories have no screens, because the API cannot save them yet.
+> **Status: started.** Players can sign in, start, join and edit campaigns, and invite others. A campaign shows its map in 3D next to a page to read: an overview, its planets, its factions and its players. Players can plan the next game, which leads the overview and starts a fight on the map. Results, teams and stories have no screens, because the API cannot save them yet.
 
 ## Screens
 
@@ -17,6 +17,7 @@ Sign-in, galaxy map, system view, planet page, codex, chronicle, team, operative
 | `campaigns.rs` | The list of campaigns, and starting or joining one |
 | `campaign.rs` | A campaign with its map and navigation, its overview, and its settings. Everything inside can use the campaign with `expect_context::<Open>()` |
 | `planets.rs` | The pages about planets, and about the factions that hold them |
+| `game.rs` | The next game: planning it, changing it and calling it off |
 | `space.rs` | The 3D map with the names on it. The page that is open decides which planet it shows |
 | `chart.rs` | The flat map, for devices that cannot show the 3D map |
 | `players.rs` | The players of a campaign and its invite codes |
@@ -71,7 +72,7 @@ On 28 December 2026, the app took 1,230 kB, of which 1,165 kB is WebAssembly (38
 
 ## Test
 
-The browser test opens the [built app](#build) in Chrome, with a stand-in for the API. It checks, on a phone and a wide screen, the navigation, the map in 3D and flat, the pages of planets and factions, signing in and out, invite codes, campaigns, the loading, empty and error states, contrast and labels with [axe](https://github.com/dequelabs/axe-core), the keyboard focus, and that everything fits a small phone:
+The browser test opens the [built app](#build) in Chrome, with a stand-in for the API. It checks, on a phone and a wide screen, the navigation, the map in 3D and flat, the pages of planets and factions, planning a game, signing in and out, invite codes, campaigns, the loading, empty and error states, contrast and labels with [axe](https://github.com/dequelabs/axe-core), the keyboard focus, and that everything fits a small phone:
 
 ```sh
 cd web/browser-test
