@@ -12,7 +12,7 @@ mod players;
 mod space;
 
 use account::{Account, SignIn};
-use campaign::{Campaign, Overview, Settings};
+use campaign::{Campaign, Map, Overview, Settings};
 use campaigns::{Campaigns, Create, Join};
 use components::{Load, Screen};
 use game::Plan;
@@ -56,6 +56,7 @@ fn enter(user: Option<User>) -> impl IntoView {
             <Route path=path!("/account") view=Account />
             <ParentRoute path=path!("/campaigns/:id") view=Campaign>
                 <Route path=path!("") view=Overview />
+                <Route path=path!("map") view=Map />
                 <Route path=path!("planets") view=Planets />
                 <Route path=path!("planets/:planet") view=Planet />
                 <Route path=path!("factions/:faction") view=Faction />

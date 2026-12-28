@@ -136,7 +136,7 @@ test("the sections of a campaign", async () => {
   await page.getByRole("link", { name: "Ember war" }).tap();
   await heading("Ember war", 1).waitFor();
   await inspect("overview");
-  for (const [name, path] of [["Planets", "/planets"], ["Players", "/players"], ["Settings", "/settings"], ["Overview", ""]]) {
+  for (const [name, path] of [["Map", "/map"], ["Planets", "/planets"], ["Players", "/players"], ["Settings", "/settings"], ["Overview", ""]]) {
     await section(name).tap();
     await page.waitForFunction((title) => document.title === title, `${name} · Ember war · Mimir`);
     assert.equal(new URL(page.url()).pathname, `/campaigns/war${path}`);
@@ -172,6 +172,9 @@ test("planets and factions lead to each other", async () => {
   await page.getByText("This campaign has no such planet.").waitFor();
   assert.deepEqual(problems, []);
 });
+
+const planetId = (name) => MAP.planets.find((planet) => planet.name === name).id;
+const factionId = (name) => MAP.factions.find((faction) => faction.name === name).id;
 
 const label = (text) => page.locator(".names .label", { hasText: text });
 
@@ -209,9 +212,67 @@ async function colours() {
   }, picture.toString("base64"));
 }
 
-test("a tap on the 3D map leads to a planet and back", async () => {
+/** Counts what the 3D map draws, from the next page that opens. */
+const countDrawing = () => page.addInitScript(() => {
+  window.drawn = 0;
+  const { drawArrays } = WebGL2RenderingContext.prototype;
+  WebGL2RenderingContext.prototype.drawArrays = function (...how) {
+    window.drawn += 1;
+    return drawArrays.apply(this, how);
+  };
+});
+
+/** Waits until the 3D map draws again, however slow the computer is. */
+async function mapMoves() {
+  const before = await page.evaluate(() => window.drawn);
+  await page.waitForFunction((before) => window.drawn > before, before);
+}
+
+/** How much the 3D map draws during the next twenty pictures of the browser. */
+const drawnMeanwhile = () => page.evaluate(async () => {
+  const frames = async (count) => {
+    for (let frame = 0; frame < count; frame++) await new Promise((next) => { requestAnimationFrame(next); });
+  };
+  // What had begun before may still finish.
+  await frames(3);
+  const before = window.drawn;
+  await frames(20);
+  return window.drawn - before;
+});
+
+test("on a phone, the 3D map only runs where it can be seen", async () => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await countDrawing();
   serveCampaign();
   await page.goto(`${address}/campaigns/war`);
+  await heading("Ember war", 1).waitFor();
+  assert.equal(await page.locator("canvas").count(), 0);
+  await section("Map").tap();
+  await mapReady();
+  const { height } = await page.locator(".space").boundingBox();
+  assert.equal(height, PHONE.height - 65);
+  await mapMoves();
+  await section("Settings").tap();
+  await heading("Settings", 1).waitFor();
+  assert.ok(await page.locator(".space").isHidden());
+  assert.equal(await drawnMeanwhile(), 0, "the map runs while nobody sees it");
+  await section("Map").tap();
+  await label("Hoarfall").waitFor();
+  await mapMoves();
+
+  // Next to every page on a wide screen, also when the window changes its size.
+  await section("Settings").tap();
+  await page.setViewportSize(WIDE);
+  await label("Hoarfall").waitFor();
+  assert.ok(await section("Map").isHidden());
+  await page.goto(`${address}/campaigns/war/map`);
+  await heading("Ember war", 1).waitFor();
+  assert.deepEqual(problems, []);
+});
+
+test("a tap on the 3D map leads to a planet and back", async () => {
+  serveCampaign();
+  await page.goto(`${address}/campaigns/war/map`);
   await mapReady();
   assert.ok(await colours() > 60, "the map cannot be seen");
   await inspect("map");
@@ -221,7 +282,7 @@ test("a tap on the 3D map leads to a planet and back", async () => {
   await label("Hoarfall").waitFor({ state: "hidden" });
   await inspect("map-planet");
   await page.getByRole("link", { name: "All planets" }).tap();
-  await heading("Ember war", 1).waitFor();
+  await heading("Map", 1).waitFor();
   await mapReady();
   // Pages lead the map too.
   await section("Planets").tap();
@@ -232,8 +293,9 @@ test("a tap on the 3D map leads to a planet and back", async () => {
 
 test("the 3D map comes back after leaving the campaign", async () => {
   serveCampaign();
-  await page.goto(`${address}/campaigns/war`);
+  await page.goto(`${address}/campaigns/war/map`);
   for (let visit = 0; visit < 3; visit++) {
+    if (visit > 0) await section("Map").tap();
     await mapReady();
     assert.equal(await page.locator("canvas").count(), 1);
     await page.getByRole("link", { name: "All campaigns" }).tap();
@@ -241,6 +303,8 @@ test("the 3D map comes back after leaving the campaign", async () => {
     assert.equal(await page.locator("canvas").count(), 0);
     await page.getByRole("link", { name: "Ember war" }).tap();
   }
+  await page.goto(`${address}/campaigns/war/planets/${planetId("Hoarfall")}`);
+  await page.locator(".sky.ready").waitFor({ timeout: 60_000 });
   for (const size of [PHONE, { width: 320, height: 568 }, { width: 740, height: 360 }]) {
     await page.setViewportSize(size);
     const { height } = await page.locator(".space").boundingBox();
@@ -262,22 +326,19 @@ for (const [reason, prevent] of [
   test(`the map is flat ${reason}`, async () => {
     serveCampaign();
     await prevent();
-    await page.goto(`${address}/campaigns/war`);
+    await page.goto(`${address}/campaigns/war/map`);
     const map = page.getByRole("region", { name: "Map" });
     await map.getByRole("link", { name: "Hoarfall" }).waitFor();
     await inspect("flat");
     await map.getByRole("link", { name: "Hoarfall" }).tap();
     await heading("Hoarfall", 1).waitFor();
     await page.getByRole("link", { name: "All planets" }).tap();
-    await heading("Ember war", 1).waitFor();
+    await heading("Map", 1).waitFor();
     assert.equal(await page.getByRole("link", { name: "All planets" }).count(), 0);
     assert.equal(await page.locator("canvas").count(), 0);
     assert.deepEqual(problems, []);
   });
 }
-
-const planetId = (name) => MAP.planets.find((planet) => planet.name === name).id;
-const factionId = (name) => MAP.factions.find((faction) => faction.name === name).id;
 
 test("players plan the next game, see it on the map, and call it off", async () => {
   serveCampaign();
@@ -306,14 +367,16 @@ test("players plan the next game, see it on the map, and call it off", async () 
   assert.deepEqual(sent, {
     planet_id: planetId("Vesper Hold"), side_a_id: factionId("Lantern Host"), side_b_id: factionId("Rust Synod"),
   });
+  await inspect("next-game");
+  await section("Map").tap();
   await page.locator(".sky.ready").waitFor({ timeout: 60_000 });
   await label("Vesper Hold").getByText("Next game").waitFor();
-  await inspect("next-game");
+  await section("Overview").tap();
   await page.locator("main").getByRole("link", { name: "Vesper Hold" }).first().tap();
   await page.getByText("The next game is here: Lantern Host against Rust Synod.").waitFor();
   await inspect("next-game-planet");
 
-  await page.getByRole("link", { name: "All planets" }).tap();
+  await section("Overview").tap();
   api["DELETE campaigns/war/next-game"] = (response) => response.writeHead(204).end();
   await page.getByRole("button", { name: "Call it off" }).tap();
   await heading("Ember war", 1).waitFor();
@@ -368,7 +431,7 @@ test("the keyboard reaches everything, with a visible focus", async () => {
   serveCampaign();
   await page.goto(`${address}/campaigns/war`);
   await heading("Ember war", 1).waitFor();
-  const names = ["Skip to content", "All campaigns", "Ember war", "Overview", "Planets", "Players", "Settings", "Account"];
+  const names = ["Skip to content", "All campaigns", "Ember war", "Overview", "Map", "Planets", "Players", "Settings", "Account"];
   for (const name of names) {
     await page.keyboard.press("Tab");
     const focused = await page.evaluate(() => {
