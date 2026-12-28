@@ -90,6 +90,10 @@ impl Map {
         self.selection
     }
 
+    pub fn is_flying(&self) -> bool {
+        self.flight.is_some()
+    }
+
     pub fn screen(&self) -> &Screen {
         &self.screen
     }
