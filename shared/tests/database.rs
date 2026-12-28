@@ -107,6 +107,7 @@ fn planet() -> Planet {
         campaign_id: "campaign".into(),
         system_id: "system-1".into(),
         controller_id: Some("faction".into()),
+        holding_team_id: Some("team".into()),
         name: "Hoarfall".into(),
         kind: PlanetKind::Ice,
         seed: u32::MAX,
@@ -173,6 +174,8 @@ fn next_game() -> NextGame {
         planet_id: "planet".into(),
         side_a_id: "faction".into(),
         side_b_id: "rival".into(),
+        team_a_id: Some("team".into()),
+        team_b_id: Some("rivals".into()),
     }
 }
 
@@ -183,6 +186,8 @@ fn battle() -> Battle {
         planet_id: "planet".into(),
         side_a_id: "faction".into(),
         side_b_id: "rival".into(),
+        team_a_id: Some("team".into()),
+        team_b_id: Some("rivals".into()),
         outcome: Outcome::SideB,
         new_holder_id: Some("rival".into()),
         story: "The lamps went out.".into(),
@@ -252,6 +257,15 @@ fn filled() -> Script {
             ..faction()
         },
     );
+    script.insert("teams", &team());
+    script.insert(
+        "teams",
+        &Team {
+            id: "rivals".into(),
+            faction_id: "rival".into(),
+            ..team()
+        },
+    );
     script.insert("systems", &system("system-1", "campaign"));
     script.insert("systems", &system("system-2", "campaign"));
     script.insert("systems", &system("system-3", "elsewhere"));
@@ -264,7 +278,6 @@ fn filled() -> Script {
     script.insert("changes", &change());
     script.insert("next_games", &next_game());
     script.insert("battles", &battle());
-    script.insert("teams", &team());
     script.insert("operatives", &operative());
     script
 }
@@ -444,7 +457,27 @@ fn the_database_refuses_broken_records() {
         );
     });
     refuse("CHECK", &|s| {
-        s.add("UPDATE next_games SET side_b_id = side_a_id", vec![]);
+        s.add(
+            "UPDATE next_games SET side_b_id = side_a_id, team_b_id = team_a_id",
+            vec![],
+        );
+    });
+    // Both sides have a team, or neither has one.
+    refuse("CHECK", &|s| {
+        s.add("UPDATE battles SET team_a_id = NULL", vec![]);
+    });
+    // A team fights for its own faction, and keeps it once it has a game.
+    refuse("FOREIGN KEY", &|s| {
+        s.add(
+            "UPDATE battles SET side_a_id = 'rival', team_a_id = 'team'",
+            vec![],
+        );
+    });
+    refuse("FOREIGN KEY", &|s| {
+        s.add(
+            "UPDATE teams SET faction_id = 'rival' WHERE id = 'team'",
+            vec![],
+        );
     });
     refuse("FOREIGN KEY", &|s| {
         s.insert(

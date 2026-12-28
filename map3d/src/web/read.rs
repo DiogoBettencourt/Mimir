@@ -80,6 +80,8 @@ fn planet(from: &Fields) -> Result<Planet, String> {
         campaign_id: from.text("campaign_id")?,
         system_id: from.text("system_id")?,
         controller_id: from.get("controller_id")?.as_string(),
+        // The map shows only the faction.
+        holding_team_id: None,
         name: from.text("name")?,
         kind: match kind.as_str() {
             "hive" => PlanetKind::Hive,

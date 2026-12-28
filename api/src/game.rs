@@ -5,7 +5,7 @@ use crate::change::{self, Row, Step};
 use crate::error::{Result, conflict, invalid, not_found};
 use crate::{now, secret};
 use serde_json::Value;
-use shared::{Battle, BattleReport, ChangeKind, GamePlan, NextGame, Planet};
+use shared::{Battle, BattleReport, ChangeKind, GamePlan, NextGame, Planet, Team};
 use worker::{D1Database, Request, Response, ResponseBuilder};
 
 /// Finds the next game of the campaign `?1`.
@@ -19,27 +19,38 @@ async fn next(database: &D1Database, member: &Member) -> Result<Option<NextGame>
     Ok(member.query(database, NEXT_GAME)?.first(None).await?)
 }
 
-/// Whether the campaign has this planet and these two factions, and they are not the same.
-async fn are_known(
+/// The factions of two different kill teams of the campaign, or nothing if they are not that.
+async fn factions(
     database: &D1Database,
     member: &Member,
-    [planet, one, other]: [&String; 3],
-) -> Result<bool> {
-    let known: Option<i32> = database
-        .prepare(
-            "SELECT (SELECT count(*) FROM planets WHERE campaign_id = ?1 AND id = ?2)
-                 + (SELECT count(*) FROM factions WHERE campaign_id = ?1 AND id IN (?3, ?4)) AS known",
-        )
-        .bind(&[
-            member.campaign_id().into(),
-            planet.into(),
-            one.into(),
-            other.into(),
-        ])?
-        .first(Some("known"))
-        .await?;
-    // The same faction twice counts once.
-    Ok(known == Some(3))
+    one: &str,
+    other: &str,
+) -> Result<Option<[String; 2]>> {
+    let teams: Vec<Team> = database
+        .prepare("SELECT * FROM teams WHERE campaign_id = ? AND id IN (?, ?)")
+        .bind(&[member.campaign_id().into(), one.into(), other.into()])?
+        .all()
+        .await?
+        .results()?;
+    let faction = |id: &str| {
+        let team = teams.iter().find(|team| team.id == id)?;
+        Some(team.faction_id.clone())
+    };
+    // The same team twice is found once.
+    Ok(match (teams.len(), faction(one), faction(other)) {
+        (2, Some(one), Some(other)) => Some([one, other]),
+        _ => None,
+    })
+}
+
+/// The columns that say who fights.
+fn sides([one, other]: [String; 2], team_a: &str, team_b: &str) -> Row {
+    let mut fields = Row::new();
+    fields.insert("side_a_id".to_owned(), one.into());
+    fields.insert("side_b_id".to_owned(), other.into());
+    fields.insert("team_a_id".to_owned(), team_a.into());
+    fields.insert("team_b_id".to_owned(), team_b.into());
+    fields
 }
 
 /// Plans the next game, or changes the plan.
@@ -48,22 +59,17 @@ pub async fn plan(
     database: &D1Database,
     member: &Member,
 ) -> Result<Response> {
-    let unusable = || invalid("A game needs a planet and two different factions of this campaign.");
+    let unusable =
+        || invalid("A game needs a planet and two different kill teams of this campaign.");
     let plan: GamePlan = request.json().await.map_err(|_| unusable())?;
-    if !are_known(
-        database,
-        member,
-        [&plan.planet_id, &plan.side_a_id, &plan.side_b_id],
-    )
-    .await?
-    {
-        return Err(unusable());
-    }
+    change::row(database, member, ChangeKind::Planet, &plan.planet_id)
+        .await?
+        .ok_or_else(unusable)?;
+    let factions = factions(database, member, &plan.team_a_id, &plan.team_b_id).await?;
+    let factions = factions.ok_or_else(unusable)?;
 
-    let mut fields = Row::new();
+    let mut fields = sides(factions, &plan.team_a_id, &plan.team_b_id);
     fields.insert("planet_id".to_owned(), plan.planet_id.into());
-    fields.insert("side_a_id".to_owned(), plan.side_a_id.into());
-    fields.insert("side_b_id".to_owned(), plan.side_b_id.into());
     match next(database, member).await? {
         Some(game) => {
             change::edit(database, member, ChangeKind::NextGame, &game.id, fields).await?;
@@ -93,26 +99,26 @@ async fn reported(
     member: &Member,
 ) -> Result<(BattleReport, Row)> {
     let unusable =
-        || invalid("A result needs a planet, two factions of this campaign and a winner.");
+        || invalid("A result needs a planet, two kill teams of this campaign and a winner.");
     let report: BattleReport = request.json().await.map_err(|_| unusable())?;
     if let Some(problem) = report.problem() {
         return Err(invalid(problem));
     }
-    let things = [&report.planet_id, &report.side_a_id, &report.side_b_id];
-    if !are_known(database, member, things).await? {
-        return Err(unusable());
-    }
+    let factions = factions(database, member, &report.team_a_id, &report.team_b_id).await?;
+    let factions = factions.ok_or_else(unusable)?;
     let planet = change::row(database, member, ChangeKind::Planet, &report.planet_id).await?;
     let planet: Planet = record(planet.ok_or_else(unusable)?)?;
 
-    let mut fields = Row::new();
+    let new_holder = report.new_holder(planet.holding_team_id.as_deref());
+    let new_holder = new_holder.map(|team| match team == report.team_a_id {
+        true => factions[0].clone(),
+        false => factions[1].clone(),
+    });
+    let mut fields = sides(factions, &report.team_a_id, &report.team_b_id);
     let mut set = |name: &str, value: Value| fields.insert(name.to_owned(), value);
     set("planet_id", report.planet_id.clone().into());
-    set("side_a_id", report.side_a_id.clone().into());
-    set("side_b_id", report.side_b_id.clone().into());
     let outcome = serde_json::to_value(report.outcome).map_err(worker::Error::from)?;
     set("outcome", outcome);
-    let new_holder = report.new_holder(planet.controller_id.as_deref());
     set("new_holder_id", new_holder.into());
     set("story", report.story.trim().into());
     set("reported_by_id", member.user_id().into());
@@ -222,11 +228,12 @@ pub async fn confirm(
     let mut steps: Vec<_> = Step::edit(ChangeKind::Battle, id, row, fields)
         .into_iter()
         .collect();
-    if let Some(holder) = battle.new_holder_id {
+    if let Some(holder) = &battle.new_holder_id {
         let planet = change::row(database, member, ChangeKind::Planet, &battle.planet_id).await?;
         let planet = planet.ok_or_else(not_found)?;
         let mut fields = Row::new();
-        fields.insert("controller_id".to_owned(), holder.into());
+        fields.insert("controller_id".to_owned(), holder.as_str().into());
+        fields.insert("holding_team_id".to_owned(), battle.winning_team().into());
         steps.extend(Step::edit(
             ChangeKind::Planet,
             &battle.planet_id,

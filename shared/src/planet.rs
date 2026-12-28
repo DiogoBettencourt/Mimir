@@ -40,6 +40,8 @@ pub struct Planet {
     pub system_id: String,
     /// The faction that controls it, if any.
     pub controller_id: Option<String>,
+    /// The kill team that took it for that faction, if one did.
+    pub holding_team_id: Option<String>,
     pub name: String,
     pub kind: PlanetKind,
     pub seed: u32,

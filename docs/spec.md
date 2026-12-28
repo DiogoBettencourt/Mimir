@@ -57,18 +57,19 @@ The most important come first.
 - Any player except the one who reported it can confirm a result, also someone who did not play. Nobody has to answer: until then the report waits, and changes nothing.
 - If a report is wrong, any player corrects or removes it. A correction is the word of the player who made it, so someone else has to confirm it. A confirmation can be taken back, which gives the planet back to who held it, unless a later game changed that again.
 - Battles can be reported at any time and in any number. The app does not say whose turn it is.
-- Players can plan the next game: a planet and two sides, without a date. It leads the campaign's overview, and on the map two fleets fight over the planet until the plan changes, is called off, or a game on that planet is reported. Until teams exist, the sides of plans and battles are factions.
+- Players can plan the next game: a planet and two kill teams, without a date. It leads the campaign's overview, and on the map two fleets fight over the planet until the plan changes, is called off, or a game on that planet is reported.
 
 ### Teams
 
-- A team belongs to a player and fights for a faction. Two teams can fight for the same one.
+- A team belongs to a player and fights for a faction. Two teams can fight for the same one, also against each other.
+- A team that takes a planet holds it for its faction.
 - Each team links to its KTDash roster, which stays the place for rules and game values. Mimir does not copy datacards.
 - Each operative has a history: battles, kills, scars, nicknames and rivalries. The fallen appear on a memorial.
 
 ### Map
 
 - The place where the games happen: choosing a planet opens its battles and its story.
-- Planets coloured by the faction that holds them. A new campaign has one star system with many planets, enough for 4 players. Several systems, joined by warp routes, come with the [galaxy](#galaxy).
+- Planets coloured by the faction that holds them. Their pages also name the kill team that took them. A new campaign has one star system with many planets, enough for 4 players. Several systems, joined by warp routes, come with the [galaxy](#galaxy).
 - Each planet has lore and the history of its battles and rulers.
 - A replay slider shows past borders.
 

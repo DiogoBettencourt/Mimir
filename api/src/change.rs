@@ -19,6 +19,10 @@ const PAGE: usize = 50;
 /// a change of its own.
 const UPDATED_AT: &str = "updated_at";
 
+/// Who holds a planet: the faction, and the kill team that took it for the faction.
+const HOLDER: &str = "controller_id";
+const HOLDING_TEAM: &str = "holding_team_id";
+
 /// A row of a table, by column.
 pub type Row = Map<String, Value>;
 
@@ -376,6 +380,14 @@ fn undone(
         {
             None
         }
+        // A team holds a planet for its faction, so neither goes back without the other.
+        (Some(old), Some(new), Some(current))
+            if kind == ChangeKind::Planet
+                && !same(old.get(HOLDER), new.get(HOLDER))
+                && !same(new.get(HOLDING_TEAM), current.get(HOLDING_TEAM)) =>
+        {
+            None
+        }
         (Some(old), Some(new), Some(mut current)) => {
             for name in differences(&old, &new) {
                 if !same(current.get(&name), new.get(&name)) {
@@ -525,6 +537,19 @@ mod tests {
             Some(thing.clone())
         );
         assert_eq!(undone(ChangeKind::System, thing, None, other), None);
+    }
+
+    #[test]
+    fn a_planet_goes_back_to_a_faction_only_with_its_team() {
+        // From before there were teams.
+        let old = row(json!({ "controller_id": "one" }));
+        let new = row(json!({ "controller_id": "other" }));
+        let undo = |current| undone(ChangeKind::Planet, old.clone(), new.clone(), current);
+        let held = |faction: &str, team: Option<&str>| {
+            row(json!({ "controller_id": faction, "holding_team_id": team }))
+        };
+        assert_eq!(undo(held("other", None)), Some(held("one", None)));
+        assert_eq!(undo(held("other", Some("team"))), None);
     }
 
     #[test]

@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "debug": "node debug.mjs",
-    "test": "node --test test/debug.mjs && node --test test/server.mjs"
+    "test": "node --test test/migrations.mjs && node --test test/debug.mjs && node --test test/server.mjs"
   },
   "devDependencies": {
     "wrangler": "4.177.0"

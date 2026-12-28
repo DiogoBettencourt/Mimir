@@ -3,7 +3,7 @@
 use crate::api::{self, Problem};
 use crate::campaigns::Fields;
 use crate::components::{BACK, Emblem, Icon, Load, Sending, ToAccount, set_title};
-use crate::game::Next;
+use crate::game::{Next, can_play};
 use crate::games::{Timeline, Waiting, War};
 use crate::planets::{count, holdings};
 use crate::space::{self, Space};
@@ -105,6 +105,17 @@ impl Open {
     pub fn team(self, id: &str) -> Option<Team> {
         self.teams
             .with(|teams| teams.iter().find(|team| team.id == id).cloned())
+    }
+
+    /// Who holds a planet, such as `The Lamplighters for Lantern Host`, or only the faction if no
+    /// kill team took it.
+    pub fn held_by(self, planet: &Planet) -> Option<String> {
+        let (_, faction) = self.holder(planet)?;
+        let team = planet.holding_team_id.as_ref();
+        Some(match team.and_then(|id| self.team(id)) {
+            Some(team) => format!("{} for {}", team.name, faction.name),
+            None => faction.name,
+        })
     }
 
     pub fn planet_name(self, id: &str) -> String {
@@ -295,6 +306,7 @@ pub fn Overview() -> impl IntoView {
     let (planets, factions) = open
         .map
         .with_untracked(|map| (map.planets.len(), map.factions.len()));
+    let playable = Memo::new(move |_| can_play(open));
     let me = expect_context::<User>().id;
     let has_team = Memo::new(move |_| {
         open.teams
@@ -318,11 +330,16 @@ pub fn Overview() -> impl IntoView {
                 (!text.is_empty()).then(|| view! { <p class="lead written">{text}</p> })
             }}
             <p class="kind">{format!("{} and {}", count(planets, "planet"), count(factions, "faction"))}</p>
-            {move || open.next_game.get().is_none().then(|| view! {
+            {move || (open.next_game.get().is_none() && playable.get()).then(|| view! {
                 <div class="doit">
                     <A href=open.address("/next-game") attr:class="button main">"Plan the next game"</A>
                     <A href=open.address("/record") attr:class="button quiet">"Record a game"</A>
                 </div>
+            })}
+            // The first step of a new campaign.
+            {move || (!playable.get()).then(|| view! {
+                <p class="hint">"A game is between two kill teams. Add yours, and invite a friend who adds theirs."</p>
+                <div class="doit"><A href=open.address("/edit-team") attr:class="button main">"Add a kill team"</A></div>
             })}
             <Waiting />
             <War />
@@ -330,7 +347,7 @@ pub fn Overview() -> impl IntoView {
                 let teams = teams::list(open, |_| true);
                 (!teams.is_empty()).then(|| view! { <h2>"Kill teams"</h2><ul>{teams}</ul> })
             }}
-            {move || (!has_team.get()).then(|| view! {
+            {move || (playable.get() && !has_team.get()).then(|| view! {
                 <div class="doit"><A href=open.address("/edit-team") attr:class="button quiet">"Add your kill team"</A></div>
             })}
             <h2>"Who holds what"</h2>

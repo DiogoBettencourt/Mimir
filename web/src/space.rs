@@ -104,7 +104,7 @@ fn Sky(flat: RwSignal<bool>, visible: Memo<bool>) -> impl IntoView {
                 planets.position(|planet| planet.id == game.planet_id)
             })?;
             let planet = shown.with(|shown| shown.iter().position(|one| *one == index))?;
-            let colours = fighters(open, &game).map(|(_, faction)| faction.colour);
+            let colours = fighters(open, &game).map(|side| side.emblem.map(|(_, colour)| colour));
             Some(json!([{ "planet": planet, "colours": colours }]).to_string())
         });
         js_sys::JSON::parse(wars.as_deref().unwrap_or("[]")).unwrap_or_default()

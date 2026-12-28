@@ -123,6 +123,7 @@ nav .icon, nav .phone { display: none; }
 .kind { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; color: var(--dim); font-weight: 500; }
 .kind .emblem { font-size: 26px; }
 h1 ~ .kind { margin: 18px 0 0; }
+.kind + .hint { margin-top: 18px; }
 .names-of { font: 400 19px/1.5 var(--serif); }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 18px; margin-top: 26px; padding: 22px 0 0; border-top: 1px solid var(--line); }
 .facts dt { color: var(--dim); font-size: 14px; }

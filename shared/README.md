@@ -23,9 +23,9 @@ Database access, network calls, interface code and rendering belong in the other
 | Faction | Name, colour |
 | Team | Name, faction, the player who leads it, what it is on the tabletop, KTDash link, story |
 | Operative | Team, name, nickname, role, story. Scars, kills and status come later |
-| System, Planet, Route | Position, seed, planet type, controller, visibility |
-| NextGame | Planet, the two factions that fight |
-| Battle | Planet, the two factions that fought, which side won, story, who reported and confirmed it, new holder of the planet |
+| System, Planet, Route | Position, seed, planet type, the faction that controls it and the kill team that took it, visibility |
+| NextGame | Planet, the two kill teams that fight, and their factions |
+| Battle | Planet, the two kill teams that fought, and their factions, which side won, story, who reported and confirmed it, new holder of the planet |
 | LoreEntry, Event | Text, author, links, visibility |
 
 Missions, pool entries and rewards such as Renown are [to be decided](../docs/spec.md#to-be-decided).
@@ -39,7 +39,9 @@ Missions, pool entries and rewards such as Renown are [to be decided](../docs/sp
 - A battle changes the map, the chronicle and the histories of operatives only after a player other than the one who reported it confirms it. Any other player can, also one who did not play.
 - Any player can correct or remove a report that nobody confirmed. Who corrects it counts as the one who reported it, so players who disagree go on until one accepts what the other wrote.
 - What is confirmed stays as it is until a player takes the confirmation back. The planet then goes back to who held it before. If a later battle changed the holder again, that one has to be taken back first.
-- Only the winner can take the planet, and nobody can with a draw.
+- Only the winner can take the planet, and nobody can with a draw. The kill team holds it for its faction, and can also take it from another team of that faction.
+- A game is between two different kill teams, which can fight for the same faction. Games from before there were teams name only factions. They still count, and correcting one adds the teams.
+- A kill team that has a game stays, and keeps its faction.
 - Reporting a battle on the planet of the next game ends that plan.
 - A kill team fights for one faction, and a player of the campaign leads it. Only addresses in KTDash are accepted for its roster.
 - Every campaign change produces a log entry, with who made it, so any player can undo it and the map can be replayed.
