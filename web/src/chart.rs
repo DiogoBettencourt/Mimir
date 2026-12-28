@@ -22,7 +22,8 @@ pub fn Chart() -> impl IntoView {
             .enumerate()
             .filter(|(_, planet)| planet.system_id == id)
             .collect();
-        let distance = |planet: &Planet| planet.x.hypot(planet.z);
+        // The square root leaves more room between the inner planets, for their names.
+        let distance = |planet: &Planet| planet.x.hypot(planet.z).sqrt();
         let far = planets.iter().map(|(_, planet)| distance(planet));
         let scale = REACH / far.fold(1.0, f32::max);
         let orbits = planets.iter().map(|(_, planet)| {
@@ -30,10 +31,12 @@ pub fn Chart() -> impl IntoView {
         });
         let orbits = orbits.collect_view();
         let names = planets.into_iter().map(|(index, planet)| {
+            let (x, z) = (planet.x, planet.z);
+            let scale = scale * distance(planet) / x.hypot(z).max(f32::EPSILON);
             let place = format!(
                 "left: {}%; top: {}%",
-                50.0 + planet.x * scale,
-                50.0 + planet.z * scale
+                50.0 + x * scale,
+                50.0 + z * scale
             );
             let holder = open.holder(planet);
             let emblem = holder.map(|(index, faction)| (index, faction.colour));

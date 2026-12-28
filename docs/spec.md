@@ -88,7 +88,7 @@ The lore gives the games a reason and remembers their results.
 
 ### Look and feel
 
-- An atlas in near-black and off-white, with the map always in sight. [`web`](../web/README.md#rules-for-this-crate) has its rules. Sound that can be muted is an idea for later.
+- An atlas in near-black and off-white, with the map next to every page, and on a phone in a section of its own. [`web`](../web/README.md#rules-for-this-crate) has its rules. Sound that can be muted is an idea for later.
 - Readable and usable on a phone first.
 
 ## To be decided

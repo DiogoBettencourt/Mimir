@@ -1,4 +1,4 @@
-//! A campaign: the map next to a page to read, its overview, and its settings.
+//! A campaign: the map, which has its own section on a phone and is next to every page otherwise, its overview, and its settings.
 
 use crate::api::{self, Problem};
 use crate::campaigns::Fields;
@@ -13,11 +13,15 @@ use leptos_router::components::{A, Outlet};
 use leptos_router::hooks::{use_location, use_params_map};
 use shared::{CampaignDetails, CampaignEdit, CampaignMap, Faction, NextGame, Planet};
 
-// Drawings of the sections: a house, a planet on its orbit, two people, and sliders.
+// Drawings of the sections: a house, a star with an orbit, a planet on its orbit, two people, and sliders.
 const HOME: &str = "M4 11 12 4l8 7v9h-5v-6H9v6H4z";
+const MAP: &str = "M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M18.4 4.2a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8";
 const PLANETS: &str = "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM4 16c-2 4 5 2 11-3s8-9 5-10-6 1-9 3";
 const PLAYERS: &str = "M9 4.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7M2.5 19.5c.3-3.5 2.8-5.5 6.5-5.5s6.2 2 6.5 5.5M15.5 4.9a3.5 3.5 0 0 1 0 6.2M18 14.6c2 .8 3.2 2.5 3.5 4.9";
 const SETTINGS: &str = "M3.5 7.5h9M18.5 7.5h2M15.5 4.7a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6M3.5 16.5h2M11.5 16.5h9M8.5 13.7a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6";
+
+/// The widest screen that counts as a phone, in CSS pixels.
+pub const PHONE: f64 = 760.0;
 
 /// The campaign that is open, for everything in it.
 #[derive(Clone, Copy)]
@@ -29,6 +33,8 @@ pub struct Open {
     /// The star system of that planet, or else the first one.
     pub system: Memo<Option<String>>,
     pub next_game: Memo<Option<NextGame>>,
+    /// Whether the screen is as narrow as a phone. The same width as in style.css.
+    pub narrow: Memo<bool>,
 }
 
 impl Open {
@@ -40,6 +46,11 @@ impl Open {
     /// An address inside the campaign, such as `/players`.
     pub fn address(self, rest: &str) -> String {
         format!("/campaigns/{}{rest}", self.id())
+    }
+
+    /// Where the whole star system is on the map.
+    pub fn whole_map(self) -> String {
+        self.address(if self.narrow.get() { "/map" } else { "" })
     }
 
     /// Shows a section in the browser tab.
@@ -90,12 +101,19 @@ fn open((details, map): (CampaignDetails, CampaignMap)) -> impl IntoView {
     });
     let details = RwSignal::new(details);
     let next_game = Memo::new(move |_| details.with(|details| details.next_game.clone()));
+    let width = || window().inner_width().ok().and_then(|width| width.as_f64());
+    let narrow = move || width().is_some_and(|width| width <= PHONE);
+    let is_narrow = RwSignal::new(narrow());
+    let resized = window_event_listener(leptos::ev::resize, move |_| is_narrow.set(narrow()));
+    on_cleanup(move || resized.remove());
+    let narrow = Memo::new(move |_| is_narrow.get());
     let open = Open {
         details,
         map,
         planet,
         system,
         next_game,
+        narrow,
     };
     provide_context(open);
 
@@ -108,8 +126,13 @@ fn open((details, map): (CampaignDetails, CampaignMap)) -> impl IntoView {
             read.set_scroll_top(0);
         }
     });
+    // On a phone, the map only runs in its own section and over the page of a planet.
+    let whole = Memo::new(move |_| narrow.get() && path.get() == open.address("/map"));
+    let shown = Memo::new(move |_| !narrow.get() || whole.get() || planet.get().is_some());
+    // Once it has started, it stays, so that it is there at once the next time.
+    let started = Memo::new(move |before| before == Some(&true) || shown.get());
     view! {
-        <div class="app">
+        <div class="app" class:whole=whole>
             <header class="top">
                 <A href="/" attr:class="tool" attr:aria-label="All campaigns"><Icon path=BACK /></A>
                 <A href=open.address("") exact=true attr:class="brand">
@@ -117,20 +140,34 @@ fn open((details, map): (CampaignDetails, CampaignMap)) -> impl IntoView {
                 </A>
                 <nav aria-label="Campaign">
                     <A href=open.address("") exact=true><Icon path=HOME />"Overview"</A>
+                    <A href=open.address("/map") attr:class="phone"><Icon path=MAP />"Map"</A>
                     <A href=open.address("/planets")><Icon path=PLANETS />"Planets"</A>
                     <A href=open.address("/players")><Icon path=PLAYERS />"Players"</A>
                     <A href=open.address("/settings")><Icon path=SETTINGS />"Settings"</A>
                 </nav>
                 <ToAccount />
             </header>
-            <section class="space" aria-label="Map" class:close=move || planet.get().is_some()>
-                <Space />
+            <section class="space" aria-label="Map" hidden=move || !shown.get()>
+                <Show when=move || started.get()><Space shown /></Show>
                 {move || planet.get().map(|_| view! {
-                    <A href=open.address("") attr:class="all"><Icon path=BACK />"All planets"</A>
+                    <A href=move || open.whole_map() attr:class="all"><Icon path=BACK />"All planets"</A>
                 })}
             </section>
             <main id="content" class="read" tabindex="-1" node_ref=read><Outlet /></main>
         </div>
+    }
+}
+
+/// The map on its own on a phone. On a wide screen it is next to every page, also to the overview.
+#[component]
+pub fn Map() -> impl IntoView {
+    let open = expect_context::<Open>();
+    move || match open.narrow.get() {
+        true => {
+            Effect::new(move |_| open.set_title("Map"));
+            view! { <h1 class="unseen">"Map"</h1> }.into_any()
+        }
+        false => view! { <Overview /> }.into_any(),
     }
 }
 

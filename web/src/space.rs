@@ -1,6 +1,6 @@
 //! The campaign's map in 3D, drawn by `map3d`.
 
-use crate::campaign::Open;
+use crate::campaign::{Open, PHONE};
 use crate::chart::Chart;
 use crate::components::Emblem;
 use crate::game::fighters;
@@ -35,6 +35,8 @@ extern "C" {
     ) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch)]
     fn pause(this: &Map3d) -> Result<(), JsValue>;
+    #[wasm_bindgen(method, catch)]
+    fn resume(this: &Map3d) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch, js_name = setNames)]
     fn set_names(this: &Map3d, names: &web_sys::Element) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch, js_name = setInsets)]
@@ -59,18 +61,18 @@ pub fn prepare() {
     });
 }
 
-/// The map in 3D, or flat when this device cannot show that.
+/// The map in 3D, or flat when this device cannot show that. It rests while it is not `shown`.
 #[component]
-pub fn Space() -> impl IntoView {
+pub fn Space(shown: Memo<bool>) -> impl IntoView {
     let flat = RwSignal::new(false);
     move || match flat.get() {
-        false => view! { <Sky flat /> }.into_any(),
+        false => view! { <Sky flat visible=shown /> }.into_any(),
         true => view! { <Chart /> }.into_any(),
     }
 }
 
 #[component]
-fn Sky(flat: RwSignal<bool>) -> impl IntoView {
+fn Sky(flat: RwSignal<bool>, visible: Memo<bool>) -> impl IntoView {
     let open = expect_context::<Open>();
     let place = NodeRef::<html::Div>::new();
     let names = NodeRef::<html::Div>::new();
@@ -139,7 +141,7 @@ fn Sky(flat: RwSignal<bool>) -> impl IntoView {
                     navigate(&open.address(&format!("/planets/{id}")), Default::default());
                 }
             }
-            Some("deselected") => navigate(&open.address(""), Default::default()),
+            Some("deselected") => navigate(&untrack(|| open.whole_map()), Default::default()),
             Some("failed") => flat.set(true),
             _ => {}
         }
@@ -182,6 +184,19 @@ fn Sky(flat: RwSignal<bool>) -> impl IntoView {
         };
         if start().is_err() {
             flat.set(true);
+        }
+    });
+    // After the one that opens the map.
+    Effect::new(move |_| {
+        let visible = visible.get();
+        let Some(map3d) = map3d.get() else {
+            return;
+        };
+        if !visible {
+            let _ = map3d.pause();
+        } else if map3d.resume().is_ok() {
+            measure_names();
+            let _ = keep_clear(&map3d);
         }
     });
     Effect::new(move |_| {
@@ -232,7 +247,7 @@ fn Sky(flat: RwSignal<bool>) -> impl IntoView {
 fn keep_clear(map3d: &Map3d) -> Result<(), JsValue> {
     let width = window().inner_width()?.as_f64().unwrap_or_default();
     match width {
-        0.0..=760.0 => map3d.set_insets(56.0, 0.0, 26.0, 0.0),
+        0.0..=PHONE => map3d.set_insets(56.0, 0.0, 26.0, 0.0),
         0.0..=1100.0 => map3d.set_insets(72.0, 16.0, 20.0, 0.0),
         _ => map3d.set_insets(72.0, 70.0, 20.0, 0.0),
     }

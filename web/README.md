@@ -2,7 +2,7 @@
 
 Mimir's interface, written in Rust with [Leptos](https://leptos.dev/) and rendered in the browser. It covers everything except the 3D map, which comes from [`map3d`](../map3d/README.md).
 
-> **Status: started.** Players can sign in, start, join and edit campaigns, and invite others. A campaign shows its map in 3D next to a page to read: an overview, its planets, its factions and its players. Players can plan the next game, which leads the overview and starts a fight on the map. Results, teams and stories have no screens, because the API cannot save them yet.
+> **Status: started.** Players can sign in, start, join and edit campaigns, and invite others. A campaign shows its map in 3D, next to its pages or on a phone in a section of its own: an overview, its planets, its factions and its players. Players can plan the next game, which leads the overview and starts a fight on the map. Results, teams and stories have no screens, because the API cannot save them yet.
 
 ## Screens
 
@@ -15,7 +15,7 @@ Sign-in, galaxy map, system view, planet page, codex, chronicle, team, operative
 | `main.rs` | The navigation, and which address opens which screen. Without an account, every address opens the sign-in screen |
 | `account.rs` | Signing in and out. Screens behind the sign-in screen can use the player's account with `expect_context::<User>()` |
 | `campaigns.rs` | The list of campaigns, and starting or joining one |
-| `campaign.rs` | A campaign with its map and navigation, its overview, and its settings. Everything inside can use the campaign with `expect_context::<Open>()` |
+| `campaign.rs` | A campaign with its map and navigation, where the map is shown, its overview, and its settings. Everything inside can use the campaign with `expect_context::<Open>()` |
 | `planets.rs` | The pages about planets, and about the factions that hold them |
 | `game.rs` | The next game: planning it, changing it and calling it off |
 | `space.rs` | The 3D map with the names on it. The page that is open decides which planet it shows |
@@ -39,7 +39,7 @@ Use `Load` for everything that comes from the API, so that no screen forgets the
 
 The look is an atlas in near-black and off-white:
 
-- **The map stays in sight.** On a computer it is next to the page, and on a phone above it. Pressing a planet opens its page.
+- **The map is never far.** On a computer it is next to every page. On a phone a campaign opens on its overview, and the map has its own section and fills the screen there. The page of a planet shows that planet on it. It does not run while nobody sees it. Pressing a planet opens its page.
 - **Colour belongs to the factions.** Each has an emblem in its colour, so that colour alone never tells them apart. The emblem follows from the place of the faction in the list.
 - **One main action per page**, as a white button.
 - **Few boxes.** Lines and space divide a page.
