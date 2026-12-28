@@ -16,6 +16,8 @@ pub struct Team {
     pub ktdash: Option<String>,
     pub story: String,
     pub created_at: i64,
+    /// The sheet with its stats and rules, if it has one.
+    pub sheet_id: Option<String>,
 }
 
 /// What players decide about a kill team.
@@ -65,6 +67,8 @@ pub struct Operative {
     pub role: String,
     pub story: String,
     pub created_at: i64,
+    /// The entry with its stats in the sheet of its team, if a player chose one.
+    pub profile_id: Option<String>,
 }
 
 /// What players decide about an operative.
@@ -77,16 +81,20 @@ pub struct OperativeEdit {
     pub role: String,
     #[serde(default)]
     pub story: String,
+    #[serde(default)]
+    pub profile_id: Option<String>,
 }
 
 impl OperativeEdit {
     /// The edit without spaces around its texts, or what is wrong with it, for the player to read.
+    /// Whether the sheet of the team has the entry is for the server to find out.
     pub fn checked(self) -> Result<Self, &'static str> {
         Ok(Self {
             name: checked_name(&self.name)?,
             nickname: checked_line(&self.nickname)?,
             role: checked_line(&self.role)?,
             story: checked_story(&self.story)?,
+            profile_id: self.profile_id.filter(|id| !id.is_empty()),
         })
     }
 }
@@ -96,7 +104,7 @@ pub const LONGEST_LINE: usize = 60;
 /// How many letters the story of a team or an operative can have.
 pub const LONGEST_STORY: usize = 5000;
 
-fn checked_line(text: &str) -> Result<String, &'static str> {
+pub(crate) fn checked_line(text: &str) -> Result<String, &'static str> {
     let text = text.trim();
     match text.chars().count() > LONGEST_LINE {
         true => Err("Names and other short texts can have at most 60 letters."),
@@ -104,7 +112,7 @@ fn checked_line(text: &str) -> Result<String, &'static str> {
     }
 }
 
-fn checked_name(name: &str) -> Result<String, &'static str> {
+pub(crate) fn checked_name(name: &str) -> Result<String, &'static str> {
     match checked_line(name)? {
         name if name.is_empty() => Err("The name is missing."),
         name => Ok(name),

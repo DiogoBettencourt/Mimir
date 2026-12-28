@@ -1,10 +1,9 @@
 //! The kill teams of a campaign, and their operatives. Any player can edit all of them.
 
 use crate::access::Member;
-use crate::change::{self, Row, Step};
+use crate::change::{self, Step, columns};
 use crate::error::{Result, conflict, invalid, not_found};
 use crate::{now, secret};
-use serde::Serialize;
 use serde_json::Value;
 use shared::{ChangeKind, Operative, OperativeEdit, Team, TeamEdit};
 use worker::{D1Database, Request, Response, ResponseBuilder};
@@ -16,16 +15,8 @@ pub const TEAMS: &str = "SELECT * FROM teams WHERE campaign_id = ?1 ORDER BY cre
 pub const OPERATIVES: &str =
     "SELECT * FROM operatives WHERE campaign_id = ?1 ORDER BY created_at, rowid";
 
-fn done() -> Result<Response> {
+pub fn done() -> Result<Response> {
     Ok(ResponseBuilder::new().with_status(204).empty())
-}
-
-/// The columns of a record.
-fn columns(record: &impl Serialize) -> Result<Row> {
-    match serde_json::to_value(record).map_err(worker::Error::from)? {
-        Value::Object(row) => Ok(row),
-        other => Err(worker::Error::RustError(format!("{other} is not a record")).into()),
-    }
 }
 
 /// Reads what a player decided about a team, and checks that its faction and its owner are in the
@@ -68,6 +59,7 @@ pub async fn add(
         ktdash: Some(edit.ktdash).filter(|address| !address.is_empty()),
         story: edit.story,
         created_at: now(),
+        sheet_id: None,
     };
     let step = Step::add(ChangeKind::Team, &team.id, columns(&team)?);
     change::apply(database, member, vec![step]).await?;
@@ -105,12 +97,36 @@ pub async fn remove(database: &D1Database, member: &Member, id: &str) -> Result<
     done()
 }
 
-async fn read_operative(request: &mut Request) -> Result<OperativeEdit> {
+/// Reads what a player decided about an operative, and checks that the sheet of its team has the
+/// entry with its stats.
+async fn read_operative(
+    request: &mut Request,
+    database: &D1Database,
+    member: &Member,
+    team: &str,
+) -> Result<OperativeEdit> {
     let edit: OperativeEdit = request
         .json()
         .await
         .map_err(|_| invalid("An operative needs a name."))?;
-    edit.checked().map_err(invalid)
+    let edit = edit.checked().map_err(invalid)?;
+    if let Some(profile) = &edit.profile_id {
+        let known = database
+            .prepare(
+                "SELECT teams.id FROM teams JOIN sheets ON sheets.id = teams.sheet_id,
+                     json_each(sheets.content, '$.operatives') AS profile
+                 WHERE teams.campaign_id = ? AND teams.id = ? AND profile.value ->> 'id' = ?",
+            )
+            .bind(&[member.campaign_id().into(), team.into(), profile.into()])?
+            .first::<String>(Some("id"))
+            .await?;
+        if known.is_none() {
+            return Err(invalid(
+                "The sheet of this kill team has no such operative.",
+            ));
+        }
+    }
+    Ok(edit)
 }
 
 pub async fn add_operative(
@@ -122,7 +138,7 @@ pub async fn add_operative(
     change::row(database, member, ChangeKind::Team, team)
         .await?
         .ok_or_else(not_found)?;
-    let edit = read_operative(request).await?;
+    let edit = read_operative(request, database, member, team).await?;
     let operative = Operative {
         id: secret::random()?,
         campaign_id: member.campaign_id().to_owned(),
@@ -132,6 +148,7 @@ pub async fn add_operative(
         role: edit.role,
         story: edit.story,
         created_at: now(),
+        profile_id: edit.profile_id,
     };
     let step = Step::add(ChangeKind::Operative, &operative.id, columns(&operative)?);
     change::apply(database, member, vec![step]).await?;
@@ -144,7 +161,12 @@ pub async fn edit_operative(
     member: &Member,
     id: &str,
 ) -> Result<Response> {
-    let fields = columns(&read_operative(request).await?)?;
+    let old = change::row(database, member, ChangeKind::Operative, id)
+        .await?
+        .ok_or_else(not_found)?;
+    let team = old.get("team_id").and_then(Value::as_str);
+    let team = team.unwrap_or_default();
+    let fields = columns(&read_operative(request, database, member, team).await?)?;
     change::edit(database, member, ChangeKind::Operative, id, fields).await?;
     done()
 }

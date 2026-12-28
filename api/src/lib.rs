@@ -14,6 +14,7 @@ mod game;
 mod invite;
 mod secret;
 mod session;
+mod sheet;
 mod sign_in;
 mod team;
 
@@ -80,6 +81,7 @@ async fn for_user(
         (Method::Post, ["join"]) => invite::accept(request, database, &user.id).await,
         (Method::Get, ["campaigns"]) => campaign::list(database, user).await,
         (Method::Post, ["campaigns"]) => campaign::create(request, database, user).await,
+        (_, ["sheets", rest @ ..]) => sheet::respond(request, rest, database, user).await,
         (_, ["campaigns", id, rest @ ..]) => {
             let member = Member::find(database, user, id).await?;
             for_member(request, rest, database, &member).await
@@ -130,6 +132,8 @@ async fn for_member(
         (Method::Post, ["teams", id, "operatives"]) => {
             team::add_operative(request, database, member, id).await
         }
+        (Method::Put, ["teams", id, "sheet"]) => sheet::choose(request, database, member, id).await,
+        (Method::Delete, ["teams", id, "sheet"]) => sheet::leave(database, member, id).await,
         (Method::Put, ["operatives", id]) => {
             team::edit_operative(request, database, member, id).await
         }

@@ -2,7 +2,7 @@
 
 Types and rules used by [`web`](../web/README.md), [`map3d`](../map3d/README.md) and [`api`](../api/README.md).
 
-> **Status: started.** The API's error format, its health check, the reasons why signing in can fail, what the API gives about campaigns, maps, lore and changes, and the records for users, sessions, invites, guesses at invites, memberships, campaigns, factions, systems, planets, routes, lore entries, next games, battles, kill teams and operatives exist so far, without the fields that later milestones need. The rest describes what the crate will hold.
+> **Status: started.** The API's error format, its health check, the reasons why signing in can fail, what the API gives about campaigns, maps, lore and changes, and the records for users, sessions, invites, guesses at invites, memberships, campaigns, factions, systems, planets, routes, lore entries, next games, battles, kill teams, operatives and their sheets exist so far, without the fields that later milestones need. The rest describes what the crate will hold.
 
 ## What belongs here
 
@@ -21,8 +21,9 @@ Database access, network calls, interface code and rendering belong in the other
 | Session, Invite | Hash of the secret, user, expiry |
 | Campaign | Name, template |
 | Faction | Name, colour |
-| Team | Name, faction, the player who leads it, what it is on the tabletop, KTDash link, story |
-| Operative | Team, name, nickname, role, story. The rest of the history follows from the battles |
+| Team | Name, faction, the player who leads it, what it is on the tabletop, KTDash link, story, the sheet that it uses |
+| Operative | Team, name, nickname, role, story, its entry in the sheet of the team. The rest of the history follows from the battles |
+| Sheet, SheetVersion | The player who filled it in, name, revision, and its content: operatives with their stats and weapons, and the rules of the team, its operatives and its weapons |
 | System, Planet, Route | Position, seed, planet type, the faction that controls it and the kill team that took it, visibility |
 | NextGame | Planet, the two kill teams that fight, and their factions |
 | Battle | Planet, the two kill teams that fought, and their factions, which side won, story, the operatives who fought with their kills, scars and whether they fell, who reported and confirmed it, new holder of the planet |
@@ -45,6 +46,10 @@ Missions, pool entries and rewards such as Renown are [to be decided](../docs/sp
 - What operatives did follows from the confirmed battles, so taking a confirmation back takes that back too. Who fell in one is not added to other battles. An operative whom a battle names cannot be removed.
 - Reporting a battle on the planet of the next game ends that plan.
 - A kill team fights for one faction, and a player of the campaign leads it. Only addresses in KTDash are accepted for its roster.
+- A sheet has the stats and rules of a kind of kill team. Everything in it except the names can stay empty. Mimir only keeps what players write there, and applies none of it.
+- Everyone who may see a sheet can use and copy it, but only the player who filled it in changes it.
+- A rule is written once in a sheet, and all operatives or weapons that have it point to it.
+- An operative has the stats of the entry that it is linked to, or else of the one that is called like its role or its name. Its name, story and history stay its own, and no game keeps any stats.
 - Every campaign change produces a log entry, with who made it, so any player can undo it and the map can be replayed.
 
 ## Test

@@ -534,6 +534,7 @@ pub fn EditOperative() -> impl IntoView {
     let nickname = RwSignal::new(one.nickname);
     let role = RwSignal::new(one.role);
     let story = RwSignal::new(one.story);
+    let profile = StoredValue::new(one.profile_id);
     let form = Sending::default();
     let navigate = use_navigate();
     let save = move |event: SubmitEvent| {
@@ -544,6 +545,7 @@ pub fn EditOperative() -> impl IntoView {
             nickname: nickname.get_untracked(),
             role: role.get_untracked(),
             story: story.get_untracked(),
+            profile_id: profile.get_value(),
         };
         let id = id.get_value();
         let address = open.address(&format!("/operatives/{id}"));

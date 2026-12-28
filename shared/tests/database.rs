@@ -215,6 +215,7 @@ fn team() -> Team {
         ktdash: Some("https://ktdash.app/rosters/abc".into()),
         story: "They keep the lamps.".into(),
         created_at: 1_798_000_000,
+        sheet_id: Some("sheet".into()),
     }
 }
 
@@ -228,6 +229,42 @@ fn operative() -> Operative {
         role: "Sniper".into(),
         story: "She never sleeps.".into(),
         created_at: 1_798_000_000,
+        profile_id: Some("lamp".into()),
+    }
+}
+
+fn content() -> SheetContent {
+    SheetContent {
+        operatives: vec![Profile {
+            id: "lamp".into(),
+            name: "Lamp keeper".into(),
+            wounds: Some(9),
+            ..Profile::default()
+        }],
+        rules: vec![],
+    }
+}
+
+fn sheet() -> Sheet {
+    Sheet {
+        id: "sheet".into(),
+        owner_id: "author".into(),
+        name: "Lamp keepers".into(),
+        content: content(),
+        revision: 2,
+        created_at: 1_798_000_000,
+        updated_at: 1_798_000_001,
+        removed_at: Some(1_798_000_002),
+    }
+}
+
+fn sheet_version() -> SheetVersion {
+    SheetVersion {
+        sheet_id: "sheet".into(),
+        revision: 1,
+        name: "Lamps".into(),
+        content: content(),
+        updated_at: 1_798_000_000,
     }
 }
 
@@ -263,6 +300,8 @@ fn filled() -> Script {
             ..faction()
         },
     );
+    script.insert("sheets", &sheet());
+    script.insert("sheet_versions", &sheet_version());
     script.insert("teams", &team());
     script.insert(
         "teams",
@@ -318,6 +357,8 @@ fn records_match_the_tables() {
         "battles",
         "teams",
         "operatives",
+        "sheets",
+        "sheet_versions",
     ];
     for table in tables {
         script.add(
@@ -347,6 +388,8 @@ fn records_match_the_tables() {
     assert_same(row(13), &battle());
     assert_same(row(14), &team());
     assert_same(row(15), &operative());
+    assert_same(row(16), &sheet());
+    assert_same(row(17), &sheet_version());
 
     // A new table needs a record here too.
     let existing: BTreeSet<_> = results
@@ -536,8 +579,16 @@ fn the_database_refuses_broken_records() {
             },
         );
     });
+    // Each version of a sheet exists once.
+    refuse("UNIQUE", &|s| {
+        s.insert("sheet_versions", &sheet_version());
+    });
+    refuse("FOREIGN KEY", &|s| {
+        s.add("UPDATE teams SET sheet_id = 'gone'", vec![]);
+    });
     // Something in use stays.
     refuse("FOREIGN KEY", &|s| s.add("DELETE FROM teams", vec![]));
+    refuse("FOREIGN KEY", &|s| s.add("DELETE FROM sheets", vec![]));
     refuse("FOREIGN KEY", &|s| s.add("DELETE FROM factions", vec![]));
     refuse("FOREIGN KEY", &|s| s.add("DELETE FROM systems", vec![]));
 
