@@ -3,7 +3,7 @@
 use glam::{Vec2, Vec3};
 
 use crate::{
-    camera::{Camera, Flight, Insets, Screen, View, close_up, farness, overview},
+    camera::{Camera, Flight, Insets, Screen, View, close_up, farness, overview, short_way, side},
     fleet::{Bombardment, Ship, War, bombard, ships},
     gesture::{Gesture, GestureTracker},
     scene::Body,
@@ -291,6 +291,7 @@ impl Map {
     pub fn advance(&mut self, seconds: f32) -> bool {
         if !self.calm {
             self.time += seconds;
+            self.travel();
         }
         if let Some(flight) = &mut self.flight {
             let (view, arrived) = flight.advance(seconds);
@@ -311,6 +312,35 @@ impl Map {
             self.changed = true;
         }
         std::mem::take(&mut self.changed) || !self.calm
+    }
+
+    /// Moves the planets along their orbits, and the view with the one that is selected. It turns
+    /// with that planet, so that the light keeps coming from the same side.
+    fn travel(&mut self) {
+        let before = self.selection.map(|index| self.bodies[index].position);
+        for body in &mut self.bodies {
+            body.travel(self.time);
+        }
+        let (Some(index), Some(before)) = (self.selection, before) else {
+            return;
+        };
+        let now = self.bodies[index].position;
+        let follow = |view: View| {
+            let yaw = view.yaw + side(now) - side(before);
+            let target = now;
+            short_way(
+                view.yaw,
+                View {
+                    target,
+                    yaw,
+                    ..view
+                },
+            )
+        };
+        match &mut self.flight {
+            Some(flight) => flight.to = follow(flight.to),
+            None => self.view = follow(self.view),
+        }
     }
 
     /// Says that the picture has to be drawn again.
@@ -363,6 +393,45 @@ mod tests {
             assert_eq!(map.selection(), Some(index));
             settle(&mut map);
             assert!(on_screen(&map, index).distance(PHONE / 2.0) < 1.0);
+        }
+    }
+
+    #[test]
+    fn the_view_stays_with_a_planet_that_moves_on() {
+        let mut map = map();
+        map.select(Some(0));
+        settle(&mut map);
+        let light = |map: &Map| {
+            let camera = map.camera();
+            let sun = map.sunlight(0, camera.position);
+            [camera.right, camera.up, camera.ahead].map(|axis| sun.dot(axis))
+        };
+        let (start, before) = (map.bodies[0].position, light(&map));
+        for _ in 0..600 {
+            map.advance(0.1);
+            assert!(on_screen(&map, 0).distance(PHONE / 2.0) < 1.0);
+            for (now, before) in light(&map).into_iter().zip(before) {
+                assert!((now - before).abs() < 0.1, "the light comes from elsewhere");
+            }
+        }
+        assert!(map.bodies[0].position.distance(start) > 3.0);
+        // The way back is short, however far the planet has taken the view around.
+        map.select(None);
+        settle(&mut map);
+        assert_eq!(map.farness(), 1.0);
+    }
+
+    #[test]
+    fn planets_can_be_tapped_wherever_they_are() {
+        for minute in 1..20_u16 {
+            let mut map = map();
+            map.advance(f32::from(minute) * 60.0);
+            let place = on_screen(&map, 0);
+            map.press(1, place);
+            // A slow tap.
+            map.advance(0.3);
+            map.release(1);
+            assert_eq!(map.selection(), Some(0));
         }
     }
 

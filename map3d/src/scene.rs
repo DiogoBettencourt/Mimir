@@ -5,41 +5,53 @@ use std::f32::consts::TAU;
 use glam::{Mat3, Vec3};
 use shared::{CampaignMap, Planet};
 
-use crate::look::{Look, Ring, ground};
+use crate::{
+    look::{Look, Ring, ground},
+    map::START,
+    orbit::Orbit,
+};
 
 /// The star in the middle.
 pub const SUN: f32 = 1.5;
-/// How far outside the furthest orbit the dial lies.
+/// How far outside the furthest place of an orbit the dial lies.
 const DIAL: f32 = 2.3;
 
 /// Radians per second at which planets turn, and how much faster their clouds do.
 const TURN: f32 = 0.022;
 const CLOUD_TURN: f32 = 1.16;
 
-/// A planet in its place.
+/// A planet on its orbit.
 pub struct Body {
     pub planet: Planet,
+    pub orbit: Orbit,
+    /// Where it is now, and how far around its orbit that is.
     pub position: Vec3,
+    pub angle: f32,
     pub radius: f32,
     pub look: &'static Look,
     pub ground: f32,
-    /// The orbit goes from `position` through here, a quarter of the way around.
-    pub quarter: Vec3,
 }
 
 impl Body {
     pub fn new(planet: Planet) -> Self {
-        let position = Vec3::new(planet.x, planet.y, planet.z);
-        let out = position.normalize_or(Vec3::X);
-        let across = Vec3::Y.cross(out).normalize_or(Vec3::Z);
-        Self {
-            position,
+        let orbit = Orbit::through(Vec3::new(planet.x, planet.y, planet.z));
+        let mut body = Self {
+            orbit,
+            position: Vec3::ZERO,
+            angle: 0.0,
             radius: planet.radius,
             look: Look::of(&planet),
             ground: ground(&planet),
-            quarter: across * position.length(),
             planet,
-        }
+        };
+        body.travel(START);
+        body
+    }
+
+    /// Moves it to where it is at a time. At the start, that is where the campaign puts it.
+    pub fn travel(&mut self, time: f32) {
+        self.angle = self.orbit.angle(time - START);
+        self.position = self.orbit.at(self.angle);
     }
 
     /// How the ground and the clouds are turned.
@@ -73,7 +85,7 @@ pub fn bodies(map: CampaignMap, system: usize) -> Vec<Body> {
 
 /// Radius of the dial around the system.
 pub fn rim(bodies: &[Body]) -> f32 {
-    let furthest = bodies.iter().map(|body| body.position.length());
+    let furthest = bodies.iter().map(|body| body.orbit.furthest());
     furthest.fold(SUN * 3.0, f32::max) + DIAL
 }
 
@@ -142,24 +154,6 @@ pub mod tests {
         map.planets[0].system_id = "elsewhere".to_owned();
         assert_eq!(bodies(map.clone(), 0).len(), 11);
         assert_eq!(bodies(map, 1).len(), 0);
-    }
-
-    #[test]
-    fn an_orbit_is_a_circle_around_the_star() {
-        for body in bodies(starter(), 0) {
-            assert!(body.position.dot(body.quarter).abs() < 1e-3);
-            let difference = body.position.length() - body.quarter.length();
-            assert!(difference.abs() < 1e-3);
-        }
-    }
-
-    #[test]
-    fn a_planet_in_an_odd_place_still_has_an_orbit() {
-        let mut planet = starter().planets.remove(0);
-        for (x, y) in [(0.0, 0.0), (0.0, 5.0)] {
-            (planet.x, planet.y, planet.z) = (x, y, 0.0);
-            assert!(Body::new(planet.clone()).quarter.is_finite());
-        }
     }
 
     #[test]

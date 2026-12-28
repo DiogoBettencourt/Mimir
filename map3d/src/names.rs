@@ -32,10 +32,14 @@ impl Area {
 /// Where the top left corner of each name goes, in CSS pixels. A name that would cover another name
 /// or a planet moves to another side of its planet, or has no place at all. `sizes` has the size of
 /// each name. The one in `first` chooses first, and then those closest to the eye.
+///
+/// `sides` remembers where each name was. Names that had a place choose before those that had none,
+/// and stay on the same side while they can, so that they do not jump around as the planets move.
 pub fn place(
     bodies: &[Body],
     sizes: &[Vec2],
     first: Option<usize>,
+    sides: &mut Vec<Option<usize>>,
     camera: &Camera,
     screen: &Screen,
 ) -> Vec<Option<Vec2>> {
@@ -54,15 +58,17 @@ pub fn place(
     let low = Vec2::new(insets.left + 6.0, insets.top - 4.0);
     let high = screen.size - Vec2::new(insets.right + 6.0, insets.bottom - 8.0);
 
+    sides.resize(bodies.len(), None);
     let mut order: Vec<_> = (0..bodies.len().min(sizes.len())).collect();
     order.sort_by(|&a, &b| {
-        let later = |index: usize| Some(index) != first;
+        let later = |index: usize| (Some(index) != first, sides[index].is_none());
         let by_depth = spots[a].depth.total_cmp(&spots[b].depth);
         later(a).cmp(&later(b)).then(by_depth)
     });
     let mut places = vec![None; bodies.len()];
     for index in order {
         let (spot, size) = (spots[index], sizes[index]);
+        let old = sides[index].take();
         if spot.depth <= 0.0 {
             continue;
         }
@@ -76,7 +82,9 @@ pub fn place(
         let aside = radius + 7.0 + gap * 3.0;
         let right = spot.place + Vec2::new(aside, -size.y / 2.0);
         let left = spot.place - Vec2::new(aside + size.x, size.y / 2.0);
-        let free = [below, right, left, above].into_iter().find(|&corner| {
+        let corners = [below, right, left, above];
+        let side = old.into_iter().chain(0..corners.len()).find(|&side| {
+            let corner = corners[side];
             let area = Area {
                 low: corner,
                 high: corner + size,
@@ -92,13 +100,14 @@ pub fn place(
                     .chain(others.map(|(_, disc)| disc))
                     .any(|other| area.touches(other))
         });
-        if let Some(corner) = free {
+        sides[index] = side;
+        places[index] = side.map(|side| corners[side]);
+        if let Some(corner) = places[index] {
             taken.push(Area {
                 low: corner,
                 high: corner + size,
             });
         }
-        places[index] = free;
     }
     places
 }
@@ -119,7 +128,7 @@ mod tests {
         let bodies = bodies(starter(), 0);
         let camera = Camera::new(&overview(&bodies, &screen), &screen);
         let sizes = vec![name; bodies.len()];
-        place(&bodies, &sizes, first, &camera, &screen)
+        place(&bodies, &sizes, first, &mut Vec::new(), &camera, &screen)
     }
 
     #[test]
@@ -152,5 +161,30 @@ mod tests {
             assert!(without.is_none() || with.is_some());
         }
         assert_ne!(without, with);
+    }
+
+    #[test]
+    fn names_rarely_jump_while_the_planets_move() {
+        let screen = Screen {
+            size: Vec2::new(390.0, 400.0),
+            insets: Insets::default(),
+        };
+        let mut bodies = bodies(starter(), 0);
+        let camera = Camera::new(&overview(&bodies, &screen), &screen);
+        let sizes = vec![Vec2::new(80.0, 16.0); bodies.len()];
+        let (mut sides, mut jumps, mut hidden) = (Vec::new(), 0, 0);
+        // Ten minutes.
+        for tick in 0..6000_u16 {
+            for body in &mut bodies {
+                body.travel(f32::from(tick) * 0.1);
+            }
+            let before = sides.clone();
+            place(&bodies, &sizes, None, &mut sides, &camera, &screen);
+            hidden += sides.iter().filter(|side| side.is_none()).count();
+            let changed = before.iter().zip(&sides).filter(|(old, new)| old != new);
+            jumps += changed.count();
+        }
+        assert!(jumps < 150, "{jumps}");
+        assert!(hidden < 6000 * 4, "{hidden}");
     }
 }
