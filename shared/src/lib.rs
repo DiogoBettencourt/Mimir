@@ -12,6 +12,7 @@ mod health;
 mod lore;
 mod map;
 mod planet;
+mod sheet;
 mod starter;
 mod team;
 
@@ -29,5 +30,10 @@ pub use health::Health;
 pub use lore::{LoreEntry, LoreKind, LoreSummary, Visibility};
 pub use map::{CampaignMap, Faction, Route, System};
 pub use planet::{Planet, PlanetKind};
+pub use sheet::{
+    HIGHEST_STAT, LONGEST_COST, LONGEST_NOTE, LONGEST_RULE, NewSheet, Profile, Rule, RuleKind,
+    Sheet, SheetChoice, SheetContent, SheetDetails, SheetEdit, SheetSummary, SheetUse,
+    SheetVersion, VersionSummary, Weapon,
+};
 pub use starter::starter_map;
 pub use team::{LONGEST_LINE, LONGEST_STORY, Operative, OperativeEdit, Team, TeamEdit};

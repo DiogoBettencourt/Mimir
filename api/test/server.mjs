@@ -1118,7 +1118,7 @@ test("players add kill teams and operatives, edit them and remove them", async (
   const team = await response.json();
   const { id, created_at, ...rest } = team;
   assert.ok(Math.abs(created_at - now()) < 60);
-  assert.deepEqual(rest, { ...wanted, name: "The Lamplighters", campaign_id: war.id });
+  assert.deepEqual(rest, { ...wanted, name: "The Lamplighters", campaign_id: war.id, sheet_id: null });
 
   const recruit = (body, cookie = war.bram) => war.send("POST", `teams/${id}/operatives`, body, cookie);
   const vesna = await (await recruit({ name: "Vesna", role: "Sniper" })).json();
@@ -1203,6 +1203,192 @@ test("a game says what became of the operatives who fought", async () => {
   // Taking the confirmation back takes back that Osk fell.
   assert.equal((await war.send("DELETE", `battles/${battle.id}/confirmation`, undefined, war.ansel)).status, 204);
   await war.add({ ...war.report, fighters: [fighter(osk)] });
+});
+
+/** Requests about sheets, which belong to no campaign. */
+const sheets = (method, path, body, cookie) =>
+  post(`/api/sheets${path}`, { method, headers: { cookie }, body: body && JSON.stringify(body) });
+const namesOf = async (cookie) => (await read("sheets", cookie)).map(({ name }) => name);
+
+/** Starts a sheet with some of everything. */
+async function filledIn(name, cookie) {
+  const { id, revision } = await (await sheets("POST", "", { name }, cookie)).json();
+  const content = {
+    operatives: [{
+      id: "keeper", name: "Lamp keeper", wounds: 9, actions: 2, movement: 6, save: 4, rules: ["light"], page: "p. 4",
+      weapons: [{ name: "Long lamp", attacks: 4, hit: 3, damage: 2, critical: 5, note: "Too bright", rules: ["glare"] }],
+    }],
+    rules: [
+      { id: "light", kind: "ability", name: "Light", cost: "", text: "Friends nearby see in the dark.", page: "" },
+      { id: "glare", kind: "weapon", name: "Glare", cost: "", text: "Whoever is hit looks away.", page: "" },
+      { id: "oil", kind: "ploy", name: "More oil", cost: "1 CP", text: "Light one lamp again.", page: "" },
+    ],
+  };
+  const response = await sheets("PUT", `/${id}`, { name, content, revision }, cookie);
+  assert.equal(response.status, 200);
+  return { ...(await response.json()), content };
+}
+
+test("a player fills in a sheet, which only players of the same campaigns see", async () => {
+  const war = await played("Sheets");
+  const sheet = await filledIn(" Lamp keepers ", war.ansel);
+  assert.deepEqual([sheet.name, sheet.owner_id, sheet.revision], ["Lamp keepers", war.ids.ansel, 2]);
+  for (const cookie of [war.ansel, war.bram]) {
+    const details = await read(`sheets/${sheet.id}`, cookie);
+    assert.deepEqual(JSON.parse(details.sheet.content), sheet.content);
+    assert.deepEqual([details.owner, details.teams], [{ id: war.ids.ansel, name: "Ansel" }, []]);
+  }
+  const listed = (await read("sheets", war.bram)).find(({ id }) => id === sheet.id);
+  assert.deepEqual([listed.operatives, listed.rules, listed.owner_name], [1, 3, "Ansel"]);
+
+  // Someone who shares no campaign with its owner, and someone without an account.
+  const alone = war.cato;
+  assert.deepEqual(await namesOf(alone), []);
+  for (const [method, path] of [["GET", ""], ["PUT", ""], ["DELETE", ""], ["GET", "/versions"], ["POST", "/restore"], ["POST", "/versions/1/restore"]]) {
+    const body = method === "PUT" ? { name: "Mine", content: {}, revision: 2 } : undefined;
+    const response = method === "GET" ? await get(`sheets/${sheet.id}${path}`, alone) : await sheets(method, `/${sheet.id}${path}`, body, alone);
+    await assertError(response, 404, "not_found");
+  }
+  await assertError(await sheets("POST", "", { name: "Mine", copy_of: sheet.id }, alone), 404, "not_found");
+  await assertError(await get("sheets"), 401, "signed_out");
+  await assertError(await get(`sheets/${sheet.id}`), 401, "signed_out");
+});
+
+test("a sheet is changed only by its owner, and others copy it", async () => {
+  const war = await played("Copies");
+  const sheet = await filledIn("To copy", war.ansel);
+  const change = { name: "Better", content: sheet.content, revision: sheet.revision };
+  await assertError(await sheets("PUT", `/${sheet.id}`, change, war.bram), 400, "invalid");
+  await assertError(await sheets("DELETE", `/${sheet.id}`, undefined, war.bram), 400, "invalid");
+  await assertError(await get(`sheets/${sheet.id}/versions`, war.bram), 400, "invalid");
+  const copy = await (await sheets("POST", "", { name: "My copy", copy_of: sheet.id }, war.bram)).json();
+  assert.deepEqual([copy.owner_id, JSON.parse(copy.content)], [war.ids.bram, sheet.content]);
+  assert.equal((await sheets("PUT", `/${copy.id}`, { ...change, revision: 1 }, war.bram)).status, 200);
+  assert.equal((await read(`sheets/${sheet.id}`, war.ansel)).sheet.name, "To copy");
+});
+
+test("a sheet has to make sense", async () => {
+  const war = await played("Sensible sheets");
+  await assertError(await sheets("POST", "", { name: " " }, war.ansel), 400, "invalid");
+  await assertError(await sheets("POST", "", undefined, war.ansel), 400, "invalid");
+  const { id, content, revision } = await filledIn("Sensible", war.ansel);
+  const [one] = content.operatives;
+  for (const wrong of [
+    { operatives: [{ ...one, wounds: 100 }] }, { operatives: [{ ...one, wounds: -1 }] }, { operatives: [one, one] },
+    { operatives: [{ ...one, name: "" }] }, { rules: [{ id: "a", kind: "secret", name: "A" }] },
+    { rules: [{ id: "a", kind: "ploy", name: "A", text: "x".repeat(1501) }] },
+  ]) await assertError(await sheets("PUT", `/${id}`, { name: "Sensible", content: wrong, revision }, war.ansel), 400, "invalid");
+  assert.equal((await read(`sheets/${id}`, war.ansel)).sheet.revision, revision);
+});
+
+test("a sheet can go back to how it was, and nobody saves over a change they have not seen", async () => {
+  const war = await played("Versions");
+  const { id, content, revision } = await filledIn("First", war.ansel);
+  const save = (name, revision, rest = content) => sheets("PUT", `/${id}`, { name, content: rest, revision }, war.ansel);
+  // Saving the same again is no change.
+  assert.equal((await (await save("First", revision)).json()).revision, revision);
+  const both = await Promise.all([save("One", revision), save("Other", revision)]);
+  assert.deepEqual(both.map(({ status }) => status).sort(), [200, 409]);
+  await assertError(await save("Late", revision), 409, "conflict");
+  assert.equal((await save("Empty", revision + 1, {})).status, 200);
+
+  const kept = await read(`sheets/${id}/versions`, war.ansel);
+  assert.deepEqual(kept.map(({ revision, operatives, rules }) => [revision, operatives, rules]), [[3, 1, 3], [2, 1, 3], [1, 0, 0]]);
+  const back = await sheets("POST", `/${id}/versions/2/restore`, undefined, war.ansel);
+  const now_ = await back.json();
+  assert.deepEqual([now_.name, now_.revision, JSON.parse(now_.content)], ["First", 5, content]);
+  await assertError(await sheets("POST", `/${id}/versions/99/restore`, undefined, war.ansel), 404, "not_found");
+  await assertError(await sheets("POST", `/${id}/versions/any/restore`, undefined, war.ansel), 404, "not_found");
+
+  for (let at = 5; at < 37; at++) assert.equal((await save(`Name ${at}`, at)).status, 200);
+  const last = await read(`sheets/${id}/versions`, war.ansel);
+  assert.deepEqual([last.length, last[0].revision, last.at(-1).revision], [30, 36, 7]);
+});
+
+test("teams in several campaigns use one sheet, and each choice can be undone", async () => {
+  const war = await played("Uses");
+  const sheet = await filledIn("Used", war.ansel);
+  const [team] = war.teams;
+  const recruit = async (body) => (await war.send("POST", `teams/${team.id}/operatives`, body, war.ansel)).json();
+  const [tam, osk] = [await recruit({ name: "Tam", role: "lamp KEEPER" }), await recruit({ name: "Osk", role: "Stoker" })];
+  const link = (body, cookie = war.ansel) => war.send("PUT", `teams/${team.id}/sheet`, body, cookie);
+  assert.equal((await link({ sheet_id: sheet.id }, war.bram)).status, 200);
+  const linked = async () => {
+    const { teams, operatives } = await war.details();
+    return [teams.find(({ id }) => id === team.id).sheet_id, ...operatives.map(({ profile_id }) => profile_id)];
+  };
+  assert.deepEqual(await linked(), [sheet.id, "keeper", null]);
+
+  // An operative can be given an entry by hand, if the sheet has it.
+  const edit = (profile_id) => war.send("PUT", `operatives/${osk.id}`, { name: "Osk", role: "Stoker", profile_id }, war.ansel);
+  await assertError(await edit("nobody"), 400, "invalid");
+  assert.equal((await edit("keeper")).status, 204);
+  assert.deepEqual(await linked(), [sheet.id, "keeper", "keeper"]);
+  assert.equal((await war.undoLast()).status, 204);
+
+  // The team and its operatives were linked as one.
+  const [first] = (await war.changes()).filter(({ kind, fields }) => kind === "team" && fields.includes("sheet_id"));
+  assert.equal((await war.send("POST", `changes/${first.id}/undo`, undefined, war.ansel)).status, 204);
+  assert.deepEqual(await linked(), [null, null, null]);
+  assert.equal((await link({ sheet_id: sheet.id })).status, 200);
+
+  // Another campaign, with the same sheet.
+  const second = await started("Second", war.ansel);
+  const [faction] = (await read(`campaigns/${second}/map`, war.ansel)).factions;
+  const send = (method, path, body) =>
+    post(`/api/campaigns/${second}/${path}`, { method, headers: { cookie: war.ansel }, body: body && JSON.stringify(body) });
+  const other = await (await send("POST", "teams", { name: "Again", faction_id: faction.id, owner_id: war.ids.ansel })).json();
+  assert.equal((await send("PUT", `teams/${other.id}/sheet`, { sheet_id: sheet.id })).status, 200);
+  const uses = async (cookie) => (await read(`sheets/${sheet.id}`, cookie)).teams.map(({ team_name }) => team_name);
+  assert.deepEqual((await uses(war.ansel)).sort(), ["Again", team.name].sort());
+  // Bram is not in the second campaign, and does not learn of it.
+  assert.deepEqual(await uses(war.bram), [team.name]);
+
+  // While it is used it stays. Afterwards its owner can bring it back.
+  await assertError(await sheets("DELETE", `/${sheet.id}`, undefined, war.ansel), 409, "conflict");
+  assert.equal((await send("DELETE", `teams/${other.id}/sheet`)).status, 204);
+  assert.equal((await war.send("DELETE", `teams/${team.id}/sheet`, undefined, war.bram)).status, 204);
+  assert.equal((await sheets("DELETE", `/${sheet.id}`, undefined, war.ansel)).status, 204);
+  await assertError(await get(`sheets/${sheet.id}`, war.bram), 404, "not_found");
+  assert.ok(!(await namesOf(war.bram)).includes("Used"));
+  assert.ok((await read("sheets", war.ansel)).find(({ id }) => id === sheet.id).removed_at);
+  await assertError(await link({ sheet_id: sheet.id }), 400, "invalid");
+  assert.equal((await sheets("POST", `/${sheet.id}/restore`, undefined, war.ansel)).status, 204);
+  assert.ok((await namesOf(war.bram)).includes("Used"));
+  assert.equal(tam.team_id, team.id);
+});
+
+test("a team starts a sheet from its operatives, however many there are", async () => {
+  const war = await played("New sheet");
+  const [team] = war.teams;
+  for (let at = 0; at < 14; at++) {
+    await war.send("POST", `teams/${team.id}/operatives`, { name: `Number ${at}`, role: at < 3 ? "Gunner" : "" }, war.ansel);
+  }
+  const before = await war.details();
+  const response = await war.send("PUT", `teams/${team.id}/sheet`, {}, war.bram);
+  assert.equal(response.status, 200);
+  const sheet = await response.json();
+  assert.deepEqual([sheet.owner_id, sheet.name], [war.ids.bram, team.kind || team.name]);
+  const { operatives } = JSON.parse(sheet.content);
+  assert.deepEqual(operatives.map(({ name }) => name), ["Gunner", ...Array.from({ length: 11 }, (_, at) => `Number ${at + 3}`)]);
+  const linked = (await war.details()).operatives.map(({ profile_id }) => operatives.find(({ id }) => id === profile_id).name);
+  assert.deepEqual(linked.slice(0, 4), ["Gunner", "Gunner", "Gunner", "Number 3"]);
+  assert.equal((await war.undoLast()).status, 204);
+  assert.deepEqual(await war.details(), before);
+});
+
+test("a team only uses sheets of players in its campaign", async () => {
+  const war = await played("Whose sheets");
+  const elsewhere = await started("Bram alone", war.bram);
+  const [faction] = (await read(`campaigns/${elsewhere}/map`, war.bram)).factions;
+  const send = (path, method, body) =>
+    post(`/api/campaigns/${elsewhere}/${path}`, { method, headers: { cookie: war.bram }, body: JSON.stringify(body) });
+  const team = await (await send("teams", "POST", { name: "Alone", faction_id: faction.id, owner_id: war.ids.bram })).json();
+  // Bram sees the sheet, but others in that campaign might not know Ansel.
+  const sheet = await filledIn("Of Ansel", war.ansel);
+  await assertError(await send(`teams/${team.id}/sheet`, "PUT", { sheet_id: sheet.id }), 400, "invalid");
+  await assertError(await war.send("PUT", "teams/nobody/sheet", {}, war.ansel), 404, "not_found");
+  await assertError(await war.send("PUT", `teams/${war.teams[0].id}/sheet`, {}, war.cato), 404, "not_found");
 });
 
 test("a campaign code brings one player in", async () => {

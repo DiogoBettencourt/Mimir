@@ -62,12 +62,34 @@ Any player can do this with the codes that lead into no campaign, also with thos
 | `PUT /api/campaigns/<id>/teams/<team>` | Nothing. Changes a kill team, with the same fields |
 | `DELETE /api/campaigns/<id>/teams/<team>` | Nothing. Removes a kill team that has no operatives and no games |
 | `POST /api/campaigns/<id>/teams/<team>/operatives` | The new operative. Takes `{"name":"…","nickname":"…","role":"…","story":"…"}`, where only the name is needed |
-| `PUT` and `DELETE /api/campaigns/<id>/operatives/<operative>` | Nothing. Changes an operative, with the same fields, or removes it while no battle names them |
+| `PUT` and `DELETE /api/campaigns/<id>/operatives/<operative>` | Nothing. Changes an operative, with the same fields, or removes it while no battle names them. A `profile_id` links it to an entry in the [sheet](#sheets) of its team |
+| `PUT /api/campaigns/<id>/teams/<team>/sheet` | The [sheet](#sheets) that the team now uses. Takes `{"sheet_id":"…"}`, or `{}` for a new one with an entry for each role in the team. Links the operatives to the entries that are called like their role or name |
+| `DELETE /api/campaigns/<id>/teams/<team>/sheet` | Nothing. Has the team use no sheet. The sheet stays |
 | `GET /api/campaigns/<id>/map` | Factions, systems, planets and routes |
 | `GET /api/campaigns/<id>/lore` | The lore entries that the player may see, without their texts |
 | `GET /api/campaigns/<id>/lore/<id>` | One lore entry |
 | `GET /api/campaigns/<id>/changes` | The 50 latest changes that the player may see. Add `?before=<change>` for the ones before |
 | `POST /api/campaigns/<id>/changes/<change>/undo` | Nothing. Undoes the change |
+
+## Sheets
+
+A sheet has the stats and rules of a kind of kill team, in the words of the player who filled it in. It belongs to that player instead of a campaign, so that it is filled in once and teams in every campaign can use it.
+
+| Request | What it gives |
+| --- | --- |
+| `GET /api/sheets` | The sheets that the player may see, without their contents. Their own removed ones are among them |
+| `POST /api/sheets` | The new sheet. Takes `{"name":"…"}`, and `"copy_of":"…"` to start from another one that the player may see |
+| `GET /api/sheets/<id>` | The sheet, who filled it in, and the teams that use it in the player's campaigns |
+| `PUT /api/sheets/<id>` | The sheet as it is now. Takes `{"name":"…","content":{…},"revision":1}` with the whole [content](../shared/src/sheet.rs), and the revision that the player changed. Gives the error `conflict` if there is a newer one |
+| `DELETE /api/sheets/<id>` | Nothing. Removes the sheet if no team uses it |
+| `POST /api/sheets/<id>/restore` | Nothing. Brings a removed sheet back |
+| `GET /api/sheets/<id>/versions` | How the sheet was before its last 30 changes, the latest first, without the contents |
+| `POST /api/sheets/<id>/versions/<revision>/restore` | The sheet, as it was in that version. This is a change too |
+
+- **Who sees it:** its owner, and every player who shares a campaign with them. The rule is in [`sheet.rs`](src/sheet.rs), and every query for sheets uses it.
+- **Who changes it:** only its owner, because it can be in use in campaigns that others do not know about. The rule is `Sheet::can_be_changed_by` in [`shared`](../shared/src/sheet.rs). Others can use it and copy it.
+- **Where it is used:** only for teams in campaigns that its owner is in, because everyone there will see it.
+- **Undo:** the change log of a campaign has which sheet a team uses, but not what the sheet says. That has versions of its own.
 
 ## Access
 

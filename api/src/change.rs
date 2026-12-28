@@ -6,7 +6,7 @@
 use crate::access::Member;
 use crate::error::{self, Result};
 use crate::{now, secret};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use shared::{ChangeAction, ChangeKind, ChangeSummary};
 use worker::wasm_bindgen::JsValue;
@@ -25,6 +25,14 @@ const HOLDING_TEAM: &str = "holding_team_id";
 
 /// A row of a table, by column.
 pub type Row = Map<String, Value>;
+
+/// The columns of a record.
+pub fn columns(record: &impl Serialize) -> Result<Row> {
+    match serde_json::to_value(record).map_err(worker::Error::from)? {
+        Value::Object(row) => Ok(row),
+        other => Err(worker::Error::RustError(format!("{other} is not a record")).into()),
+    }
+}
 
 /// Which changes the player `?2` may see in the campaign `?1`.
 ///
@@ -193,11 +201,22 @@ pub async fn apply(database: &D1Database, member: &Member, mut steps: Vec<Step>)
         }
         if let Some(old) = old {
             let table = table(*kind);
-            conditions.push(format!(
-                "EXISTS (SELECT 1 FROM {table} WHERE {})",
-                unchanged(old)
-            ));
-            all_old_values.extend(old.values().map(to_js));
+            // A query can only take 100 values, so a row travels as one where it can. Numbers with
+            // a fraction could come out of the text a little different.
+            if old.values().any(Value::is_f64) {
+                conditions.push(format!(
+                    "EXISTS (SELECT 1 FROM {table} WHERE {})",
+                    unchanged(old)
+                ));
+                all_old_values.extend(old.values().map(to_js));
+            } else {
+                let same = old.keys().map(|name| format!("{name} IS was ->> '{name}'"));
+                let same = same.collect::<Vec<_>>().join(" AND ");
+                conditions.push(format!(
+                    "EXISTS (SELECT 1 FROM {table}, (SELECT ? AS was) WHERE {same})"
+                ));
+                all_old_values.push(Value::Object(old.clone()).to_string().into());
+            }
         }
     }
     let condition = match conditions.is_empty() {
