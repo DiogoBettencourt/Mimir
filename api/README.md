@@ -51,16 +51,16 @@ Any player can do this with the codes that lead into no campaign, also with thos
 | `POST /api/campaigns` | The new campaign. Takes `{"name":"…","description":"…"}`, and fills the campaign with the starter map from [`shared`](../shared/README.md) |
 | `GET /api/campaigns/<id>` | The campaign, its players, their kill teams and operatives, its next game, if there is one, and its battles, the latest first |
 | `PATCH /api/campaigns/<id>` | Nothing. Changes the `name`, the `description` or both |
-| `PUT /api/campaigns/<id>/next-game` | Nothing. Plans the next game or changes the plan. Takes `{"planet_id":"…","side_a_id":"…","side_b_id":"…"}`, where the sides are two factions |
+| `PUT /api/campaigns/<id>/next-game` | Nothing. Plans the next game or changes the plan. Takes `{"planet_id":"…","team_a_id":"…","team_b_id":"…"}`, with two different kill teams |
 | `DELETE /api/campaigns/<id>/next-game` | Nothing. Calls the next game off |
-| `POST /api/campaigns/<id>/battles` | The battle. Reports a game that was played, and ends the plan for a game on that planet. Takes `{"planet_id":"…","side_a_id":"…","side_b_id":"…","outcome":"side_a","takes_planet":true,"story":"…"}`, where the outcome is `side_a`, `side_b` or `draw` |
+| `POST /api/campaigns/<id>/battles` | The battle. Reports a game that was played, and ends the plan for a game on that planet. Takes `{"planet_id":"…","team_a_id":"…","team_b_id":"…","outcome":"side_a","takes_planet":true,"story":"…"}`, where the outcome is `side_a`, `side_b` or `draw` |
 | `PUT /api/campaigns/<id>/battles/<battle>` | Nothing. Corrects a report that nobody confirmed, with the same fields |
 | `DELETE /api/campaigns/<id>/battles/<battle>` | Nothing. Removes a report that nobody confirmed |
 | `PUT /api/campaigns/<id>/battles/<battle>/confirmation` | Nothing. Confirms the result, which gives the planet to its new holder. Takes the battle as the player saw it, and refuses if it was corrected since |
 | `DELETE /api/campaigns/<id>/battles/<battle>/confirmation` | Nothing. Takes the confirmation back, and the planet with it |
 | `POST /api/campaigns/<id>/teams` | The new kill team. Takes `{"name":"…","faction_id":"…","owner_id":"…","kind":"…","ktdash":"…","story":"…"}`. The last three can be left out |
 | `PUT /api/campaigns/<id>/teams/<team>` | Nothing. Changes a kill team, with the same fields |
-| `DELETE /api/campaigns/<id>/teams/<team>` | Nothing. Removes a kill team without operatives |
+| `DELETE /api/campaigns/<id>/teams/<team>` | Nothing. Removes a kill team that has no operatives and no games |
 | `POST /api/campaigns/<id>/teams/<team>/operatives` | The new operative. Takes `{"name":"…","nickname":"…","role":"…","story":"…"}`, where only the name is needed |
 | `PUT` and `DELETE /api/campaigns/<id>/operatives/<operative>` | Nothing. Changes an operative, with the same fields, or removes it |
 | `GET /api/campaigns/<id>/map` | Factions, systems, planets and routes |
@@ -90,6 +90,7 @@ Starting a campaign and joining one are not in the log, because there is nothing
 - **Undo** is a change too. It is logged, and undoing it brings the change back.
 - **Changes made as one**, such as confirming a result and giving the planet to its new holder, have the same `together_id`. Either all of them happen or none, and undoing one undoes all.
 - **Later changes:** undoing an edit gives back only the fields that it changed, so later edits of other fields stay. If the same field was changed again, the player gets the error `conflict` and has to undo the later change first. The same goes for undoing an addition after an edit. A battle counts as a whole, so that no undo changes what a player has confirmed.
+- **Holders of planets:** a planet goes back to its earlier faction only together with the kill team that took it.
 - **Things in use** are not removed by an undo. The player gets the error `conflict`.
 - **Two players at once:** a change only happens if the row is still as it was when the player's request read it. Otherwise the second player gets the error `conflict`.
 - **Secrets:** a change to a lore entry only appears for players who could see the entry before and after it, and still can. So the log does not show drafts of an entry that was published later, nor what an entry said before it became private.

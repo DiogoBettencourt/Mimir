@@ -3,13 +3,16 @@
 use crate::api;
 use crate::campaign::Open;
 use crate::components::{Emblem, Sending};
-use crate::planets::Missing;
+use crate::games;
+use crate::planets::{self, Missing, count};
 use leptos::ev::SubmitEvent;
 use leptos::html;
 use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
-use shared::{LONGEST_LINE, LONGEST_STORY, Operative as Person, OperativeEdit, TeamEdit, User};
+use shared::{
+    Battle, LONGEST_LINE, LONGEST_STORY, Operative as Person, OperativeEdit, TeamEdit, User,
+};
 
 /// Who leads a team and for whom it fights, such as `Lamp keepers, led by Bram for Lantern Host`.
 fn about(open: Open, team: &shared::Team) -> String {
@@ -112,6 +115,42 @@ pub fn Team() -> impl IntoView {
             let people = open.operatives.get().into_iter();
             people.filter(move |one| id.with_value(|id| id == &one.team_id))
         };
+        let plays = move |battle: &Battle| {
+            let teams = [&battle.team_a_id, &battle.team_b_id];
+            id.with_value(|id| teams.into_iter().any(|team| team.as_ref() == Some(id)))
+        };
+        // While it has games, it stays.
+        let used = move || {
+            let next = open.next_game.get();
+            let next = next
+                .iter()
+                .flat_map(|game| [&game.team_a_id, &game.team_b_id]);
+            let next = next.flatten().any(|team| id.with_value(|id| id == team));
+            next || people().next().is_some() || open.battles.with(|all| all.iter().any(plays))
+        };
+        let score = move || {
+            open.battles.with(|all| {
+                let games = all.iter().filter(|one| one.is_confirmed() && plays(one));
+                let (mut games, mut won) = (games.peekable(), 0);
+                games.peek()?;
+                let mut played = 0;
+                for game in games {
+                    played += 1;
+                    won += usize::from(id.with_value(|id| game.winning_team() == Some(id)));
+                }
+                Some(format!("{won} of {played}"))
+            })
+        };
+        let held = move || {
+            let map = open.map.get();
+            let held = map.planets.iter();
+            let held =
+                held.filter(|one| id.with_value(|id| one.holding_team_id.as_ref() == Some(id)));
+            let rows: Vec<_> = held.map(|planet| planets::row(open, planet)).collect();
+            (!rows.is_empty()).then(|| {
+                view! { <h2>{format!("Holds {}", count(rows.len(), "planet"))}</h2><ul>{rows}</ul> }
+            })
+        };
         let faction = open.address(&format!("/factions/{}", team.faction_id));
         let faction_name = open.faction(&team.faction_id).map(|(_, one)| one.name);
         view! {
@@ -123,6 +162,7 @@ pub fn Team() -> impl IntoView {
                     <div><dt>"Fights for"</dt><dd><A href=faction>{faction_name}</A></dd></div>
                     <div><dt>"Led by"</dt><dd>{open.player(&team.owner_id)}</dd></div>
                     {(!team.kind.is_empty()).then(|| view! { <div><dt>"On the tabletop"</dt><dd>{team.kind.clone()}</dd></div> })}
+                    {move || score().map(|score| view! { <div><dt>"Games won"</dt><dd>{score}</dd></div> })}
                 </dl>
                 <div class="doit">
                     {team.ktdash.clone().map(|address| view! {
@@ -130,10 +170,12 @@ pub fn Team() -> impl IntoView {
                     })}
                     <A href=open.address(&format!("/edit-team?team={}", team.id)) attr:class="button quiet">"Edit this team"</A>
                 </div>
+                {held}
+                {move || games::list(open, "Its games", plays)}
                 <h2>"Operatives"</h2>
                 <ul>{move || people().map(|one| person(open, &one)).collect_view()}</ul>
                 <Recruit team=team.id.clone() />
-                {move || people().next().is_none().then(|| view! { <RemoveTeam id=id.get_value() /> })}
+                {move || (!used()).then(|| view! { <RemoveTeam id=id.get_value() /> })}
             </article>
         }
         .into_any()
@@ -243,6 +285,18 @@ pub fn EditTeam() -> impl IntoView {
     let factions = open.map.get_untracked().factions;
     let players = open.details.get_untracked().players;
     let is_new = before.is_none();
+    let fixed = before.as_ref().is_some_and(|team| {
+        let id = Some(&team.id);
+        let next = open.next_game.get_untracked();
+        next.is_some_and(|game| {
+            [&game.team_a_id, &game.team_b_id]
+                .map(Option::as_ref)
+                .contains(&id)
+        }) || open.battles.with_untracked(|all| {
+            let mut teams = all.iter().flat_map(|one| [&one.team_a_id, &one.team_b_id]);
+            teams.any(|team| team.as_ref() == id)
+        })
+    });
     let id = StoredValue::new(before.as_ref().map(|team| team.id.clone()));
     let start = match before {
         Some(team) => TeamEdit {
@@ -321,7 +375,8 @@ pub fn EditTeam() -> impl IntoView {
                 </div>
                 <div class="field">
                     <label for="faction">"Fights for"</label>
-                    <select id="faction" bind:value=faction>{factions.collect_view()}</select>
+                    <select id="faction" bind:value=faction disabled=fixed aria-describedby=fixed.then_some("faction-hint")>{factions.collect_view()}</select>
+                    {fixed.then(|| view! { <p class="hint" id="faction-hint">"A team that has games keeps its faction."</p> })}
                 </div>
                 <div class="field">
                     <label for="owner">"Led by"</label>

@@ -31,14 +31,14 @@ pub fn holdings(map: &CampaignMap, faction: Option<&String>) -> String {
 
 /// The kind of a planet and who holds it.
 fn about(open: Open, planet: &Place) -> String {
-    let holder = match open.holder(planet) {
-        Some((_, faction)) => format!("held by {}", faction.name),
+    let holder = match open.held_by(planet) {
+        Some(holder) => format!("held by {holder}"),
         None => "held by nobody".to_owned(),
     };
     format!("{}, {holder}", planet.kind.label())
 }
 
-fn row(open: Open, planet: &Place) -> impl IntoView + use<> {
+pub fn row(open: Open, planet: &Place) -> impl IntoView + use<> {
     let holder = open.holder(planet);
     let emblem = holder.map(|(index, faction)| (index, faction.colour));
     let (name, about) = (planet.name.clone(), about(open, planet));
@@ -108,10 +108,17 @@ pub fn Planet() -> impl IntoView {
             .iter()
             .find(|system| system.id == planet.system_id);
         let held_by = match holder.clone() {
-            Some((_, faction)) => view! {
-                <A href=open.address(&format!("/factions/{}", faction.id))>{faction.name}</A>
+            Some((_, faction)) => {
+                let team = planet.holding_team_id.as_ref().and_then(|id| open.team(id));
+                view! {
+                    {team.map(|team| view! {
+                        <A href=open.address(&format!("/teams/{}", team.id))>{team.name}</A>
+                        " for "
+                    })}
+                    <A href=open.address(&format!("/factions/{}", faction.id))>{faction.name}</A>
+                }
+                .into_any()
             }
-            .into_any(),
             None => "Nobody".into_any(),
         };
         let game = open.next_game.get();

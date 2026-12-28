@@ -2,7 +2,7 @@
 
 Mimir's interface, written in Rust with [Leptos](https://leptos.dev/) and rendered in the browser. It covers everything except the 3D map, which comes from [`map3d`](../map3d/README.md).
 
-> **Status: started.** Players can sign in, start, join and edit campaigns, and invite others. A campaign shows its map in 3D, next to its pages or on a phone in a section of its own: an overview, its planets, its factions, its kill teams with their operatives, and its players. Players can plan the next game, which leads the overview and starts a fight on the map. Afterwards they record who won, and another player confirms it. Written stories have no screens, because the API cannot save them yet.
+> **Status: started.** Players can sign in, start, join and edit campaigns, and invite others. A campaign shows its map in 3D, next to its pages or on a phone in a section of its own: an overview, its planets, its factions, its kill teams with their operatives, and its players. Players can plan the next game between two kill teams, which leads the overview and starts a fight on the map. Afterwards they record who won, and another player confirms it. Written stories have no screens, because the API cannot save them yet.
 
 ## Screens
 
