@@ -11,6 +11,7 @@ pub enum ChangeKind {
     Route,
     LoreEntry,
     NextGame,
+    Battle,
 }
 
 /// An entry of the change log.
@@ -29,6 +30,8 @@ pub struct Change {
     pub old: Option<String>,
     pub new: Option<String>,
     pub undoes_id: Option<String>,
+    /// The same for all changes that were made as one, and are undone as one.
+    pub together_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
