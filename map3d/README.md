@@ -1,8 +1,8 @@
 # map3d
 
-Mimir's 3D star map, written in Rust and compiled to WebAssembly. It draws with its own small WebGL2 renderer and uses no game engine. [`web`](../web/README.md) loads it only on the map screen.
+Mimir's 3D star map, written in Rust and compiled to WebAssembly. It draws with its own small WebGL2 renderer and uses no game engine. [`web`](../web/README.md) loads it only in a campaign.
 
-> **Status: prototype.** Milestone 0 is in progress. The map shows one star system from real map data, and [`index.html`](index.html) is a page to test it on. The app does not show it yet. Holders are only shown by the names, which the page makes. Warp routes, storms and battle scars are not drawn.
+> **Status: prototype.** Milestone 0 is in progress. Campaigns in the app show their star system with it, and [`index.html`](index.html) is a page to test it on. The app does not send any fights yet, so there are no fleets there. Holders are only shown by the names, which the page makes. Warp routes, storms and battle scars are not drawn.
 
 ## What it shows
 
