@@ -125,6 +125,21 @@ h1 ~ .kind { margin: 18px 0 0; }
 .facts dd { font-weight: 600; }
 .facts a { color: inherit; text-decoration-color: var(--dim); text-decoration-thickness: 1px; text-underline-offset: 4px; }
 
+/* The 3D map. */
+.sky, .names { position: absolute; inset: 0; }
+.sky { opacity: 0; transition: opacity .7s; }
+.sky.ready { opacity: 1; }
+/* Without this, the browser scrolls or zooms the page instead of passing touches to the map. */
+.sky canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.names { z-index: 1; pointer-events: none; }
+/* The map moves these, and shows those that have room. */
+.label {
+  position: absolute; top: 0; left: 0; visibility: hidden; width: max-content; padding: 2px 0;
+  color: #e9e6e1; font: 500 13px/1.2 Cinzel, Georgia, serif; letter-spacing: .03em; text-shadow: 0 0 6px #000, 0 0 2px #000;
+}
+.label .emblem { display: inline-block; width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; filter: drop-shadow(0 0 3px #000); }
+.wait { position: absolute; inset: auto 0 45%; color: var(--dim); text-align: center; animation: appear .3s .25s both; }
+
 /* The flat map. */
 .chart { position: absolute; top: calc(50% + 34px); left: 50%; width: min(100% - 60px, 100dvh - 130px); aspect-ratio: 1; translate: -50% -50%; }
 .chart > svg { position: absolute; inset: 0; }
@@ -189,6 +204,10 @@ details[open] { margin-bottom: 12px; }
   .all { top: 56px; }
   .read { overflow: visible; padding: 22px var(--side) 40px; }
   .chart { top: 56px; width: min(100% - 40px, 40dvh - 10px); min-width: 230px; translate: -50% 0; }
+  /* A finger that slides up or down scrolls the page, and one that slides sideways turns the map. */
+  .sky canvas { touch-action: pan-y; }
+  .label { font-size: 11px; letter-spacing: 0; }
+  .label .emblem { width: 12px; height: 12px; margin-right: 4px; }
   /* The list below has the names. */
   .spot:not(.chosen) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }

@@ -172,17 +172,108 @@ test("planets and factions lead to each other", async () => {
   assert.deepEqual(problems, []);
 });
 
-test("the map leads to a planet and back", async () => {
+const label = (text) => page.locator(".names .label", { hasText: text });
+
+/** Waits for the 3D map. Generous, because CI computers draw without a graphics chip. */
+async function mapReady() {
+  await page.locator(".sky.ready").waitFor({ timeout: 60_000 });
+  // The names have room once the map has their size.
+  await label("Hoarfall").waitFor();
+}
+
+/** Taps the planet above its name, as a finger does: the names let touches through to the map. */
+async function tapPlanet(text) {
+  // The map moves the names with its next picture, after the screen changed its size.
+  await page.evaluate(async () => {
+    for (let frames = 0; frames < 3; frames++) await new Promise((next) => { requestAnimationFrame(next); });
+  });
+  const { x, y, width } = await label(text).boundingBox();
+  await page.touchscreen.tap(x + width / 2, y - 14);
+}
+
+/** How many different colours the middle of the map has, about. */
+async function colours() {
+  const { x, y, width, height } = await page.locator(".sky").boundingBox();
+  const clip = { x: x + width / 4, y: y + height / 4, width: width / 2, height: height / 2 };
+  const picture = await page.screenshot({ clip });
+  return page.evaluate(async (base64) => {
+    const bytes = Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0));
+    const image = await createImageBitmap(new Blob([bytes]));
+    const canvas = new OffscreenCanvas(image.width, image.height).getContext("2d");
+    canvas.drawImage(image, 0, 0);
+    const { data } = canvas.getImageData(0, 0, image.width, image.height);
+    const found = new Set();
+    for (let at = 0; at < data.length; at += 4) found.add((data[at] >> 4) * 256 + (data[at + 1] >> 4) * 16 + (data[at + 2] >> 4));
+    return found.size;
+  }, picture.toString("base64"));
+}
+
+test("a tap on the 3D map leads to a planet and back", async () => {
   serveCampaign();
   await page.goto(`${address}/campaigns/war`);
-  const map = page.getByRole("region", { name: "Map" });
-  await map.getByRole("link", { name: "Hoarfall" }).tap();
+  await mapReady();
+  assert.ok(await colours() > 60, "the map cannot be seen");
+  await inspect("map");
+  await mapReady();
+  await tapPlanet("Hoarfall");
   await heading("Hoarfall", 1).waitFor();
+  await label("Hoarfall").waitFor({ state: "hidden" });
+  await inspect("map-planet");
   await page.getByRole("link", { name: "All planets" }).tap();
   await heading("Ember war", 1).waitFor();
-  assert.equal(await page.getByRole("link", { name: "All planets" }).count(), 0);
+  await mapReady();
+  // Pages lead the map too.
+  await section("Planets").tap();
+  await page.locator("main").getByRole("link", { name: "Cindermaw" }).tap();
+  await label("Hoarfall").waitFor({ state: "hidden" });
   assert.deepEqual(problems, []);
 });
+
+test("the 3D map comes back after leaving the campaign", async () => {
+  serveCampaign();
+  await page.goto(`${address}/campaigns/war`);
+  for (let visit = 0; visit < 3; visit++) {
+    await mapReady();
+    assert.equal(await page.locator("canvas").count(), 1);
+    await page.getByRole("link", { name: "All campaigns" }).tap();
+    await heading("Campaigns", 1).waitFor();
+    assert.equal(await page.locator("canvas").count(), 0);
+    await page.getByRole("link", { name: "Ember war" }).tap();
+  }
+  for (const size of [PHONE, { width: 320, height: 568 }, { width: 740, height: 360 }]) {
+    await page.setViewportSize(size);
+    const { height } = await page.locator(".space").boundingBox();
+    const room = size.height - height - 66;
+    assert.ok(size.width > size.height || room > 100, "the page below the map cannot be seen");
+  }
+  assert.deepEqual(problems, []);
+});
+
+for (const [reason, prevent] of [
+  ["without WebGL2", () => page.addInitScript(() => {
+    const real = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+      return kind === "webgl2" ? null : real.call(this, kind, ...rest);
+    };
+  })],
+  ["when the 3D map does not load", () => page.route("**/map3d_bg.wasm", (route) => route.abort())],
+]) {
+  test(`the map is flat ${reason}`, async () => {
+    serveCampaign();
+    await prevent();
+    await page.goto(`${address}/campaigns/war`);
+    const map = page.getByRole("region", { name: "Map" });
+    await map.getByRole("link", { name: "Hoarfall" }).waitFor();
+    await inspect("flat");
+    await map.getByRole("link", { name: "Hoarfall" }).tap();
+    await heading("Hoarfall", 1).waitFor();
+    await page.getByRole("link", { name: "All planets" }).tap();
+    await heading("Ember war", 1).waitFor();
+    assert.equal(await page.getByRole("link", { name: "All planets" }).count(), 0);
+    assert.equal(await page.locator("canvas").count(), 0);
+    assert.deepEqual(problems, []);
+  });
+}
 
 test("an address opens its screen, or says that there is none", async () => {
   serveCampaign();

@@ -1,6 +1,11 @@
 name: Build the map
 description: Builds map3d for the browser, with the same steps as in map3d/README.md
 
+inputs:
+  cache:
+    description: What else the job builds, which the cache then holds too
+    default: map
+
 runs:
   using: composite
   steps:
@@ -9,9 +14,10 @@ runs:
         path: |
           ~/.cargo/registry
           ~/.cargo/git
+          ~/.cache/trunk
           target
-        key: map-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '**/Cargo.toml', 'Cargo.lock') }}
-        restore-keys: map-${{ runner.os }}-
+        key: ${{ inputs.cache }}-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '**/Cargo.toml', 'Cargo.lock') }}
+        restore-keys: ${{ inputs.cache }}-${{ runner.os }}-
     # Installs the version in rust-toolchain.toml.
     - run: rustup toolchain install
       shell: bash

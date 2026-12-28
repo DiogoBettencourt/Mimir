@@ -8,6 +8,7 @@ mod chart;
 mod components;
 mod planets;
 mod players;
+mod space;
 
 use account::{Account, SignIn};
 use campaign::{Campaign, Overview, Settings};
