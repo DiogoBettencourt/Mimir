@@ -18,7 +18,7 @@ The games themselves are played on the tabletop. Afterwards, players record who 
 
 Some features from the first plan, such as Renown, fog of war and the secret pool, are [to be decided](docs/spec.md#to-be-decided).
 
-Out of scope: chat, private messages, in-app diplomacy, scheduling, RSVPs, notifications, painting features, and a custom roster builder unless KTDash proves not to be enough.
+Out of scope: chat, private messages, in-app diplomacy, scheduling, RSVPs, notifications, painting features, and a roster builder that knows the official rules, weapons and equipment.
 
 ### Access
 
@@ -257,6 +257,7 @@ Mimir is open source, and everyone is welcome to suggest ideas and add features,
 | `map3d` has its own small WebGL2 renderer instead of the Bevy engine | On the test phone it runs at 60 frames per second. A Bevy version ran at 21, below the target of 30. [The comparison](map3d/README.md#why-not-an-engine) has the numbers |
 | Trunk builds `web` | It is the tool the Leptos book uses for client-side rendering |
 | Mimir records the Kill Team games and tells their story, but does not run them | The games are the main focus, and they are played on the tabletop. Rounds, secret orders, downtime, resources and catch-up bonuses were dropped for this |
+| Everything that players need for a game will be in Mimir or on the cards they own | Players should not need another app at the table. It is not built yet, so teams keep their KTDash link until it is |
 | No GM role; every player can edit everything they can see | Players trust each other, and changes can be undone |
 | Signing in lasts 30 days, then Discord confirms it again | Short enough for a lost phone, and signing in again takes one tap |
 | An invite code admits one account and works for 30 days | A code that leaks lets in one person at most, and a group that meets once a week has time to use it |
