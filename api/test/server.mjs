@@ -790,7 +790,7 @@ test("a player starts a campaign from the ready-made map", async () => {
   assert.equal(campaign.description, "For\nthe gate");
   assert.equal(campaign.template, "conquest");
   assert.deepEqual(await read(`campaigns/${campaign.id}`, cookies.ansel), {
-    campaign, players: [{ id: ids.ansel, name: "Ansel" }], next_game: null, battles: [],
+    campaign, players: [{ id: ids.ansel, name: "Ansel" }], teams: [], operatives: [], next_game: null, battles: [],
   });
   assert.equal((await read("campaigns", cookies.ansel))[0].id, campaign.id);
 
@@ -1030,6 +1030,69 @@ test("two players confirming at once confirm it once", async () => {
   // The result and the planet.
   assert.equal((await war.changes()).length, before + 2);
   assert.equal(await war.holder(), war.two.id);
+});
+
+test("players add kill teams and operatives, edit them and remove them", async () => {
+  const war = await played("Teams");
+  const { teams: none } = await war.details();
+  assert.deepEqual(none, []);
+  const roster = "https://ktdash.app/rosters/abc";
+  const wanted = { name: " The Lamplighters ", faction_id: war.one.id, owner_id: war.ids.bram, kind: "Lamp keepers", ktdash: roster, story: "" };
+  // Any player can add a team for another one.
+  const response = await war.send("POST", "teams", wanted, war.ansel);
+  assert.equal(response.status, 200);
+  const team = await response.json();
+  const { id, created_at, ...rest } = team;
+  assert.ok(Math.abs(created_at - now()) < 60);
+  assert.deepEqual(rest, { ...wanted, name: "The Lamplighters", campaign_id: war.id });
+
+  const recruit = (body, cookie = war.bram) => war.send("POST", `teams/${id}/operatives`, body, cookie);
+  const vesna = await (await recruit({ name: "Vesna", role: "Sniper" })).json();
+  const osk = await (await recruit({ name: "Osk" })).json();
+  assert.equal(vesna.team_id, id);
+  let details = await war.details();
+  assert.deepEqual([details.teams, details.operatives], [[team], [vesna, osk]]);
+
+  const change = { name: "Vesna", nickname: "Wick", role: "Sniper", story: "She never sleeps." };
+  assert.equal((await war.send("PUT", `operatives/${vesna.id}`, change, war.ansel)).status, 204);
+  assert.equal((await war.send("PUT", `teams/${id}`, { ...wanted, ktdash: "" }, war.ansel)).status, 204);
+  details = await war.details();
+  assert.deepEqual(details.operatives[0], { ...vesna, ...change });
+  assert.deepEqual(details.teams, [{ ...team, ktdash: null }]);
+  assert.equal((await war.undoLast()).status, 204);
+  assert.deepEqual((await war.details()).teams, [team]);
+
+  await assertError(await war.send("DELETE", `teams/${id}`, undefined, war.ansel), 409, "conflict");
+  for (const one of [vesna, osk]) {
+    assert.equal((await war.send("DELETE", `operatives/${one.id}`, undefined, war.ansel)).status, 204);
+  }
+  assert.equal((await war.send("DELETE", `teams/${id}`, undefined, war.ansel)).status, 204);
+  assert.deepEqual((await war.details()).teams, []);
+  assert.deepEqual((await war.changes()).slice(0, 2).map(({ kind, action, name }) => [kind, action, name]), [
+    ["team", "removed", "The Lamplighters"], ["operative", "removed", "Osk"],
+  ]);
+  assert.equal((await war.undoLast()).status, 204);
+  assert.deepEqual((await war.details()).teams, [team]);
+});
+
+test("a kill team has to make sense, and concerns only its campaign", async () => {
+  const war = await played("Sensible teams");
+  const other = await read(`campaigns/${await started("Teams elsewhere", war.ansel)}/map`, war.ansel);
+  const team = { name: "The Lamplighters", faction_id: war.one.id, owner_id: war.ids.ansel };
+  for (const wrong of [
+    {}, { ...team, name: " " }, { ...team, faction_id: other.factions[0].id }, { ...team, owner_id: war.ids.cato },
+    { ...team, ktdash: "https://example.org/rosters/abc" }, { ...team, ktdash: "javascript:alert(1)" },
+  ]) await assertError(await war.send("POST", "teams", wrong, war.ansel), 400, "invalid");
+  await assertError(await war.send("POST", "teams", team, war.cato), 404, "not_found");
+  const { id } = await (await war.send("POST", "teams", team, war.ansel)).json();
+  await assertError(await war.send("POST", `teams/${id}/operatives`, {}, war.ansel), 400, "invalid");
+  await assertError(await war.send("POST", "teams/nobody/operatives", { name: "Vesna" }, war.ansel), 404, "not_found");
+  await assertError(await war.send("PUT", "teams/nobody", team, war.ansel), 404, "not_found");
+  await assertError(await war.send("PUT", "operatives/nobody", { name: "Vesna" }, war.ansel), 404, "not_found");
+  // A team of one campaign cannot be reached through another.
+  const elsewhere = await started("Third", war.ansel);
+  await assertError(await post(`/api/campaigns/${elsewhere}/teams/${id}`, { method: "DELETE", headers: { cookie: war.ansel } }), 404, "not_found");
+  assert.deepEqual((await war.details()).operatives, []);
 });
 
 test("a campaign code brings one player in", async () => {

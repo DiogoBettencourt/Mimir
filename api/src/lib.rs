@@ -15,6 +15,7 @@ mod invite;
 mod secret;
 mod session;
 mod sign_in;
+mod team;
 
 use access::Member;
 use error::Result;
@@ -123,6 +124,16 @@ async fn for_member(
         (Method::Delete, ["battles", id, "confirmation"]) => {
             game::unconfirm(database, member, id).await
         }
+        (Method::Post, ["teams"]) => team::add(request, database, member).await,
+        (Method::Put, ["teams", id]) => team::edit(request, database, member, id).await,
+        (Method::Delete, ["teams", id]) => team::remove(database, member, id).await,
+        (Method::Post, ["teams", id, "operatives"]) => {
+            team::add_operative(request, database, member, id).await
+        }
+        (Method::Put, ["operatives", id]) => {
+            team::edit_operative(request, database, member, id).await
+        }
+        (Method::Delete, ["operatives", id]) => team::remove_operative(database, member, id).await,
         (Method::Get, ["map"]) => campaign::map(database, member).await,
         (Method::Get, ["lore"]) => Ok(Response::from_json(&member.lore(database).await?)?),
         (Method::Get, ["lore", id]) => Ok(Response::from_json(
