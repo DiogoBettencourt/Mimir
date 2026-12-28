@@ -3,31 +3,93 @@
 use crate::api::Problem;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use leptos_router::components::A;
+use shared::User;
 
-/// A screen with its title, which the browser tab shows too.
-#[component]
-pub fn Screen(title: &'static str, children: Children) -> impl IntoView {
+/// Shows the title in the browser tab.
+pub fn set_title(title: &str) {
     document().set_title(&format!("{title} · Mimir"));
+}
+
+/// A screen outside a campaign, with its title, which the browser tab shows too.
+#[component]
+pub fn Screen(
+    title: &'static str,
+    /// Whether to leave out the way back, because this is where it leads.
+    #[prop(optional)]
+    first: bool,
+    children: Children,
+) -> impl IntoView {
+    set_title(title);
     view! {
-        <h1>{title}</h1>
-        {children()}
+        <header class="top">
+            {match first {
+                true => view! { <span class="brand">"Mimir"</span> }.into_any(),
+                false => view! { <A href="/" attr:class="brand"><Icon path=BACK />"Campaigns"</A> }.into_any(),
+            }}
+            <ToAccount />
+        </header>
+        <main id="content" class="page" tabindex="-1">
+            <h1>{title}</h1>
+            {children()}
+        </main>
     }
 }
 
-/// Says that there is nothing to show, and why. The children are what the player can do about it.
+/// Leads to the player's account.
 #[component]
-pub fn Empty(
-    title: &'static str,
-    text: &'static str,
-    #[prop(optional)] children: Option<Children>,
+pub fn ToAccount() -> impl IntoView {
+    let user = expect_context::<User>();
+    view! { <A href="/account" attr:class="tool" attr:aria-label="Account"><Initial name=user.name /></A> }
+}
+
+/// A line drawing, which only decorates the words next to it.
+#[component]
+pub fn Icon(
+    /// The path of the drawing, on a field of 24 by 24.
+    path: &'static str,
 ) -> impl IntoView {
-    view! {
-        <section class="panel empty">
-            <h2>{title}</h2>
-            <p>{text}</p>
-            {children.map(|children| children())}
-        </section>
+    view! { <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d=path /></svg> }
+}
+
+pub const BACK: &str = "m15 5-7 7 7 7";
+pub const NEXT: &str = "m9 5 7 7-7 7";
+
+/// A flame over a broken ring, a lantern, a cog around a nail, and a crown of thorns.
+const EMBLEMS: [&str; 4] = [
+    "M50 6c4 14 22 22 22 42a22 22 0 0 1-44 0c0-9 5-14 9-20 1 6 4 9 7 10C42 26 45 15 50 6ZM14 52a36 36 0 0 0 28 36v-9a27 27 0 0 1-19-27Zm72 0a36 36 0 0 1-28 36v-9a27 27 0 0 0 19-27Z",
+    "M40 6h20v7H40zM32 17h36l8 14H24zM28 35h9v36h-9zm35 0h9v36h-9zM24 75h52l-6 10H30zM42 89h16v6H42zM50 36c3 8 9 11 9 20a9 9 0 0 1-18 0c0-9 6-12 9-20Z",
+    "M44 5h12l2 11 8 3 9-6 9 9-6 9 3 8 11 2v12l-11 2-3 8 6 9-9 9-9-6-8 3-2 11H44l-2-11-8-3-9 6-9-9 6-9-3-8-11-2V41l11-2 3-8-6-9 9-9 9 6 8-3Zm6 21a21 21 0 1 0 0 42 21 21 0 0 0 0-42ZM42 31h16l-4 6v22l-4 9-4-9V37z",
+    "M50 4l9 27 17-19-5 27 23-9-17 21 19 7-24 5 7 23-20-13-9 23-9-23-20 13 7-23-24-5 19-7L6 30l23 9-5-27 17 19Z",
+];
+
+/// The sign of a faction by its place in the list and its colour, or an empty ring for nobody.
+#[component]
+pub fn Emblem(of: Option<(usize, String)>) -> impl IntoView {
+    match of {
+        Some((index, colour)) => view! {
+            <svg class="emblem" viewBox="0 0 100 100" fill="currentColor" fill-rule="evenodd" style:color=colour aria-hidden="true">
+                <path d=EMBLEMS[index % EMBLEMS.len()] />
+            </svg>
+        }
+        .into_any(),
+        None => view! {
+            <svg class="emblem" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="9" aria-hidden="true">
+                <circle cx="50" cy="50" r="30" />
+            </svg>
+        }
+        .into_any(),
     }
+}
+
+/// The first letter of a player's name, which only decorates the name next to it.
+#[component]
+pub fn Initial(name: String) -> impl IntoView {
+    let letter = name
+        .chars()
+        .next()
+        .map(|one| one.to_uppercase().to_string());
+    view! { <span class="initial" aria-hidden="true">{letter}</span> }
 }
 
 /// Loads something, and shows that it is loading, what went wrong or, with `show`, the result.
@@ -35,8 +97,11 @@ pub fn Empty(
 pub fn Load<T, From, Loading, View>(
     from: From,
     show: fn(T) -> View,
-    /// What is loading, such as "the codex".
+    /// What is loading, such as "the open codes".
     what: &'static str,
+    /// Whether the whole page is loading.
+    #[prop(optional)]
+    page: bool,
 ) -> impl IntoView
 where
     T: Clone + Send + Sync + 'static,
@@ -54,18 +119,65 @@ where
         });
     };
     load();
-    move || match result.get() {
-        None => {
-            view! { <p class="loading" role="status">{format!("Loading {what}…")}</p> }.into_any()
+    let frame = move |content: AnyView| match page {
+        true => {
+            view! { <main id="content" class="page" tabindex="-1"><h1>"Mimir"</h1>{content}</main> }
+                .into_any()
         }
+        false => content,
+    };
+    move || {
+        match result.get() {
+        None => frame(
+            view! { <p class="loading" role="status">{format!("Loading {what}…")}</p> }.into_any(),
+        ),
         Some(Ok(value)) => show(value).into_any(),
-        Some(Err(problem)) => view! {
-            <section class="panel problem" role="alert">
-                <h2>{format!("Could not load {what}")}</h2>
-                <p>{problem.message()}</p>
-                <button type="button" on:click=move |_| load()>"Try again"</button>
-            </section>
+        Some(Err(problem)) => frame(
+            view! {
+                <section role="alert">
+                    <h2>{format!("Could not load {what}")}</h2>
+                    <p>{problem.message()}</p>
+                    <button type="button" class="quiet" on:click=move |_| load()>"Try again"</button>
+                </section>
+            }
+            .into_any(),
+        ),
+    }
+    }
+}
+
+/// A form that is being sent, and what went wrong.
+#[derive(Clone, Copy, Default)]
+pub struct Sending {
+    pub busy: RwSignal<bool>,
+    problem: RwSignal<Option<String>>,
+}
+
+impl Sending {
+    pub fn send<T: 'static>(
+        self,
+        request: impl Future<Output = Result<T, Problem>> + 'static,
+        done: impl FnOnce(T) + 'static,
+    ) {
+        self.busy.set(true);
+        self.problem.set(None);
+        spawn_local(async move {
+            let result = request.await;
+            // Nothing happens if the player has left the screen by now.
+            if self.busy.try_set(false).is_some() {
+                return;
+            }
+            match result {
+                Ok(value) => done(value),
+                Err(problem) => self.problem.set(Some(problem.message())),
+            }
+        });
+    }
+
+    pub fn problem(self) -> impl IntoView {
+        move || {
+            let text = self.problem.get()?;
+            Some(view! { <p class="wrong" role="alert">{text}</p> })
         }
-        .into_any(),
     }
 }

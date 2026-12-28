@@ -65,27 +65,17 @@ pub async fn sign_out() -> Result<(), Problem> {
         .map(|_| ())
 }
 
-/// Where the invite codes of a campaign are, or those that only create an account.
-fn invites_address(campaign: Option<&str>) -> String {
-    match campaign {
-        Some(id) => format!("campaigns/{id}/invites"),
-        None => "invites".to_owned(),
-    }
+/// The invite codes of a campaign that still work, without the codes themselves.
+pub async fn invites(campaign: String) -> Result<Vec<OpenInvite>, Problem> {
+    get(&format!("campaigns/{campaign}/invites")).await
 }
 
-/// The invite codes that still work, without the codes themselves.
-pub async fn invites(campaign: Option<String>) -> Result<Vec<OpenInvite>, Problem> {
-    get(&invites_address(campaign.as_deref())).await
+pub async fn create_invite(campaign: &str) -> Result<NewInvite, Problem> {
+    read(Request::post(&format!("/api/campaigns/{campaign}/invites")).build()).await
 }
 
-pub async fn create_invite(campaign: Option<&str>) -> Result<NewInvite, Problem> {
-    let address = invites_address(campaign);
-    read(Request::post(&format!("/api/{address}")).build()).await
-}
-
-pub async fn cancel_invite(campaign: Option<&str>, id: &str) -> Result<(), Problem> {
-    let address = invites_address(campaign);
-    send(Request::delete(&format!("/api/{address}/{id}")).build())
+pub async fn cancel_invite(campaign: &str, id: &str) -> Result<(), Problem> {
+    send(Request::delete(&format!("/api/campaigns/{campaign}/invites/{id}")).build())
         .await
         .map(|_| ())
 }

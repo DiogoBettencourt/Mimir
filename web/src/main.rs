@@ -1,18 +1,23 @@
 //! Mimir's interface, which runs in the browser.
 
+mod account;
 mod api;
+mod campaign;
 mod campaigns;
+mod chart;
 mod components;
-mod invites;
-mod screens;
+mod planets;
+mod players;
 
-use campaigns::{Campaign, Create, Settings};
-use components::Load;
-use invites::Invites;
+use account::{Account, SignIn};
+use campaign::{Campaign, Overview, Settings};
+use campaigns::{Campaigns, Create, Join};
+use components::{Load, Screen};
 use leptos::prelude::*;
-use leptos_router::components::{A, Redirect, Route, Router, Routes};
+use leptos_router::components::{A, ParentRoute, Redirect, Route, Router, Routes};
 use leptos_router::path;
-use screens::{Codex, Home, Map, NotFound, SignIn};
+use planets::{Faction, Planet, Planets};
+use players::Players;
 use shared::User;
 
 fn main() {
@@ -24,65 +29,48 @@ fn main() {
     leptos::mount::mount_to_body(App);
 }
 
-/// Whether someone is signed in.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Access {
-    /// The API has not said yet.
-    Unknown,
-    SignedOut,
-    SignedIn,
-}
-
 #[component]
 fn App() -> impl IntoView {
-    let access = RwSignal::new(Access::Unknown);
-    provide_context(access);
-    let unknown = move || access.get() == Access::Unknown;
-    let signed_in = move || access.get() == Access::SignedIn;
     view! {
         <Router>
             <a class="skip" href="#content">"Skip to content"</a>
-            <header>
-                <p class="name">"Mimir"</p>
-                <Show when=signed_in>
-                    <nav aria-label="Main">
-                        <A href="/" exact=true>"Terminal"</A>
-                        <A href="/map">"Map"</A>
-                        <A href="/codex">"Codex"</A>
-                    </nav>
-                </Show>
-            </header>
-            <main id="content" tabindex="-1">
-                <Show when=unknown>
-                    <h1>"Mimir"</h1>
-                </Show>
-                <Load what="your account" from=api::account show=enter />
-            </main>
+            <Load what="your account" from=api::account show=enter page=true />
         </Router>
     }
 }
 
 /// The app for a player with an account, and the sign-in screen at every address for others.
 fn enter(user: Option<User>) -> impl IntoView {
-    let access = expect_context::<RwSignal<Access>>();
     let Some(user) = user else {
-        access.set(Access::SignedOut);
         return view! { <SignIn /> }.into_any();
     };
     provide_context(user);
-    access.set(Access::SignedIn);
     view! {
         <Routes fallback=NotFound>
-            <Route path=path!("/") view=Home />
-            <Route path=path!("/map") view=Map />
-            <Route path=path!("/codex") view=Codex />
-            <Route path=path!("/invites") view=Invites />
-            <Route path=path!("/new-campaign") view=Create />
-            <Route path=path!("/campaigns/:id") view=Campaign />
-            <Route path=path!("/campaigns/:id/invites") view=Invites />
-            <Route path=path!("/campaigns/:id/settings") view=Settings />
+            <Route path=path!("/") view=Campaigns />
+            <Route path=path!("/new") view=Create />
+            <Route path=path!("/join") view=Join />
+            <Route path=path!("/account") view=Account />
+            <ParentRoute path=path!("/campaigns/:id") view=Campaign>
+                <Route path=path!("") view=Overview />
+                <Route path=path!("planets") view=Planets />
+                <Route path=path!("planets/:planet") view=Planet />
+                <Route path=path!("factions/:faction") view=Faction />
+                <Route path=path!("players") view=Players />
+                <Route path=path!("settings") view=Settings />
+            </ParentRoute>
             <Route path=path!("/sign-in") view=|| view! { <Redirect path="/" /> } />
         </Routes>
     }
     .into_any()
+}
+
+#[component]
+fn NotFound() -> impl IntoView {
+    view! {
+        <Screen title="Not found">
+            <p class="lead">"There is no screen at this address."</p>
+            <A href="/" attr:class="button main">"Go to your campaigns"</A>
+        </Screen>
+    }
 }
