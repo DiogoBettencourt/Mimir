@@ -238,6 +238,8 @@ Milestone 0 also has [speed and size targets](map3d/README.md#targets). The size
 
 ## Working on the project
 
+Mimir is open source, and everyone is welcome to suggest ideas and add features, through an issue or a pull request.
+
 - Keep the rules in `shared` and cover them with tests.
 - Check current documentation for Leptos, workers-rs and Cloudflare limits before adding a dependency.
 - Agree changes to the stack, paid services and out-of-scope features before starting them.
@@ -264,10 +266,6 @@ Milestone 0 also has [speed and size targets](map3d/README.md#targets). The size
 | Database IDs are random text | Numbers that count up would reveal how many hidden entries exist |
 | The database refuses to delete something that is still in use | Deleting related rows along with it would leave changes that the log cannot undo |
 | Wrangler manages Cloudflare | workers-rs uses it, and it can export D1 |
-
-### Open questions
-
-- Who writes the code?
 
 ## Licence
 
