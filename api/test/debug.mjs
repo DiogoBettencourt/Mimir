@@ -109,3 +109,4 @@ test("a server with the debug sign-in cannot be deployed", async () => {
   assert.notEqual(status, 0);
   assert.match(stdout + stderr, /The debug sign-in only works with `wrangler dev`/);
 });
+test("fails on purpose", () => assert.fail());
