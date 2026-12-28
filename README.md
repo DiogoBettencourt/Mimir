@@ -13,7 +13,7 @@ The games themselves are played on the tabletop. Afterwards, players record who 
 - **Map:** a star system with many planets, coloured by the faction that holds them. Each planet opens its story, and a replay shows past borders.
 - **Story:** a codex of planets, factions, characters, relics and events, plus a chronicle of battle reports and written entries. Entries can be public, or private to the author and one other player.
 - **Campaign builder:** campaigns can be created without code.
-- **Mission builder:** missions for the tabletop can be created without code, with the terrain the group owns or makes from simple shapes.
+- **Mission builder:** missions for the tabletop can be created without code, with the terrain the group owns drawn as simple shapes.
 
 Some features from the first plan, such as Renown, fog of war and the secret pool, are [to be decided](docs/spec.md#to-be-decided).
 

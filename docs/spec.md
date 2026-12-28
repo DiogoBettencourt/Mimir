@@ -87,9 +87,9 @@ The lore gives the games a reason and remembers their results.
 
 ### Mission builder
 
-- Players create missions for their tabletop games without code, and lay out the terrain on the killzone board.
-- A library lists the terrain that the group owns, so that a mission uses pieces they can put on the table.
-- Players make their own pieces in a terrain builder. Simple shapes with a size are enough for a first version.
+- Players create missions for their tabletop games without code, and build the battlefield from the terrain the group owns.
+- Each piece is drawn on the killzone board as a simple shape with its real size, not as a 3D model.
+- A library lists the pieces the group owns, with their shapes and sizes, so that a mission uses terrain they can put on the table.
 - When it is built, and how missions reach a battle, is [to be decided](#to-be-decided).
 
 ### Look and feel
