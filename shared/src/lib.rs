@@ -12,6 +12,7 @@ mod lore;
 mod map;
 mod planet;
 mod starter;
+mod team;
 
 pub use access::{
     Invite, InviteGuess, JoinRequest, Joined, NewInvite, OpenInvite, Session, SignInProblem,
@@ -27,3 +28,4 @@ pub use lore::{LoreEntry, LoreKind, LoreSummary, Visibility};
 pub use map::{CampaignMap, Faction, Route, System};
 pub use planet::{Planet, PlanetKind};
 pub use starter::starter_map;
+pub use team::{LONGEST_LINE, LONGEST_STORY, Operative, OperativeEdit, Team, TeamEdit};
