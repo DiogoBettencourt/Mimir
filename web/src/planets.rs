@@ -1,0 +1,169 @@
+//! The pages about planets, and about the factions that hold them.
+
+use crate::campaign::Open;
+use crate::components::Emblem;
+use leptos::prelude::*;
+use leptos_router::components::A;
+use leptos_router::hooks::use_params_map;
+use shared::{CampaignMap, Planet as Place};
+
+/// A number with its word, such as `1 planet` or `2 planets`.
+pub fn count(number: usize, word: &str) -> String {
+    match number {
+        1 => format!("1 {word}"),
+        _ => format!("{number} {word}s"),
+    }
+}
+
+/// How many planets a faction holds and which, or those that nobody holds.
+pub fn holdings(map: &CampaignMap, faction: Option<&String>) -> String {
+    let held = map.planets.iter();
+    let held = held.filter(|planet| planet.controller_id.as_ref() == faction);
+    let names: Vec<_> = held.map(|planet| planet.name.as_str()).collect();
+    match names.is_empty() {
+        true => "No planets".to_owned(),
+        false => format!("{}: {}", count(names.len(), "planet"), names.join(", ")),
+    }
+}
+
+/// The kind of a planet and who holds it.
+fn about(open: Open, planet: &Place) -> String {
+    let holder = match open.holder(planet) {
+        Some((_, faction)) => format!("held by {}", faction.name),
+        None => "held by nobody".to_owned(),
+    };
+    format!("{}, {holder}", planet.kind.label())
+}
+
+fn row(open: Open, planet: &Place) -> impl IntoView + use<> {
+    let holder = open.holder(planet);
+    let emblem = holder.map(|(index, faction)| (index, faction.colour));
+    let (name, about) = (planet.name.clone(), about(open, planet));
+    view! {
+        <li>
+            <A href=open.address(&format!("/planets/{}", planet.id)) attr:class="row">
+                <Emblem of=emblem />
+                <span><b>{name}</b><small>{about}</small></span>
+            </A>
+        </li>
+    }
+}
+
+#[component]
+pub fn Planets() -> impl IntoView {
+    let open = expect_context::<Open>();
+    Effect::new(move |_| open.set_title("Planets"));
+    let map = open.map.get_value();
+    // With one star system, its name over the list would say nothing.
+    let single = map.systems.len() == 1;
+    let systems = map.systems.iter().map(|system| {
+        let planets = map.planets.iter();
+        let planets = planets.filter(|planet| planet.system_id == system.id);
+        let rows = planets.map(|planet| row(open, planet)).collect_view();
+        view! {
+            {(!single).then(|| view! { <h2>{system.name.clone()}</h2> })}
+            <ul>{rows}</ul>
+        }
+    });
+    view! {
+        <article>
+            <h1>"Planets"</h1>
+            {systems.collect_view()}
+        </article>
+    }
+}
+
+#[component]
+pub fn Planet() -> impl IntoView {
+    let open = expect_context::<Open>();
+    move || {
+        let Some(index) = open.planet.get() else {
+            return view! { <Missing what="planet" /> }.into_any();
+        };
+        let map = open.map.get_value();
+        let planet = map.planets[index].clone();
+        let title = planet.name.clone();
+        Effect::new(move |_| open.set_title(&title));
+        let holder = open.holder(&planet);
+        let emblem = holder
+            .clone()
+            .map(|(index, faction)| (index, faction.colour));
+        let system = map
+            .systems
+            .iter()
+            .find(|system| system.id == planet.system_id);
+        let held_by = match holder.clone() {
+            Some((_, faction)) => view! {
+                <A href=open.address(&format!("/factions/{}", faction.id))>{faction.name}</A>
+            }
+            .into_any(),
+            None => "Nobody".into_any(),
+        };
+        let others = map.planets.iter().filter(|other| {
+            other.id != planet.id
+                && planet.controller_id.is_some()
+                && other.controller_id == planet.controller_id
+        });
+        let others = others.map(|other| row(open, other)).collect_view();
+        view! {
+            <article>
+                <p class="kind"><Emblem of=emblem />{about(open, &planet)}</p>
+                <h1>{planet.name.clone()}</h1>
+                <dl class="facts">
+                    <div><dt>"Held by"</dt><dd>{held_by}</dd></div>
+                    <div><dt>"Kind"</dt><dd>{planet.kind.label()}</dd></div>
+                    {system.map(|system| view! { <div><dt>"Star system"</dt><dd>{system.name.clone()}</dd></div> })}
+                </dl>
+                {holder.filter(|_| !others.is_empty()).map(|(_, faction)| view! {
+                    <h2>{format!("Also held by {}", faction.name)}</h2>
+                    <ul>{others}</ul>
+                })}
+            </article>
+        }
+        .into_any()
+    }
+}
+
+#[component]
+pub fn Faction() -> impl IntoView {
+    let open = expect_context::<Open>();
+    let params = use_params_map();
+    move || {
+        let id = params.with(|params| params.get("faction"));
+        let map = open.map.get_value();
+        let found = map.factions.iter().enumerate();
+        let Some((index, faction)) = found
+            .into_iter()
+            .find(|(_, faction)| Some(&faction.id) == id.as_ref())
+        else {
+            return view! { <Missing what="faction" /> }.into_any();
+        };
+        let title = faction.name.clone();
+        Effect::new(move |_| open.set_title(&title));
+        let held = map.planets.iter();
+        let held = held.filter(|planet| planet.controller_id.as_ref() == Some(&faction.id));
+        let rows: Vec<_> = held.map(|planet| row(open, planet)).collect();
+        view! {
+            <article>
+                <p class="kind"><Emblem of=Some((index, faction.colour.clone())) />"Faction"</p>
+                <h1>{faction.name.clone()}</h1>
+                <h2>{format!("Holds {}", count(rows.len(), "planet"))}</h2>
+                <ul>{rows}</ul>
+            </article>
+        }
+        .into_any()
+    }
+}
+
+#[component]
+fn Missing(what: &'static str) -> impl IntoView {
+    let open = expect_context::<Open>();
+    Effect::new(move |_| open.set_title("Not found"));
+    view! {
+        <article>
+            <h1>"Not found"</h1>
+            <p class="lead">{format!("This campaign has no such {what}.")}</p>
+            <A href=open.address("/planets") attr:class="button quiet">"Go to its planets"</A>
+        </article>
+    }
+}
