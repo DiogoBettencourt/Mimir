@@ -1,213 +1,331 @@
-//! The camera: orbiting, zooming and moving between the system and one planet.
+//! Where the player looks from, and how the view moves between the system and one planet.
 
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::{PI, TAU};
 
-use glam::{EulerRot, Mat4, Quat, Vec2, Vec2Swizzles, Vec3};
+use glam::{Vec2, Vec3};
 
-use crate::gesture::Gesture;
+use crate::scene::Body;
 
-pub const FIELD_OF_VIEW: f32 = 0.75;
+/// How far the view is zoomed in: 1 divided by the tangent of half the angle that it covers.
+const LENS: f32 = 2.6;
+/// The middle of the overview. The near side looks larger, so this is not the star.
+const MIDDLE: Vec3 = Vec3::new(0.4, 0.0, 1.2);
+/// Seconds that a flight takes.
+const FLIGHT: f32 = 1.7;
+/// Closer than this, or than one planet in view, only that planet matters. From `FAR` on, the whole
+/// system does.
+const CLOSE: f32 = 14.0;
+const FAR: f32 = 54.0;
 
-const RADIANS_PER_PIXEL: f32 = 0.006;
-const MAX_PITCH: f32 = 1.45;
-const MIN_PITCH: f32 = -1.2;
-/// How quickly the camera catches up with where it should be, per second.
-const FOLLOW_SPEED: f32 = 9.0;
-
-/// Half the size of the system as seen in the overview, along its long and short sides.
-const SYSTEM_HALF_LENGTH: f32 = 9.5;
-const SYSTEM_HALF_WIDTH: f32 = 4.4;
-/// How far down the screen the near side of the system may reach, from the middle (0) to the
-/// bottom (1). The rest is for the buttons, which take up more of a wide, short screen.
-const NEAR_SIDE_TALL: f32 = 0.8;
-const NEAR_SIDE_WIDE: f32 = 0.55;
-const OVERVIEW_PITCH: f32 = 0.85;
-/// Share of the screen that a focused planet takes up, measured along the shorter side.
-const FOCUS_FILL: f32 = 0.62;
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct View {
-    focus: Vec3,
-    yaw: f32,
-    pitch: f32,
-    distance: f32,
+/// The edges of the canvas that something else covers, in CSS pixels. The view is centred in the
+/// rest.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Insets {
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub left: f32,
 }
 
-/// Where the player looks from.
+/// The canvas, in CSS pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Eye {
+pub struct Screen {
+    pub size: Vec2,
+    pub insets: Insets,
+}
+
+impl Screen {
+    /// The size of the part that nothing covers.
+    pub fn free(&self) -> Vec2 {
+        let Insets {
+            top,
+            right,
+            bottom,
+            left,
+        } = self.insets;
+        (self.size - Vec2::new(left + right, top + bottom)).max(Vec2::ONE)
+    }
+
+    /// The middle of the part that nothing covers.
+    pub fn middle(&self) -> Vec2 {
+        Vec2::new(self.insets.left, self.insets.top) + self.free() / 2.0
+    }
+}
+
+/// What the view is turned around, from where, and from how far away.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct View {
+    pub target: Vec3,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub distance: f32,
+}
+
+/// Everything needed to put a place on the map onto the screen.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Camera {
     pub position: Vec3,
-    pub rotation: Quat,
+    pub right: Vec3,
+    pub up: Vec3,
+    pub ahead: Vec3,
+    /// How much it enlarges across and upwards, and how far the middle is moved to the right and
+    /// up.
+    pub lens: [f32; 4],
+    size: Vec2,
 }
 
-impl Eye {
-    pub fn forward(self) -> Vec3 {
-        self.rotation * Vec3::NEG_Z
-    }
-
-    /// Turns places on the map into places as seen from here.
-    pub fn view(self) -> Mat4 {
-        Mat4::from_rotation_translation(self.rotation, self.position).inverse()
-    }
-
-    /// The direction through a point on a screen of this size.
-    pub fn direction(self, point: Vec2, screen: Vec2) -> Vec3 {
-        let half = (FIELD_OF_VIEW / 2.0).tan();
-        let across = (point * 2.0 - screen) / screen.y * half;
-        (self.rotation * Vec3::new(across.x, -across.y, -1.0)).normalize()
-    }
+/// A place on the screen.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spot {
+    /// In CSS pixels.
+    pub place: Vec2,
+    /// How far in front of the eye.
+    pub depth: f32,
+    /// CSS pixels for a length of 1 there.
+    pub scale: f32,
 }
 
-/// Orbits a point. Changes go to `target`, and the camera glides after it.
-#[derive(Debug)]
-pub struct OrbitCamera {
-    current: View,
-    target: View,
-    zoom_limits: (f32, f32),
-}
-
-impl OrbitCamera {
-    /// A view of the whole system. The system is longer than it is wide, so tall screens look
-    /// along it and wide screens look across it.
-    pub fn overview(aspect: f32) -> Self {
-        let view = overview(aspect);
+impl Camera {
+    pub fn new(view: &View, screen: &Screen) -> Self {
+        let (sin, cos) = view.yaw.sin_cos();
+        let (rise, flat) = view.pitch.sin_cos();
+        let back = Vec3::new(sin * flat, rise, cos * flat);
+        let ahead = -back;
+        let right = ahead.cross(Vec3::Y).normalize();
+        let Insets {
+            top,
+            right: covered_right,
+            bottom,
+            left,
+        } = screen.insets;
+        let size = screen.size;
         Self {
-            current: view,
-            target: view,
-            zoom_limits: overview_limits(view.distance),
+            position: view.target + back * view.distance,
+            right,
+            up: right.cross(ahead),
+            ahead,
+            lens: [
+                LENS * size.y / size.x,
+                LENS,
+                (left - covered_right) / size.x,
+                (bottom - top) / size.y,
+            ],
+            size,
         }
     }
 
-    pub fn show_system(&mut self, aspect: f32) {
-        let yaw = self.target.yaw;
-        self.target = overview(aspect);
-        // Take the short way round instead of unwinding every turn the player has made.
-        self.target.yaw = nearest_turn(self.target.yaw, yaw);
-        self.zoom_limits = overview_limits(self.target.distance);
+    pub fn depth(&self, position: Vec3) -> f32 {
+        (position - self.position).dot(self.ahead)
     }
 
-    pub fn show_planet(&mut self, position: Vec3, radius: f32, aspect: f32) {
-        let half_angle = (FIELD_OF_VIEW / 2.0).tan() * aspect.min(1.0);
-        self.target.focus = position;
-        self.target.distance = radius / (half_angle * FOCUS_FILL);
-        self.target.pitch = 0.3;
-        // Look from the side, so that both day and night can be seen.
-        let outwards = position.x.atan2(position.z);
-        self.target.yaw = nearest_turn(outwards + 1.9, self.target.yaw);
-        self.zoom_limits = (radius * 1.6, self.target.distance * 2.5);
-    }
-
-    pub fn apply(&mut self, gesture: Gesture) {
-        match gesture {
-            Gesture::Orbit(delta) => self.orbit(-delta * RADIANS_PER_PIXEL),
-            Gesture::Zoom(factor) => {
-                let (min, max) = self.zoom_limits;
-                self.target.distance = (self.target.distance * factor).clamp(min, max);
-            }
-            Gesture::Tap(_) => {}
-        }
-    }
-
-    /// Turns by an angle around and above the focus.
-    pub fn orbit(&mut self, angle: Vec2) {
-        self.target.yaw += angle.x;
-        self.target.pitch = (self.target.pitch - angle.y).clamp(MIN_PITCH, MAX_PITCH);
-    }
-
-    /// Moves towards the target and returns where the camera should be.
-    pub fn advance(&mut self, seconds: f32) -> Eye {
-        let t = 1.0 - (-FOLLOW_SPEED * seconds).exp();
-        let (current, target) = (&mut self.current, &self.target);
-        current.focus = current.focus.lerp(target.focus, t);
-        current.yaw += (target.yaw - current.yaw) * t;
-        current.pitch += (target.pitch - current.pitch) * t;
-        current.distance += (target.distance - current.distance) * t;
-
-        let rotation = Quat::from_euler(EulerRot::YXZ, current.yaw, -current.pitch, 0.0);
-        Eye {
-            position: current.focus + rotation * Vec3::Z * current.distance,
-            rotation,
+    pub fn spot(&self, position: Vec3) -> Spot {
+        let offset = position - self.position;
+        let depth = offset.dot(self.ahead);
+        let [across, upwards, right, up] = self.lens;
+        let x = offset.dot(self.right) * across / depth + right;
+        let y = offset.dot(self.up) * upwards / depth + up;
+        Spot {
+            place: Vec2::new(x * 0.5 + 0.5, 0.5 - y * 0.5) * self.size,
+            depth,
+            scale: upwards * self.size.y * 0.5 / depth,
         }
     }
 }
 
-fn overview(aspect: f32) -> View {
-    let tall = aspect < 1.0;
-    let half_height = (FIELD_OF_VIEW / 2.0).tan();
-    let half_width = half_height * aspect;
-    let (across, towards, near_side) = if tall {
-        (SYSTEM_HALF_WIDTH, SYSTEM_HALF_LENGTH, NEAR_SIDE_TALL)
-    } else {
-        (SYSTEM_HALF_LENGTH, SYSTEM_HALF_WIDTH, NEAR_SIDE_WIDE)
+/// The view of the whole system.
+pub fn overview(bodies: &[Body], screen: &Screen) -> View {
+    let free = screen.free();
+    let mut view = View {
+        target: MIDDLE,
+        yaw: 0.0,
+        // A tall screen looks down more steeply, so that the system fills it.
+        pitch: (1.3 - 0.42 * (free.x / free.y)).clamp(0.5, 0.84),
+        distance: 0.0,
     };
-    // The near side is closer to the camera, so it looks larger and sits lower on the screen.
-    let (down, closer) = (Vec2::from_angle(OVERVIEW_PITCH) * towards).yx().into();
-    let distance = (across / half_width).max(down / (half_height * near_side) + closer);
+    let middle = screen.middle();
+    let fits = |view: &View| {
+        let camera = Camera::new(view, screen);
+        bodies.iter().all(|body| {
+            let spot = camera.spot(body.position);
+            let away = (spot.place - middle).abs() + body.radius * spot.scale * body.reach();
+            let room = free / 2.0 - Vec2::new(14.0, 16.0);
+            spot.depth > 0.0 && away.x < room.x && away.y < room.y
+        })
+    };
+    let (mut near, mut far) = (20.0, 260.0);
+    for _ in 0..18 {
+        view.distance = (near + far) / 2.0;
+        if fits(&view) {
+            far = view.distance;
+        } else {
+            near = view.distance;
+        }
+    }
+    view.distance = far;
+    view
+}
+
+/// The view of one planet. Fleets need some room around it.
+pub fn close_up(body: &Body, fleets: bool, screen: &Screen) -> View {
+    let fill = match body.reach() {
+        reach if reach > 1.8 => 0.5,
+        reach if reach > 1.0 => 0.62,
+        _ if fleets => 0.68,
+        _ => 0.8,
+    };
+    let tight = screen.free().min_element() * 0.5;
     View {
-        focus: Vec3::ZERO,
-        yaw: if tall { 0.0 } else { FRAC_PI_2 },
-        pitch: OVERVIEW_PITCH,
-        distance,
+        target: body.position,
+        yaw: side(body.position),
+        pitch: 0.2,
+        distance: body.radius * LENS * screen.size.y * 0.5 / (tight * fill),
     }
 }
 
-fn overview_limits(distance: f32) -> (f32, f32) {
-    (distance * 0.35, distance * 1.8)
+/// From the side, so that both day and night can be seen.
+pub fn side(position: Vec3) -> f32 {
+    f32::atan2(-position.x, -position.z) + 1.25
 }
 
-/// The same angle as `angle`, whole turns added or removed to bring it closest to `reference`.
-fn nearest_turn(angle: f32, reference: f32) -> f32 {
-    angle + ((reference - angle) / TAU).round() * TAU
+/// How much of the view is about the whole system, from 0 to 1. `overview` and `close_up` are the
+/// distances of those views.
+pub fn farness(distance: f32, overview: f32, close_up: f32) -> f32 {
+    let close = CLOSE.max(close_up);
+    let far = FAR.min(overview).max(close + 1.0);
+    ((distance - close) / (far - close)).clamp(0.0, 1.0)
+}
+
+/// Moves the view from one place to another.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Flight {
+    from: View,
+    pub to: View,
+    seconds: f32,
+}
+
+impl Flight {
+    pub fn new(from: View, to: View) -> Self {
+        Self {
+            from,
+            to: short_way(from.yaw, to),
+            seconds: 0.0,
+        }
+    }
+
+    /// Returns where the view is now, and whether it has arrived.
+    pub fn advance(&mut self, seconds: f32) -> (View, bool) {
+        self.seconds += seconds;
+        let share = (self.seconds / FLIGHT).min(1.0);
+        if share >= 1.0 {
+            return (self.to, true);
+        }
+        let eased = match share {
+            early if early < 0.5 => 4.0 * early.powi(3),
+            late => 1.0 - (2.0 - 2.0 * late).powi(3) / 2.0,
+        };
+        let mix = |from: f32, to: f32| from + (to - from) * eased;
+        let (from, to) = (&self.from, &self.to);
+        let view = View {
+            target: from.target.lerp(to.target, eased),
+            yaw: mix(from.yaw, to.yaw),
+            pitch: mix(from.pitch, to.pitch),
+            distance: mix(from.distance.ln(), to.distance.ln()).exp(),
+        };
+        (view, false)
+    }
+}
+
+/// The same view, whole turns added or removed to bring it closest to `yaw`.
+fn short_way(yaw: f32, mut view: View) -> View {
+    view.yaw = yaw + (view.yaw - yaw + PI).rem_euclid(TAU) - PI;
+    view
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scene::{bodies, tests::starter};
 
-    fn settle(camera: &mut OrbitCamera) -> Eye {
-        for _ in 0..200 {
-            camera.advance(0.05);
+    const PHONE: Screen = Screen {
+        size: Vec2::new(390.0, 394.0),
+        insets: Insets {
+            top: 56.0,
+            right: 0.0,
+            bottom: 26.0,
+            left: 0.0,
+        },
+    };
+    const DESKTOP: Screen = Screen {
+        size: Vec2::new(835.0, 900.0),
+        insets: Insets {
+            top: 72.0,
+            right: 70.0,
+            bottom: 120.0,
+            left: 0.0,
+        },
+    };
+
+    #[test]
+    fn the_overview_shows_every_planet() {
+        let bodies = bodies(starter(), 0);
+        for screen in [PHONE, DESKTOP] {
+            let camera = Camera::new(&overview(&bodies, &screen), &screen);
+            let (low, high) = (
+                Vec2::new(screen.insets.left, screen.insets.top),
+                screen.size - Vec2::new(screen.insets.right, screen.insets.bottom),
+            );
+            for body in &bodies {
+                let spot = camera.spot(body.position);
+                let radius = body.radius * spot.scale;
+                assert!((spot.place - radius).cmpgt(low).all(), "{spot:?}");
+                assert!((spot.place + radius).cmplt(high).all(), "{spot:?}");
+            }
         }
-        camera.advance(0.05)
     }
 
     #[test]
-    fn a_focused_planet_is_centred() {
-        let planet = Vec3::new(3.0, 0.0, -4.0);
-        let mut camera = OrbitCamera::overview(0.45);
-        camera.show_planet(planet, 1.0, 0.45);
-        let eye = settle(&mut camera);
-        let towards = (planet - eye.position).normalize();
-        assert!(eye.forward().dot(towards) > 0.999);
-    }
-
-    #[test]
-    fn the_overview_leaves_room_for_the_buttons() {
-        for (aspect, near_side, limit) in [
-            (0.45, Vec3::Z * SYSTEM_HALF_LENGTH, NEAR_SIDE_TALL),
-            (2.2, Vec3::X * SYSTEM_HALF_WIDTH, NEAR_SIDE_WIDE),
-        ] {
-            let view = settle(&mut OrbitCamera::overview(aspect));
-            let point = view.view().transform_point3(near_side);
-            let height = point.y / -point.z / (FIELD_OF_VIEW / 2.0).tan();
-            assert!((-limit - 0.01..0.0).contains(&height), "{aspect}: {height}");
+    fn a_planet_up_close_is_in_the_free_middle() {
+        for body in &bodies(starter(), 0) {
+            let camera = Camera::new(&close_up(body, false, &PHONE), &PHONE);
+            let spot = camera.spot(body.position);
+            assert!(spot.place.distance(PHONE.middle()) < 0.5);
+            let size = 2.0 * body.radius * spot.scale;
+            assert!((0.45..0.85).contains(&(size / PHONE.free().min_element())));
         }
     }
 
     #[test]
-    fn zoom_stays_outside_the_planet() {
-        let mut camera = OrbitCamera::overview(1.5);
-        camera.show_planet(Vec3::ZERO, 1.0, 1.5);
-        camera.apply(Gesture::Zoom(0.0001));
-        assert!(settle(&mut camera).position.length() > 1.5);
+    fn a_flight_takes_the_short_way_and_arrives() {
+        let from = View {
+            target: Vec3::ZERO,
+            yaw: 0.2 + 3.0 * TAU,
+            pitch: 0.5,
+            distance: 60.0,
+        };
+        let to = View {
+            yaw: -0.1,
+            distance: 10.0,
+            ..from
+        };
+        let mut flight = Flight::new(from, to);
+        assert!((flight.to.yaw - from.yaw).abs() < 0.31);
+        let mut last = from.distance;
+        loop {
+            let (view, arrived) = flight.advance(0.1);
+            assert!(view.distance <= last);
+            last = view.distance;
+            if arrived {
+                assert_eq!(view, flight.to);
+                break;
+            }
+        }
     }
 
     #[test]
-    fn returning_to_the_system_takes_the_short_way_round() {
-        let mut camera = OrbitCamera::overview(0.45);
-        camera.orbit(Vec2::new(TAU * 3.0 + 0.2, 0.0));
-        let before = camera.target.yaw;
-        camera.show_system(0.45);
-        assert!((camera.target.yaw - before).abs() < 0.3);
+    fn a_small_system_is_still_seen_as_a_whole() {
+        assert_eq!(farness(30.0, 30.0, 0.0), 1.0);
+        assert_eq!(farness(60.0, 60.0, 0.0), 1.0);
+        assert_eq!(farness(10.0, 60.0, 0.0), 0.0);
+        assert_eq!(farness(34.0, 60.0, 0.0), 0.5);
     }
 }

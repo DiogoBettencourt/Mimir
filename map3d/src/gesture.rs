@@ -31,6 +31,11 @@ pub struct GestureTracker {
 }
 
 impl GestureTracker {
+    /// Whether a finger is down.
+    pub fn is_down(&self) -> bool {
+        !self.pointers.is_empty()
+    }
+
     pub fn press(&mut self, id: u64, position: Vec2) {
         self.pointers.retain(|pointer| pointer.id != id);
         self.pointers.push(Pointer {

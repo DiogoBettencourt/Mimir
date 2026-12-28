@@ -1,0 +1,156 @@
+//! Finds room for the names of the planets.
+
+use glam::Vec2;
+
+use crate::{
+    camera::{Camera, Screen},
+    look::Ring,
+    scene::{Body, SUN},
+};
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Area {
+    low: Vec2,
+    high: Vec2,
+}
+
+impl Area {
+    fn around(middle: Vec2, half: f32) -> Self {
+        Self {
+            low: middle - half,
+            high: middle + half,
+        }
+    }
+
+    fn touches(&self, other: &Self) -> bool {
+        // Names may be closer above each other than side by side.
+        let space = Vec2::new(3.0, 1.0);
+        self.low.cmplt(other.high + space).all() && self.high.cmpgt(other.low - space).all()
+    }
+}
+
+/// Where the top left corner of each name goes, in CSS pixels. A name that would cover another name
+/// or a planet moves to another side of its planet, or has no place at all. `sizes` has the size of
+/// each name. The one in `first` chooses first, and then those closest to the eye.
+pub fn place(
+    bodies: &[Body],
+    sizes: &[Vec2],
+    first: Option<usize>,
+    camera: &Camera,
+    screen: &Screen,
+) -> Vec<Option<Vec2>> {
+    let spots: Vec<_> = bodies
+        .iter()
+        .map(|body| camera.spot(body.position))
+        .collect();
+    let discs: Vec<_> = bodies
+        .iter()
+        .zip(&spots)
+        .map(|(body, spot)| Area::around(spot.place, body.radius * spot.scale * 0.86))
+        .collect();
+    let star = camera.spot(glam::Vec3::ZERO);
+    let mut taken = vec![Area::around(star.place, SUN * star.scale)];
+    let insets = screen.insets;
+    let low = Vec2::new(insets.left + 6.0, insets.top - 4.0);
+    let high = screen.size - Vec2::new(insets.right + 6.0, insets.bottom - 8.0);
+
+    let mut order: Vec<_> = (0..bodies.len().min(sizes.len())).collect();
+    order.sort_by(|&a, &b| {
+        let later = |index: usize| Some(index) != first;
+        let by_depth = spots[a].depth.total_cmp(&spots[b].depth);
+        later(a).cmp(&later(b)).then(by_depth)
+    });
+    let mut places = vec![None; bodies.len()];
+    for index in order {
+        let (spot, size) = (spots[index], sizes[index]);
+        if spot.depth <= 0.0 {
+            continue;
+        }
+        let radius = bodies[index].radius * spot.scale;
+        let gap = match bodies[index].look.ring {
+            Some(Ring::Ice) => radius * 0.35,
+            _ => 0.0,
+        };
+        let below = spot.place + Vec2::new(-size.x / 2.0, radius + 4.0 + gap);
+        let above = spot.place - Vec2::new(size.x / 2.0, radius + 4.0 + gap + size.y);
+        let aside = radius + 7.0 + gap * 3.0;
+        let right = spot.place + Vec2::new(aside, -size.y / 2.0);
+        let left = spot.place - Vec2::new(aside + size.x, size.y / 2.0);
+        let free = [below, right, left, above].into_iter().find(|&corner| {
+            let area = Area {
+                low: corner,
+                high: corner + size,
+            };
+            let others = discs
+                .iter()
+                .enumerate()
+                .filter(|(other, _)| *other != index);
+            area.low.cmpgt(low).all()
+                && area.high.cmplt(high).all()
+                && !taken
+                    .iter()
+                    .chain(others.map(|(_, disc)| disc))
+                    .any(|other| area.touches(other))
+        });
+        if let Some(corner) = free {
+            taken.push(Area {
+                low: corner,
+                high: corner + size,
+            });
+        }
+        places[index] = free;
+    }
+    places
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        camera::{Insets, overview},
+        scene::{bodies, tests::starter},
+    };
+
+    fn placed(size: Vec2, name: Vec2, first: Option<usize>) -> Vec<Option<Vec2>> {
+        let screen = Screen {
+            size,
+            insets: Insets::default(),
+        };
+        let bodies = bodies(starter(), 0);
+        let camera = Camera::new(&overview(&bodies, &screen), &screen);
+        let sizes = vec![name; bodies.len()];
+        place(&bodies, &sizes, first, &camera, &screen)
+    }
+
+    #[test]
+    fn names_do_not_cover_each_other() {
+        let name = Vec2::new(90.0, 18.0);
+        let places = placed(Vec2::new(390.0, 400.0), name, None);
+        let shown: Vec<_> = places.iter().flatten().collect();
+        assert!(shown.len() >= 8, "{places:?}");
+        for (index, one) in shown.iter().enumerate() {
+            for other in &shown[..index] {
+                assert!((*one - *other).abs().cmpge(name).any(), "{one} and {other}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_large_screen_has_room_for_every_name() {
+        let places = placed(Vec2::new(900.0, 800.0), Vec2::new(110.0, 20.0), None);
+        assert!(places.iter().all(Option::is_some), "{places:?}");
+    }
+
+    #[test]
+    fn the_first_name_chooses_before_the_others() {
+        let places = |first| placed(Vec2::new(300.0, 260.0), Vec2::new(70.0, 16.0), first);
+        let without = places(None);
+        let with: Vec<_> = (0..without.len())
+            .map(|index| places(Some(index))[index])
+            .collect();
+        for (without, with) in without.iter().zip(&with) {
+            assert!(without.is_none() || with.is_some());
+        }
+        assert_ne!(without, with);
+    }
+}

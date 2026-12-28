@@ -1,55 +1,47 @@
 //! Runs the map in a browser: frames, input, and messages to and from the page.
 //!
-//! The page listens for `map3d` events on `window` and calls the functions exported here.
+//! The page calls [`open`] with a place and a campaign's map, and listens for `map3d` events on
+//! `window`. There is one canvas for as long as the page lives, because browsers only allow a few.
+//! It moves to the place that was opened last, and rests after [`pause`].
 
-mod bake;
 mod gl;
+mod paint;
+mod read;
 mod renderer;
 
-use std::{
-    cell::{Cell, RefCell},
-    rc::Rc,
-};
+use std::cell::RefCell;
 
 use glam::Vec2;
 use js_sys::{Array, Object, Reflect};
 use wasm_bindgen::prelude::*;
-use web_sys::{HtmlCanvasElement, MessageEvent, PointerEvent, WheelEvent, Window, Worker};
+use web_sys::{Element, HtmlCanvasElement, HtmlElement, PointerEvent, WheelEvent, Window};
 
 use crate::{
+    camera::Insets,
     map::Map,
+    names,
     pace::{FrameGate, Measurement, Refresh, RenderScale, Speed},
-    scene,
+    scene::bodies,
 };
-use bake::{Bakery, FINE_PARTS, Progress};
 use renderer::Renderer;
 
-/// Element that the map draws in.
-const CANVAS: &str = "map";
-/// Milliseconds per frame that the page itself may spend on generating planets: while someone is
-/// moving the map, and once nobody has for a while.
-const BAKE_TIME: f64 = 8.0;
-const QUIET_BAKE_TIME: f64 = 30.0;
-/// Milliseconds after the last touch until that is so.
-const QUIET: f64 = 1000.0;
+/// Milliseconds between two steps of painting fine textures, so that the map stays fluid.
+const PAINT_PAUSE: f64 = 24.0;
+/// Pages up to this wide, in CSS pixels, are on a phone.
+const PHONE: f64 = 760.0;
 
 /// Something that happened on the map.
 enum Event {
-    /// The first picture is on the screen.
-    Ready,
-    /// Another planet can be seen.
+    /// Another planet has its first textures.
     Loading {
         done: usize,
         total: usize,
     },
-    /// Another part of a planet has its fine textures.
-    Sharpening {
-        done: usize,
-        total: usize,
-    },
-    /// Every planet has its fine textures.
+    /// The first picture is on the screen.
+    Ready,
+    /// The selected planet has its fine textures.
     Complete,
-    /// The selection changed.
+    /// The player selected a planet, or none.
     Selected,
     Measured(Vec<Speed>),
     /// The graphics chip was taken away during a measurement.
@@ -61,15 +53,20 @@ struct App {
     window: Window,
     canvas: HtmlCanvasElement,
     map: Map,
+    insets: Insets,
+    names: Names,
+    running: bool,
+    /// Whether drawing does not work on this device.
+    broken: bool,
+    /// Whether the browser will call for the next frame.
+    waiting: bool,
     /// Missing while the browser has taken the graphics chip away.
     renderer: Option<Renderer>,
-    bakery: Bakery,
-    /// Planets that can be seen, and parts of planets that are fine.
-    shown: usize,
-    sharpened: usize,
+    /// Whether the first picture is on the screen.
     drawn: bool,
-    /// When someone last moved the map.
-    touched: f64,
+    /// Whether the selected planet has its fine textures, and when the last step was painted.
+    fine: bool,
+    painted: f64,
     gate: FrameGate,
     refresh: Refresh,
     scale: RenderScale,
@@ -78,6 +75,16 @@ struct App {
     recent: Recent,
     /// Sent once the app is no longer in use, because the page may call back at once.
     events: Vec<Event>,
+}
+
+/// The names of the planets. The page makes them, and the map moves them.
+#[derive(Default)]
+struct Names {
+    list: Vec<HtmlElement>,
+    /// Empty until they are measured.
+    sizes: Vec<Vec2>,
+    /// Where they are now.
+    places: Vec<Option<Vec2>>,
 }
 
 #[derive(Default)]
@@ -92,26 +99,41 @@ thread_local! {
 }
 
 #[wasm_bindgen(start)]
-fn start() -> Result<(), JsValue> {
-    std::panic::set_hook(Box::new(|info| wasm_bindgen::throw_str(&info.to_string())));
-    let Some(window) = web_sys::window() else {
-        // This is a worker, which only generates planets.
-        return Ok(());
-    };
-    let canvas: HtmlCanvasElement = window
-        .document()
-        .and_then(|document| document.get_element_by_id(CANVAS))
-        .ok_or("no canvas")?
-        .dyn_into()?;
+fn start() {
+    std::panic::set_hook(Box::new(|info| {
+        let message = info.to_string();
+        send(&failure(&message));
+        wasm_bindgen::throw_str(&message);
+    }));
+}
 
+/// Shows one system of a campaign's map, given as the JSON of `CampaignMap`. It fills `place`. A
+/// `calm` map jumps instead of flying, and nothing moves by itself.
+#[wasm_bindgen]
+pub fn open(place: &Element, map: &str, system: usize, calm: bool) -> Result<(), JsValue> {
+    let bodies = bodies(read::campaign_map(map)?, system);
+    let window = web_sys::window().ok_or("no window")?;
+    let mut known = APP.take();
+    if let Some(app) = &mut known {
+        let opened = app.reopen(place, |size| Map::new(bodies, size, calm));
+        APP.set(known);
+        return opened;
+    }
+
+    let document = window.document().ok_or("no document")?;
+    let canvas: HtmlCanvasElement = document.create_element("canvas")?.unchecked_into();
+    place.append_child(&canvas)?;
     let mut app = App {
-        map: Map::new(scene::bodies(), size_of(&canvas)),
+        map: Map::new(bodies, size_of(&canvas), calm),
+        insets: Insets::default(),
+        names: Names::default(),
+        running: false,
+        broken: false,
+        waiting: false,
         renderer: None,
-        bakery: Bakery::default(),
-        shown: 0,
-        sharpened: 0,
         drawn: false,
-        touched: f64::MIN,
+        fine: false,
+        painted: 0.0,
         gate: FrameGate::default(),
         refresh: Refresh::default(),
         scale: RenderScale::new(window.device_pixel_ratio() as f32),
@@ -121,11 +143,71 @@ fn start() -> Result<(), JsValue> {
         window,
         canvas,
     };
-    app.start_drawing()?;
-    app.listen()?;
-    request_frame(&app.window)?;
+    let started = app
+        .start_drawing()
+        .map_err(JsValue::from)
+        .and_then(|()| app.listen())
+        .and_then(|()| app.resume());
+    if started.is_err() {
+        app.canvas.remove();
+        return started;
+    }
     APP.set(Some(app));
     Ok(())
+}
+
+/// Stops drawing until the next [`open`].
+#[wasm_bindgen]
+pub fn pause() {
+    with_app(|app| {
+        app.running = false;
+        app.names = Names::default();
+    });
+}
+
+/// Sets the element whose children are the names of the planets, in the order of the map. Call it
+/// again when the names change their size, for example because a font has loaded.
+#[wasm_bindgen(js_name = setNames)]
+pub fn set_names(names: &Element) {
+    with_app(|app| {
+        let children = names.children();
+        let list = (0..children.length()).filter_map(|index| children.item(index));
+        app.names = Names {
+            list: list.map(JsCast::unchecked_into).collect(),
+            ..Names::default()
+        };
+        app.map.touch();
+    });
+}
+
+/// Tells how much of each edge of the map something else covers, in CSS pixels.
+#[wasm_bindgen(js_name = setInsets)]
+pub fn set_insets(top: f32, right: f32, bottom: f32, left: f32) {
+    with_app(|app| {
+        app.insets = Insets {
+            top,
+            right,
+            bottom,
+            left,
+        };
+    });
+}
+
+/// Sets the planets that are fought over, as a list of `{ planet, colours }`: the place of the
+/// planet in the list, and the colours of both sides. The next game is on the first of them.
+#[wasm_bindgen(js_name = setWars)]
+pub fn set_wars(wars: &Array) -> Result<(), JsValue> {
+    let wars = read::wars(wars)?;
+    with_app(|app| app.map.set_wars(wars));
+    Ok(())
+}
+
+/// Flies to a planet by its place in the list. Without a number, shows the whole system.
+#[wasm_bindgen(js_name = selectPlanet)]
+pub fn select_planet(index: Option<usize>) {
+    with_app(|app| {
+        app.select(|map| map.select(index));
+    });
 }
 
 /// Runs something on the app, and tells the page what came of it.
@@ -134,22 +216,22 @@ fn with_app(change: impl FnOnce(&mut App)) {
         let app = app.as_mut()?;
         change(app);
         let events = std::mem::take(&mut app.events);
-        Some(
-            events
-                .iter()
-                .map(|event| app.describe(event))
-                .collect::<Vec<_>>(),
-        )
+        let describe = |event| app.describe(event);
+        Some(events.iter().map(describe).collect::<Vec<_>>())
     });
     for detail in messages.unwrap_or_default() {
-        let init = web_sys::CustomEventInit::new();
-        init.set_detail(&detail);
-        if let (Some(window), Ok(event)) = (
-            web_sys::window(),
-            web_sys::CustomEvent::new_with_event_init_dict("map3d", &init),
-        ) {
-            let _ = window.dispatch_event(&event);
-        }
+        send(&detail);
+    }
+}
+
+fn send(detail: &Object) {
+    let init = web_sys::CustomEventInit::new();
+    init.set_detail(detail);
+    if let (Some(window), Ok(event)) = (
+        web_sys::window(),
+        web_sys::CustomEvent::new_with_event_init_dict("map3d", &init),
+    ) {
+        let _ = window.dispatch_event(&event);
     }
 }
 
@@ -167,110 +249,201 @@ fn size_of(canvas: &HtmlCanvasElement) -> Vec2 {
 }
 
 impl App {
+    fn reopen(&mut self, place: &Element, create: impl FnOnce(Vec2) -> Map) -> Result<(), JsValue> {
+        if self.broken {
+            return Err("The map stopped working earlier.".into());
+        }
+        place.append_child(&self.canvas)?;
+        self.map = create(size_of(&self.canvas));
+        self.insets = Insets::default();
+        self.names = Names::default();
+        self.drawn = false;
+        self.fine = false;
+        if let Some(renderer) = &mut self.renderer {
+            renderer.clear();
+        }
+        self.resume()
+    }
+
     fn start_drawing(&mut self) -> Result<(), String> {
         let gl = gl::context(&self.canvas)?;
-        self.renderer = Some(Renderer::new(gl, &self.map.bodies)?);
-        self.shown = 0;
-        self.sharpened = 0;
-        self.bakery.start(&self.map.bodies);
+        self.renderer = Some(Renderer::new(gl)?);
+        self.drawn = false;
+        self.fine = false;
         Ok(())
+    }
+
+    fn resume(&mut self) -> Result<(), JsValue> {
+        self.running = true;
+        if !self.waiting {
+            self.waiting = true;
+            request_frame(&self.window)?;
+        }
+        Ok(())
+    }
+
+    /// Returns whether something else is selected now.
+    fn select(&mut self, change: impl FnOnce(&mut Map) -> bool) -> bool {
+        let changed = change(&mut self.map);
+        if changed {
+            self.fine = false;
+        }
+        changed
     }
 
     /// The browser has a new picture to show.
     fn tick(&mut self, now: f64) {
-        if let Err(error) = request_frame(&self.window) {
+        self.waiting = false;
+        if !self.running {
+            return;
+        }
+        if let Err(error) = self.resume() {
             self.events.push(Event::Failed(format!("{error:?}")));
         }
         self.refresh.tick(now);
         if let Some(gap) = self.gate.open(now)
-            && let Err(message) = self.draw(now, gap)
+            && let Err(message) = self.step(now, gap)
         {
             self.renderer = None;
+            self.broken = true;
             self.events.push(Event::Failed(message));
         }
     }
 
-    fn draw(&mut self, now: f64, gap: f64) -> Result<(), String> {
+    fn step(&mut self, now: f64, gap: f64) -> Result<(), String> {
         let started = self.clock();
         let size = self.fit();
-        // Longer steps, such as after the page was hidden, would make the camera jump.
-        self.map.advance((gap / 1000.0).min(0.1) as f32);
-
-        if let Some(renderer) = &mut self.renderer
-            && renderer.is_ready()?
-        {
-            renderer.draw(&self.map, size);
-            if !self.drawn {
-                self.drawn = true;
-                self.events.push(Event::Ready);
+        // Longer steps, such as after the page was hidden, would make the view jump.
+        let changed = self.map.advance((gap / 1000.0).min(0.1) as f32);
+        let phone = self.is_phone();
+        let Some(renderer) = &mut self.renderer else {
+            return Ok(());
+        };
+        if !renderer.is_ready()? {
+            return Ok(());
+        }
+        let total = self.map.bodies.len();
+        if !self.drawn && total > 0 {
+            let done = renderer.paint_coarse(&self.map, if phone { 128 } else { 256 });
+            self.events.push(Event::Loading { done, total });
+            if done < total {
+                return Ok(());
             }
+        }
+        if self.drawn && !self.fine && now - self.painted >= PAINT_PAUSE {
+            self.painted = now;
+            self.fine = renderer.paint_fine(&self.map, if phone { 512 } else { 1024 });
+            if self.fine {
+                self.map.touch();
+                if self.map.selection().is_some() {
+                    self.events.push(Event::Complete);
+                }
+            }
+        }
+        if self.drawn && !(changed && self.is_visible()) {
+            return Ok(());
+        }
+        if let Some(renderer) = &self.renderer {
+            renderer.draw(&self.map, size);
+        }
+        self.place_names();
+        if !self.drawn {
+            self.drawn = true;
+            self.events.push(Event::Ready);
+            return Ok(());
         }
 
         let work = self.clock() - started;
         self.recent.frames += 1;
         self.recent.time += gap;
         self.recent.work += work;
-
         if let Some(measurement) = &mut self.measurement {
             let speeds = measurement.frame(now, gap, work, size).map(<[_]>::to_vec);
             if let Some(speeds) = speeds {
                 self.stop_measuring();
                 self.events.push(Event::Measured(speeds));
             }
-        } else if !self.bakery.is_done() {
-            if self.bakery.is_alone() {
-                let quiet = now - self.touched > QUIET;
-                self.bake(started + if quiet { QUIET_BAKE_TIME } else { BAKE_TIME });
-            }
-        } else {
+        } else if self.fine && !self.map.calm {
             self.scale.frame(gap);
         }
         Ok(())
     }
 
-    /// Generates planets until it is time for the next frame.
-    fn bake(&mut self, until: f64) {
-        while self.renderer.is_some()
-            && let Some(progress) = self.bakery.step()
-        {
-            let uploads = progress.part.is_some();
-            self.add(progress);
-            // Uploading takes time that the clock here cannot see.
-            if uploads || self.clock() >= until {
-                break;
-            }
-        }
+    /// Phones have less memory, and get smaller textures.
+    fn is_phone(&self) -> bool {
+        let width = self
+            .window
+            .inner_width()
+            .ok()
+            .and_then(|width| width.as_f64());
+        let touch = self.window.match_media("(pointer: coarse)").ok().flatten();
+        width.is_some_and(|width| width <= PHONE) || touch.is_some_and(|query| query.matches())
     }
 
-    fn add(&mut self, progress: Progress) {
-        if let (Some(renderer), Some(part)) = (&mut self.renderer, &progress.part) {
-            renderer.add(progress.planet, part);
+    /// Whether the map is on the part of the page that can be seen.
+    fn is_visible(&self) -> bool {
+        let area = self.canvas.get_bounding_client_rect();
+        let height = self
+            .window
+            .inner_height()
+            .ok()
+            .and_then(|height| height.as_f64());
+        area.bottom() > 0.0 && height.is_none_or(|height| area.top() < height)
+    }
+
+    /// Moves the names to their planets.
+    fn place_names(&mut self) {
+        let Names {
+            list,
+            sizes,
+            places,
+        } = &mut self.names;
+        if sizes.is_empty() {
+            let size = |name: &HtmlElement| {
+                Vec2::new(name.offset_width() as f32, name.offset_height() as f32)
+            };
+            *sizes = list.iter().map(size).collect();
+            places.clear();
         }
-        let planets = self.map.bodies.len();
-        if progress.fine {
-            if progress.part.is_some() {
-                self.sharpened += 1;
-                self.events.push(Event::Sharpening {
-                    done: self.sharpened,
-                    total: planets * FINE_PARTS,
-                });
-            }
-        } else if progress.done {
-            self.shown += 1;
-            self.events.push(Event::Loading {
-                done: self.shown,
-                total: planets,
+        // Close to a planet, its name is on the page already.
+        let new = match self.map.selection() {
+            Some(_) => vec![None; list.len()],
+            None => names::place(
+                &self.map.bodies,
+                sizes,
+                self.map.next(),
+                &self.map.camera(),
+                self.map.screen(),
+            ),
+        };
+        for (index, (name, place)) in list.iter().zip(&new).enumerate() {
+            let same = places.get(index).is_some_and(|old| match (old, place) {
+                (Some(old), Some(new)) => old.abs_diff_eq(*new, 0.05),
+                (old, new) => old == new,
             });
+            if same {
+                continue;
+            }
+            let style = name.style();
+            // These only fail for styles that cannot be changed.
+            let _ = match place {
+                None => style.set_property("visibility", "hidden"),
+                Some(Vec2 { x, y }) => style
+                    .set_property("transform", &format!("translate({x:.1}px, {y:.1}px)"))
+                    .and_then(|()| style.set_property("visibility", "visible")),
+            };
         }
-        if progress.done && self.bakery.is_done() {
-            self.events.push(Event::Complete);
-        }
+        *places = new;
     }
 
     /// Gives the canvas the right number of pixels.
     fn fit(&mut self) -> (u32, u32) {
         let screen = size_of(&self.canvas);
-        self.map.resize(screen);
+        if screen != self.map.screen().size {
+            // Other sizes can come with other fonts.
+            self.names.sizes.clear();
+        }
+        self.map.resize(screen, self.insets);
         self.scale
             .set_device_ratio(self.window.device_pixel_ratio() as f32);
         let measured = self.measurement.as_ref().map_or(1.0, Measurement::scale);
@@ -280,18 +453,18 @@ impl App {
         if (self.canvas.width(), self.canvas.height()) != size {
             self.canvas.set_width(size.0);
             self.canvas.set_height(size.1);
+            self.map.touch();
         }
         size
     }
 
     fn stop_measuring(&mut self) {
         self.measurement = None;
-        self.bakery.pause(false);
         self.map.spinning = false;
     }
 
     fn clock(&self) -> f64 {
-        now_in(&self.window)
+        self.window.performance().map_or(0.0, |clock| clock.now())
     }
 
     fn listen(&self) -> Result<(), JsValue> {
@@ -303,18 +476,22 @@ impl App {
             if event.button() == 0 {
                 // Without this, a finger that slides onto a button would get lost.
                 let _ = app.canvas.set_pointer_capture(event.pointer_id());
-                app.touched = event.time_stamp();
                 app.map.press(id(&event), place(&event));
             }
         })?;
         self.on("pointermove", move |app, event: PointerEvent| {
-            if event.buttons() != 0 {
-                app.touched = event.time_stamp();
-            }
             app.map.move_to(id(&event), place(&event));
+            if event.pointer_type() == "mouse" && event.buttons() == 0 {
+                let over = app.map.pick(place(&event));
+                let cursor = match over.is_some() && over != app.map.selection() {
+                    true => "pointer",
+                    false => "grab",
+                };
+                let _ = app.canvas.style().set_property("cursor", cursor);
+            }
         })?;
         self.on("pointerup", move |app, event: PointerEvent| {
-            if app.map.release(id(&event)) {
+            if app.select(|map| map.release(id(&event))) {
                 app.events.push(Event::Selected);
             }
         })?;
@@ -323,7 +500,6 @@ impl App {
         })?;
         self.on("wheel", |app, event: WheelEvent| {
             event.prevent_default();
-            app.touched = event.time_stamp();
             let lines = match event.delta_mode() {
                 WheelEvent::DOM_DELTA_PIXEL => event.delta_y() / 100.0,
                 _ => event.delta_y(),
@@ -343,6 +519,7 @@ impl App {
         })?;
         self.on("webglcontextrestored", |app, _: web_sys::Event| {
             if let Err(message) = app.start_drawing() {
+                app.broken = true;
                 app.events.push(Event::Failed(message));
             }
         })
@@ -365,31 +542,20 @@ impl App {
 
     fn describe(&self, event: &Event) -> Object {
         match event {
-            Event::Ready => object([("type", "ready".into())]),
             Event::Loading { done, total } => object([
                 ("type", "loading".into()),
                 ("done", (*done as u32).into()),
                 ("total", (*total as u32).into()),
             ]),
-            Event::Sharpening { done, total } => object([
-                ("type", "sharpening".into()),
-                ("done", (*done as u32).into()),
-                ("total", (*total as u32).into()),
-            ]),
-            Event::Interrupted => object([("type", "interrupted".into())]),
+            Event::Ready => object([("type", "ready".into())]),
             Event::Complete => object([("type", "complete".into())]),
+            Event::Interrupted => object([("type", "interrupted".into())]),
             Event::Selected => match self.map.selection() {
                 None => object([("type", "deselected".into())]),
-                Some(index) => {
-                    let planet = &self.map.bodies[index].planet;
-                    object([
-                        ("type", "selected".into()),
-                        ("index", (index as u32).into()),
-                        ("name", planet.name.as_str().into()),
-                        ("kind", planet.kind.label().into()),
-                        ("seed", planet.seed.into()),
-                    ])
-                }
+                Some(index) => object([
+                    ("type", "selected".into()),
+                    ("index", (index as u32).into()),
+                ]),
             },
             Event::Measured(speeds) => {
                 let passes: Array = speeds
@@ -410,16 +576,13 @@ impl App {
                     ("refresh", self.refresh.rate().into()),
                 ])
             }
-            Event::Failed(message) => object([
-                ("type", "failed".into()),
-                ("message", message.as_str().into()),
-            ]),
+            Event::Failed(message) => failure(message),
         }
     }
 }
 
-fn now_in(window: &Window) -> f64 {
-    window.performance().map_or(0.0, |clock| clock.now())
+fn failure(message: &str) -> Object {
+    object([("type", "failed".into()), ("message", message.into())])
 }
 
 fn object<const N: usize>(fields: [(&str, JsValue); N]) -> Object {
@@ -431,70 +594,11 @@ fn object<const N: usize>(fields: [(&str, JsValue); N]) -> Object {
     object
 }
 
-/// Lets a worker that runs worker.js generate planets. Call it before sending the worker the
-/// compiled map, or its answer is missed.
-#[wasm_bindgen(js_name = addWorker)]
-pub fn add_worker(worker: Worker) -> Result<(), JsValue> {
-    let id = Rc::new(Cell::new(None));
-    let react = {
-        let (id, worker) = (id.clone(), worker.clone());
-        Closure::<dyn Fn(MessageEvent)>::new(move |event: MessageEvent| {
-            with_app(|app| match id.get() {
-                None => id.set(Some(app.bakery.hire(worker.clone()))),
-                Some(id) => {
-                    if let Some(progress) = app.bakery.receive(id, event.data().unchecked_ref()) {
-                        app.add(progress);
-                    }
-                }
-            });
-        })
-    };
-    let fail = Closure::<dyn Fn(web_sys::Event)>::new(move |event: web_sys::Event| {
-        // The page does the work instead, so this is no reason to stop.
-        event.prevent_default();
-        if let Some(id) = id.get() {
-            with_app(|app| app.bakery.dismiss(id));
-        }
-    });
-    worker.add_event_listener_with_callback("message", react.as_ref().unchecked_ref())?;
-    worker.add_event_listener_with_callback("error", fail.as_ref().unchecked_ref())?;
-    // Workers live as long as the page.
-    react.forget();
-    fail.forget();
-    Ok(())
-}
-
-/// Focuses on a planet by its place in the list. Without a number, shows the whole system.
-#[wasm_bindgen(js_name = selectPlanet)]
-pub fn select_planet(index: Option<usize>) {
-    with_app(|app| {
-        app.map.select(index);
-        app.events.push(Event::Selected);
-    });
-}
-
-#[wasm_bindgen(js_name = showAtmosphere)]
-pub fn show_atmosphere(visible: bool) {
-    with_app(|app| app.map.air = visible);
-}
-
-#[wasm_bindgen(js_name = showClouds)]
-pub fn show_clouds(visible: bool) {
-    with_app(|app| app.map.clouds = visible);
-}
-
-/// Turns the camera steadily while on.
-#[wasm_bindgen]
-pub fn spin(on: bool) {
-    with_app(|app| app.map.spinning = on);
-}
-
-/// Measures speed while the camera turns, and sends a `measured` event at the end.
+/// Measures speed while the view turns, and sends a `measured` event at the end.
 #[wasm_bindgen]
 pub fn measure() {
     with_app(|app| {
         app.map.spinning = true;
-        app.bakery.pause(true);
         app.measurement = Some(Measurement::default());
     });
 }
@@ -510,10 +614,10 @@ pub fn stats() -> Object {
     let mut result = Object::new();
     with_app(|app| {
         let recent = std::mem::take(&mut app.recent);
-        let frames = f64::from(recent.frames.max(1));
+        let frames = f64::from(recent.frames);
         result = object([
             ("fps", (1000.0 * frames / recent.time.max(1.0)).into()),
-            ("work", (recent.work / frames).into()),
+            ("work", (recent.work / frames.max(1.0)).into()),
             ("width", app.canvas.width().into()),
             ("height", app.canvas.height().into()),
         ]);

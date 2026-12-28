@@ -59,7 +59,7 @@ impl Refresh {
 
 /// Pixels drawn per CSS pixel, along each side.
 const RATIOS: [f32; 7] = [0.75, 0.9, 1.1, 1.3, 1.5, 1.75, 2.0];
-const FIRST_RATIO: usize = 4;
+const FIRST_RATIO: usize = RATIOS.len() - 1;
 /// Frames looked at before each decision.
 const WINDOW: u32 = 30;
 /// Average milliseconds per frame above which the map is too slow, and below which it is smooth.
@@ -301,7 +301,7 @@ mod tests {
     fn a_limited_frame_rate_does_not_blur_the_picture() {
         let mut scale = RenderScale::new(2.6);
         run(&mut scale, 10, |_| 33.3);
-        assert_eq!(scale.ratio(), 1.5);
+        assert_eq!(scale.ratio(), 2.0);
     }
 
     #[test]
@@ -321,7 +321,7 @@ mod tests {
     fn time_spent_in_the_background_is_ignored() {
         let mut scale = RenderScale::new(2.6);
         run(&mut scale, 5, |_| 5000.0);
-        assert_eq!(scale.ratio(), 1.5);
+        assert_eq!(scale.ratio(), 2.0);
     }
 
     #[test]
