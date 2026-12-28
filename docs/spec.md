@@ -75,6 +75,7 @@ The most important come first.
 - Only names are needed, so a sheet can be filled in as games are played.
 - A sheet belongs to a player instead of a campaign. Teams in all of their campaigns can use it.
 - Everyone who shares a campaign with that player can read it, use it for a team there, and copy it. Only the player who filled it in changes it, because it can be in use in campaigns that the others do not know about. This is the one exception to the rule that players can edit everything they see.
+- A sheet also opens to be read. The ways to change it show after its player chooses to edit it.
 - To save typing, a rule is written once for all operatives or weapons that have it, an operative or a weapon can start as a copy of another one, and a team can start a sheet from the roles of its operatives.
 - An operative of a team is linked to an entry of the sheet. Its name, story and history stay its own.
 - A sheet keeps its last 30 versions, and its player can go back to each of them. A change does not affect games that were played, because those keep no stats.

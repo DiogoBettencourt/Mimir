@@ -689,7 +689,13 @@ test("a player changes what is in a sheet", async () => {
   await page.goto(`${address}/sheets/sheet`);
   await page.getByRole("link", { name: "Sniper 9 wounds, 1 weapon" }).waitFor();
   await page.getByText("Light one lamp again.").waitFor();
+  // It is there to be read, until the player wants to change something.
+  assert.equal(await page.getByRole("link", { name: /Edit|Add/ }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Remove this sheet" }).count(), 0);
   await inspect("sheet");
+  await page.getByRole("button", { name: "Edit this sheet" }).tap();
+  await page.getByRole("link", { name: "Edit More oil" }).waitFor();
+  await inspect("sheet-edit");
   await page.getByRole("link", { name: "Sniper" }).tap();
   await heading("Sniper", 1).waitFor();
   await page.getByText("4 attacks, hits on 3+, damage 2, critical 5").waitFor();
@@ -750,6 +756,7 @@ test("a player changes what is in a sheet", async () => {
 test("a sheet can be renamed, brought back to an earlier version, and removed", async () => {
   const { saved } = serveSheet();
   await page.goto(`${address}/sheets/sheet`);
+  await page.getByRole("button", { name: "Edit this sheet" }).tap();
   await page.getByLabel("Name", { exact: true }).fill("Keepers");
   await page.getByRole("button", { name: "Rename" }).tap();
   await heading("Keepers", 1).waitFor();
@@ -862,6 +869,7 @@ test("a team uses a sheet, and its operatives have their stats", async () => {
   await page.goto(`${address}/campaigns/war/team-sheet?team=lamps`);
   assert.ok(await page.getByRole("radio", { name: "Lamp keepers By Ansel" }).isChecked());
   await page.getByRole("radio", { name: "A new one" }).tap();
+  serveSheet({ operatives: [{ id: "stoker", name: "Stoker" }] });
   await page.getByRole("button", { name: "Use this" }).tap();
   await page.getByText("Only names are needed.").waitFor();
   assert.deepEqual(chosen, { sheet_id: null });

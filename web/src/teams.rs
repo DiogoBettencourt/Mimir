@@ -222,7 +222,10 @@ pub fn Team() -> impl IntoView {
                     let living = people().filter(|one| Deeds::of(&one.id, &battles).fell.is_none());
                     living.map(|one| person(open, &one, &battles)).collect_view()
                 }}</ul>
-                <Recruit team=team.id.clone() sheet=team.sheet_id.clone() />
+                <details open=untrack(|| people().next().is_none())>
+                    <summary>"Add operatives"</summary>
+                    <Recruit team=team.id.clone() sheet=team.sheet_id.clone() />
+                </details>
                 {match team.sheet_id.clone() {
                     Some(sheet) => view! { <TeamRules team=team.id.clone() sheet /> }.into_any(),
                     None => view! {

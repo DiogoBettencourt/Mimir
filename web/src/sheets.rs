@@ -39,6 +39,8 @@ pub fn size(operatives: u32, rules: u32) -> String {
 #[derive(Clone, Copy)]
 pub struct OpenSheet {
     pub details: RwSignal<SheetDetails>,
+    /// Whether the ways to change it show. Until then, its owner reads it like everyone else.
+    pub editing: RwSignal<bool>,
 }
 
 impl OpenSheet {
@@ -218,8 +220,13 @@ pub fn AboutSheet() -> impl IntoView {
 }
 
 fn open(details: SheetDetails) -> impl IntoView {
+    // While there is nothing to read, it is there to be filled in.
+    let content = &details.sheet.content;
+    let is_empty = |one: &Profile| stats(one).is_none() && one.weapons.is_empty();
+    let editing = content.rules.is_empty() && content.operatives.iter().all(is_empty);
     provide_context(OpenSheet {
         details: RwSignal::new(details),
+        editing: RwSignal::new(editing),
     });
     view! { <Outlet /> }
 }
@@ -261,7 +268,7 @@ fn numbers(weapon: &Weapon) -> String {
 }
 
 /// A rule with its cost, its text and where the book has it. `edit` is where it can be changed.
-fn rule(rule: &Rule, edit: Option<String>) -> impl IntoView + use<> {
+pub fn rule(rule: &Rule, edit: Option<String>) -> impl IntoView + use<> {
     let page = (!rule.page.is_empty()).then(|| format!("Book: {}", rule.page));
     let about: Vec<_> = [Some(rule.cost.clone()).filter(|one| !one.is_empty()), page]
         .into_iter()
@@ -335,6 +342,7 @@ pub fn Sheet() -> impl IntoView {
     let open = expect_context::<OpenSheet>();
     let mine = open.is_mine();
     let title = move || open.details.with(|one| one.sheet.name.clone());
+    let editing = move || mine && open.editing.get();
     let content = move || open.content();
     let operatives = move || {
         let content = content();
@@ -360,7 +368,7 @@ pub fn Sheet() -> impl IntoView {
     let kinds = move || {
         let content = content();
         let sections = RuleKind::ALL.into_iter().map(|kind| {
-            if !mine {
+            if !editing() {
                 return rules(&content, kind);
             }
             let rows: Vec<_> = content
@@ -401,14 +409,22 @@ pub fn Sheet() -> impl IntoView {
     };
     view! {
         <Screen title=Signal::derive(title) back=("/sheets".to_owned(), "Stats and rules".to_owned())>
-            {match mine {
+            {move || match mine {
+                true if !editing() => ().into_any(),
                 true => view! { <p class="hint intro">"Only names are needed. Start with the wounds, and add the rest as you play. Write rules in your own words instead of copying them, because your friends can read them here."</p> }.into_any(),
-                false => view! { <p class="hint intro">{format!("Filled in by {owner}, who is the only one to change it. You can use it for your own team, or copy it.")}</p> }.into_any(),
+                false => view! { <p class="hint intro">{format!("Filled in by {owner}.")}</p> }.into_any(),
             }}
+            {mine.then(|| view! {
+                <div class="doit">
+                    <button type="button" class="quiet" on:click=move |_| open.editing.update(|on| *on = !*on)>
+                        {move || if editing() { "Done editing" } else { "Edit this sheet" }}
+                    </button>
+                </div>
+            })}
             <h2>"Operatives"</h2>
             <ul>{operatives}</ul>
-            {(!mine).then_some(move || empty().then(|| view! { <p class="hint">"There are none yet."</p> }))}
-            {mine.then(|| view! {
+            {move || (!editing() && empty()).then(|| view! { <p class="hint">"There are none yet."</p> })}
+            {move || editing().then(|| view! {
                 <div class="doit">
                     <A href=open.address("/edit-operative") attr:class="button main">"Add an operative"</A>
                 </div>
@@ -416,7 +432,8 @@ pub fn Sheet() -> impl IntoView {
             {kinds}
             <h2>"Used by"</h2>
             {used}
-            {match mine {
+            {move || match mine {
+                true if !editing() => ().into_any(),
                 true => view! { <Own /> }.into_any(),
                 false => view! { <h2>"Make it yours"</h2><Copy /> }.into_any(),
             }}
@@ -539,8 +556,10 @@ pub fn OneProfile() -> impl IntoView {
                 {stats}
                 {open.is_mine().then(|| view! {
                     <div class="doit">
-                        <A href=open.address(&format!("/edit-operative?operative={id}")) attr:class="button main">"Edit"</A>
-                        <A href=open.address(&format!("/edit-operative?copy={id}")) attr:class="button quiet">"Copy to a new operative"</A>
+                        <A href=open.address(&format!("/edit-operative?operative={id}")) attr:class="button quiet">"Edit"</A>
+                        {open.editing.get().then(|| view! {
+                            <A href=open.address(&format!("/edit-operative?copy={id}")) attr:class="button quiet">"Copy to a new operative"</A>
+                        })}
                     </div>
                 })}
                 {kit}

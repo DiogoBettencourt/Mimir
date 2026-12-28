@@ -153,8 +153,23 @@ impl Pool {
         };
         let known = self.known.with_value(|rules| {
             let rules = rules.iter().filter(|rule| kinds.contains(&rule.kind));
-            let ticks = rules.map(|rule| tick(rule.id.clone(), Signal::stored(rule.name.clone())));
-            ticks.collect_view()
+            // Those that it has are in sight, and the others one step away. They stay where they are
+            // when they are ticked, or the next one would move under the finger.
+            let had = chosen.get_untracked();
+            let (has, others): (Vec<_>, Vec<_>) = rules.partition(|rule| had.contains(&rule.id));
+            let ticks = |rules: Vec<&Rule>| {
+                let ticks = rules
+                    .into_iter()
+                    .map(|rule| tick(rule.id.clone(), Signal::stored(rule.name.clone())));
+                ticks.collect::<Vec<_>>()
+            };
+            let (has, others) = (ticks(has), ticks(others));
+            view! {
+                {has}
+                {(!others.is_empty()).then(|| view! {
+                    <details><summary>{format!("Choose from the sheet ({})", others.len())}</summary>{others}</details>
+                })}
+            }
         });
         let buttons = {
             let host = host.clone();
@@ -220,6 +235,8 @@ impl Pool {
 struct WeaponFields {
     /// Only for this page.
     id: String,
+    /// Whether it was added on this page.
+    is_added: bool,
     name: RwSignal<String>,
     attacks: RwSignal<String>,
     hit: RwSignal<String>,
@@ -230,9 +247,10 @@ struct WeaponFields {
 }
 
 impl WeaponFields {
-    fn new(weapon: Weapon) -> Self {
+    fn new(weapon: Weapon, is_added: bool) -> Self {
         Self {
             id: new_id(),
+            is_added,
             name: RwSignal::new(weapon.name),
             attacks: from_number(weapon.attacks),
             hit: from_number(weapon.hit),
@@ -261,11 +279,14 @@ impl WeaponFields {
             true => "New weapon".to_owned(),
             false => self.name.get(),
         };
+        // One that is there already only shows its name until it is pressed.
+        let is_new = self.is_added;
         let field = |name: &str| format!("{id}-{name}");
         let rules = pool.view(&[RuleKind::Weapon], id.clone(), self.rules);
         view! {
-            <fieldset class="part">
-                <legend>{title}</legend>
+            <details open=is_new>
+            <summary>{title}</summary>
+            <fieldset class="part" aria-label=title>
                 {line(field("name"), "Name", LONGEST_LINE, self.name)}
                 {numbers([
                     (field("attacks"), "Attacks", self.attacks),
@@ -280,6 +301,7 @@ impl WeaponFields {
                 </details>
                 <button type="button" class="quiet" on:click=move |_| remove(&id)>"Remove this weapon"</button>
             </fieldset>
+            </details>
         }
     }
 }
@@ -323,7 +345,11 @@ fn ProfileForm(start: Profile, is_new: bool) -> impl IntoView {
     let (movement, save) = (from_number(start.movement), from_number(start.save));
     let page = RwSignal::new(start.page);
     let rules = RwSignal::new(start.rules);
-    let weapons: Vec<_> = start.weapons.into_iter().map(WeaponFields::new).collect();
+    let weapons: Vec<_> = start
+        .weapons
+        .into_iter()
+        .map(|one| WeaponFields::new(one, false))
+        .collect();
     let weapons = RwSignal::new(weapons);
     let pool = Pool {
         known: StoredValue::new(content.rules),
@@ -356,7 +382,7 @@ fn ProfileForm(start: Profile, is_new: bool) -> impl IntoView {
     let add_weapon = move |_| {
         let index = from.with_untracked(|from| from.parse::<usize>().ok());
         let weapon = index.and_then(|index| known.get(index)).cloned();
-        let weapon = WeaponFields::new(weapon.unwrap_or_default());
+        let weapon = WeaponFields::new(weapon.unwrap_or_default(), true);
         weapons.update(|weapons| weapons.push(weapon));
         from.set(String::new());
     };
