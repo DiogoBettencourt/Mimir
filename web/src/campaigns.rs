@@ -132,7 +132,7 @@ pub fn Create() -> impl IntoView {
     view! {
         <Screen title="New campaign">
             <form class="panel" on:submit=create>
-                <p>"It starts from a ready-made Conquest map: 9 systems, 19 planets and 4 factions."</p>
+                <p>"It starts from a ready-made map: one star system with 12 planets, and 4 factions."</p>
                 <Fields name description />
                 {form.problem()}
                 <button type="submit" disabled=form.busy>"Start the campaign"</button>

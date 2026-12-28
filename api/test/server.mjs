@@ -796,7 +796,7 @@ test("a player starts a campaign from the ready-made map", async () => {
 
   const map = await read(`campaigns/${campaign.id}/map`, cookies.ansel);
   const sizes = Object.fromEntries(Object.entries(map).map(([name, all]) => [name, all.length]));
-  assert.deepEqual(sizes, { factions: 4, systems: 9, planets: 19, routes: 12 });
+  assert.deepEqual(sizes, { factions: 4, systems: 1, planets: 12, routes: 0 });
   const held = map.planets.filter(({ controller_id }) => controller_id);
   assert.equal(held.length, 8);
   // A second campaign gets things of its own.
