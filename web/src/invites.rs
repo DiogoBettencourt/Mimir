@@ -1,26 +1,36 @@
 //! The screen where players invite others.
 
 use crate::api::{self, Problem};
+use crate::campaigns::campaign_id;
 use crate::components::{Load, Screen};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use shared::{NewInvite, OpenInvite};
 use wasm_bindgen_futures::JsFuture;
 
-/// Changes when the list of open codes has to load again.
+/// What the parts of the screen share.
 #[derive(Clone, Copy)]
-struct Changes(RwSignal<u32>);
+struct Changes {
+    /// Changes when the list of open codes has to load again.
+    count: RwSignal<u32>,
+    /// The campaign that the codes lead into, if any.
+    campaign: StoredValue<Option<String>>,
+}
 
 #[component]
 pub fn Invites() -> impl IntoView {
-    let changes = Changes(RwSignal::new(0));
+    let changes = Changes {
+        count: RwSignal::new(0),
+        campaign: StoredValue::new(campaign_id()),
+    };
+    let load = move || api::invites(changes.campaign.get_value());
     provide_context(changes);
     view! {
         <Screen title="Invites">
             <Create />
             {move || {
-                changes.0.track();
-                view! { <Load what="the open codes" from=api::invites show=open /> }
+                changes.count.track();
+                view! { <Load what="the open codes" from=load show=open /> }
             }}
         </Screen>
     }
@@ -29,14 +39,24 @@ pub fn Invites() -> impl IntoView {
 #[component]
 fn Create() -> impl IntoView {
     let changes = expect_context::<Changes>();
+    let campaign = changes.campaign.get_value();
+    let text = match campaign {
+        Some(_) => {
+            "A code lets one person join this campaign, and creates an account if they have none. It works once, for 30 days."
+        }
+        None => {
+            "A code lets one person create an account. It works once, for 30 days. To bring someone into a campaign, create the code on the campaign's screen instead."
+        }
+    };
     let result = RwSignal::new(None::<Result<NewInvite, Problem>>);
     let busy = RwSignal::new(false);
     let create = move |_| {
         busy.set(true);
+        let campaign = campaign.clone();
         spawn_local(async move {
-            let created = api::create_invite().await;
+            let created = api::create_invite(campaign.as_deref()).await;
             if created.is_ok() {
-                changes.0.try_update(|count| *count += 1);
+                changes.count.try_update(|count| *count += 1);
             }
             result.try_set(Some(created));
             busy.try_set(false);
@@ -45,7 +65,7 @@ fn Create() -> impl IntoView {
     view! {
         <section class="panel">
             <h2>"Invite a player"</h2>
-            <p>"A code lets one person create an account. It works once, for 30 days."</p>
+            <p>{text}</p>
             {move || result.get().map(|result| match result {
                 Ok(invite) => view! { <Code code=invite.code /> }.into_any(),
                 Err(problem) => view! {
@@ -107,10 +127,11 @@ fn Open(invite: OpenInvite) -> impl IntoView {
     let cancel = move |_| {
         busy.set(true);
         let id = invite.id.clone();
+        let campaign = changes.campaign.get_value();
         spawn_local(async move {
-            match api::cancel_invite(&id).await {
+            match api::cancel_invite(campaign.as_deref(), &id).await {
                 Ok(()) => {
-                    changes.0.try_update(|count| *count += 1);
+                    changes.count.try_update(|count| *count += 1);
                 }
                 Err(error) => {
                     problem.try_set(Some(error.message()));

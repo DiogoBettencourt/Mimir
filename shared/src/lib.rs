@@ -10,12 +10,18 @@ mod health;
 mod lore;
 mod map;
 mod planet;
+mod starter;
 
-pub use access::{Invite, InviteGuess, NewInvite, OpenInvite, Session, SignInProblem};
-pub use campaign::{Campaign, CampaignDetails, CampaignEdit, Membership, Player, Template, User};
+pub use access::{
+    Invite, InviteGuess, JoinRequest, Joined, NewInvite, OpenInvite, Session, SignInProblem,
+};
+pub use campaign::{
+    Campaign, CampaignDetails, CampaignEdit, Membership, NewCampaign, Player, Template, User,
+};
 pub use change::{Change, ChangeAction, ChangeKind, ChangeSummary};
 pub use error::{ApiError, ErrorCode};
 pub use health::Health;
 pub use lore::{LoreEntry, LoreKind, LoreSummary, Visibility};
 pub use map::{CampaignMap, Faction, Route, System};
 pub use planet::{Planet, PlanetKind};
+pub use starter::starter_map;

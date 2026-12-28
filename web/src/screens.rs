@@ -1,4 +1,5 @@
 use crate::api::{self, Problem};
+use crate::campaigns::Campaigns;
 use crate::components::{Empty, Load, Screen};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -53,10 +54,11 @@ fn explain(problem: SignInProblem) -> &'static str {
 pub fn Home() -> impl IntoView {
     view! {
         <Screen title="Terminal">
+            <Campaigns />
             <Load what="the server's state" from=health show=connected />
             <section class="panel">
-                <h2>"Players"</h2>
-                <p>"New players need an invite code."</p>
+                <h2>"New players"</h2>
+                <p>"They need an invite code to create an account."</p>
                 <A href="/invites" attr:class="button">"Invite a player"</A>
             </section>
             <Account />
@@ -109,7 +111,7 @@ fn Account() -> impl IntoView {
 pub fn Map() -> impl IntoView {
     view! {
         <Screen title="Map">
-            <Empty title="No systems charted" text="The star map appears here once there is a campaign." />
+            <Empty title="No star map yet" text="The 3D map will appear here. Until then, each campaign's screen lists its systems and planets." />
         </Screen>
     }
 }
@@ -118,7 +120,7 @@ pub fn Map() -> impl IntoView {
 pub fn Codex() -> impl IntoView {
     view! {
         <Screen title="Codex">
-            <Empty title="No entries" text="Lore appears here once there is a campaign." />
+            <Empty title="No entries" text="Your campaigns' lore will appear here." />
         </Screen>
     }
 }

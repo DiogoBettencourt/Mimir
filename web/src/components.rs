@@ -32,14 +32,15 @@ pub fn Empty(
 
 /// Loads something, and shows that it is loading, what went wrong or, with `show`, the result.
 #[component]
-pub fn Load<T, Loading, View>(
-    from: fn() -> Loading,
+pub fn Load<T, From, Loading, View>(
+    from: From,
     show: fn(T) -> View,
     /// What is loading, such as "the codex".
     what: &'static str,
 ) -> impl IntoView
 where
     T: Clone + Send + Sync + 'static,
+    From: Fn() -> Loading + Copy + Send + 'static,
     Loading: Future<Output = Result<T, Problem>> + 'static,
     View: IntoView + 'static,
 {

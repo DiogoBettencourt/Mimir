@@ -2,7 +2,7 @@
 
 Mimir's server: a Cloudflare Worker written in Rust with [workers-rs](https://github.com/cloudflare/workers-rs). It handles sign-in, access checks and campaign data, and serves the built [`web`](../web/README.md) files.
 
-> **Status: started.** The server runs, reports errors, has a [database](migrations) and signs players in with Discord, manages invite codes and gives players what they may see of their campaigns. Campaigns can be renamed, which is logged and can be undone, but not created yet.
+> **Status: started.** The server runs, reports errors, has a [database](migrations) and signs players in with Discord, manages invite codes and gives players what they may see of their campaigns. Players can start campaigns from a ready-made map, join them with a code and edit their settings. Edits are logged and can be undone.
 
 ## Rules for this crate
 
@@ -18,7 +18,7 @@ Mimir's server: a Cloudflare Worker written in Rust with [workers-rs](https://gi
 
 1. The sign-in screen sends a form, with an invite code if the player has one, to `POST /api/auth/discord`. The Worker leads the browser to Discord with the `identify` scope, which gives the user's ID and name but no email address. A cookie remembers the attempt for 10 minutes.
 2. Discord returns the user to `/api/auth/callback`. The Worker checks that `state` matches the value in the cookie, then exchanges the code. It also uses [PKCE](https://docs.discord.com/developers/topics/oauth2#pkce), so that a code is useless without the cookie. Discord's token is not kept.
-3. A new account also needs a valid invite code, which works once and expires. While there are no accounts, `SETUP_CODE` is accepted instead.
+3. A new account also needs a valid invite code, which works once and expires. The code of a campaign also brings the player into that campaign, with a new account or an old one. While there are no accounts, `SETUP_CODE` is accepted instead.
 4. The browser gets a session cookie for 30 days and goes to the app. If something went wrong, it goes to `/sign-in?problem=<code>` instead, with a code from `SignInProblem` in [`shared`](../shared/README.md).
 
 `GET /api/me` gives the account of the player who is signed in, or the error `signed_out`. `POST /api/auth/sign-out` ends the session.
@@ -30,8 +30,10 @@ Mimir's server: a Cloudflare Worker written in Rust with [workers-rs](https://gi
 | `GET /api/invites` | Lists the codes that still work: the first 4 letters, who created them and when they expire |
 | `POST /api/invites` | Creates a code, which admits one account within 30 days. Only this answer contains the whole code |
 | `DELETE /api/invites/<id>` | Cancels a code that nobody has used |
+| `GET`, `POST` and `DELETE` under `/api/campaigns/<id>/invites` | The same for the codes of one campaign, only for its members |
+| `POST /api/join` | Brings the player into the campaign of the code in `{"code":"…"}`, and gives its ID as `campaign_id` |
 
-Any player can do all of this, also with the codes of others. A code has 80 random bits. Small letters, spaces and a letter O for a zero do not matter when someone types it.
+Any player can do this with the codes that lead into no campaign, also with those of others. The codes of a campaign do not appear among them. A code has 80 random bits. Small letters, spaces and a letter O for a zero do not matter when someone types it.
 
 ### What keeps this safe
 
@@ -46,8 +48,9 @@ Any player can do all of this, also with the codes of others. A code has 80 rand
 | Request | What it gives |
 | --- | --- |
 | `GET /api/campaigns` | The campaigns that the player is in |
+| `POST /api/campaigns` | The new campaign. Takes `{"name":"…","description":"…"}`, and fills the campaign with the starter map from [`shared`](../shared/README.md) |
 | `GET /api/campaigns/<id>` | The campaign and its players |
-| `PATCH /api/campaigns/<id>` | Nothing. Changes the name to the one in `{"name":"…"}` |
+| `PATCH /api/campaigns/<id>` | Nothing. Changes the `name`, the `description` or both |
 | `GET /api/campaigns/<id>/map` | Factions, systems, planets and routes |
 | `GET /api/campaigns/<id>/lore` | The lore entries that the player may see, without their texts |
 | `GET /api/campaigns/<id>/lore/<id>` | One lore entry |
@@ -69,6 +72,8 @@ Whatever a player may not see gives the same `not_found` error as something that
 ## Changes and undo
 
 Every change to a campaign goes through [`change.rs`](src/change.rs). It writes the change and an entry in the log in one transaction, so that neither can exist without the other. An entry holds who made the change, when, and the whole row before and after.
+
+Starting a campaign and joining one are not in the log, because there is nothing to go back to.
 
 - **Undo** is a change too. It is logged, and undoing it brings the change back.
 - **Later changes:** undoing an edit gives back only the fields that it changed, so later edits of other fields stay. If the same field was changed again, the player gets the error `conflict` and has to undo the later change first. The same goes for undoing an addition after an edit.

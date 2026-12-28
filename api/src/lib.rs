@@ -72,10 +72,12 @@ async fn for_user(
 ) -> Result<Response> {
     match (&request.method(), parts) {
         (Method::Get, ["me"]) => Ok(Response::from_json(user)?),
-        (Method::Get, ["invites"]) => invite::list(database).await,
-        (Method::Post, ["invites"]) => invite::create(database, user).await,
-        (Method::Delete, ["invites", id]) => invite::cancel(database, id).await,
+        (Method::Get, ["invites"]) => invite::list(database, None).await,
+        (Method::Post, ["invites"]) => invite::create(database, &user.id, None).await,
+        (Method::Delete, ["invites", id]) => invite::cancel(database, None, id).await,
+        (Method::Post, ["join"]) => invite::accept(request, database, &user.id).await,
         (Method::Get, ["campaigns"]) => campaign::list(database, user).await,
+        (Method::Post, ["campaigns"]) => campaign::create(request, database, user).await,
         (_, ["campaigns", id, rest @ ..]) => {
             let member = Member::find(database, user, id).await?;
             for_member(request, rest, database, &member).await
@@ -101,6 +103,13 @@ async fn for_member(
         (Method::Post, ["changes", id, "undo"]) => {
             change::undo(database, member, id).await?;
             Ok(ResponseBuilder::new().with_status(204).empty())
+        }
+        (Method::Get, ["invites"]) => invite::list(database, Some(member.campaign_id())).await,
+        (Method::Post, ["invites"]) => {
+            invite::create(database, member.user_id(), Some(member.campaign_id())).await
+        }
+        (Method::Delete, ["invites", id]) => {
+            invite::cancel(database, Some(member.campaign_id()), id).await
         }
         (Method::Get, ["map"]) => campaign::map(database, member).await,
         (Method::Get, ["lore"]) => Ok(Response::from_json(&member.lore(database).await?)?),

@@ -66,7 +66,7 @@ after(async () => {
 });
 
 beforeEach(async () => {
-  api = { health: connected, me: signedIn };
+  api = { health: connected, me: signedIn, "GET campaigns": (response) => send(response, 200, []) };
   problems = [];
   page = await browser.newPage({ viewport: PHONE, hasTouch: true, reducedMotion: "reduce" });
   page.setDefaultTimeout(10_000);
@@ -88,7 +88,7 @@ async function inspect(name) {
   await page.setViewportSize({ width: 320, height: 568 });
   const { wide, small } = await page.evaluate(() => ({
     wide: document.documentElement.scrollWidth > innerWidth,
-    small: [...document.querySelectorAll("button, .button, input, nav a")]
+    small: [...document.querySelectorAll("button, .button, .row-link, input, textarea, nav a")]
       .filter((element) => Math.min(element.offsetWidth, element.offsetHeight) < 44)
       .map(({ textContent }) => textContent),
   }));
@@ -282,6 +282,117 @@ test("a player creates, copies and cancels invite codes", async () => {
   api["POST invites"] = (response) => response.writeHead(502).end();
   await page.getByRole("button", { name: "Create a code" }).tap();
   await page.getByRole("alert").getByText("The server did not answer.").waitFor();
+  assert.deepEqual(problems, []);
+});
+
+const CAMPAIGN = {
+  id: "war", name: "Ember war", template: "conquest", description: "For the gate.", created_at: 1_798_000_000,
+};
+const MAP = {
+  factions: [{ id: "f", campaign_id: "war", name: "Ashen Concord", colour: "#ffb040" }],
+  systems: [{ id: "s", campaign_id: "war", name: "Embergate", x: 0, y: 0, z: 0 }],
+  planets: [["Cindermaw", "forge", "f"], ["Hoarfall", "ice", null]].map(([name, kind, controller_id], seed) => ({
+    id: name, campaign_id: "war", system_id: "s", controller_id, name, kind, seed, x: 4, y: 0, z: 0, radius: 1,
+  })),
+  routes: [],
+};
+
+/** Puts a campaign into the stand-in. */
+function serveCampaign(campaign = CAMPAIGN) {
+  const players = [{ id: "user", name: "Ansel" }, { id: "other", name: "Bram" }];
+  api["GET campaigns"] = (response) => send(response, 200, [campaign]);
+  api["GET campaigns/war"] = (response) => send(response, 200, { campaign, players });
+  api["GET campaigns/war/map"] = (response) => send(response, 200, MAP);
+}
+
+async function bodyOf(request) {
+  let body = "";
+  for await (const part of request) body += part;
+  return JSON.parse(body);
+}
+
+test("a player starts a campaign and sees what is in it", async () => {
+  await page.goto(address);
+  await page.getByText("You are not in a campaign yet.").waitFor();
+  await inspect("terminal-empty");
+  await page.getByRole("link", { name: "Start a campaign" }).tap();
+  await heading("New campaign", 1).waitFor();
+  await inspect("new-campaign");
+  await page.getByLabel("Name").fill("Ember war");
+  await page.getByLabel("Description").fill("For the gate.");
+  api["POST campaigns"] = (response) => send(response, 400, { code: "invalid", message: "Not that name." });
+  const button = page.getByRole("button", { name: "Start the campaign" });
+  await button.tap();
+  await page.getByRole("alert").getByText("Not that name.").waitFor();
+
+  let sent;
+  api["POST campaigns"] = async (response, request) => {
+    sent = await bodyOf(request);
+    serveCampaign();
+    send(response, 200, CAMPAIGN);
+  };
+  await button.tap();
+  await heading("Ember war", 2).waitFor();
+  assert.deepEqual(sent, { name: "Ember war", description: "For the gate." });
+  await page.getByText("Cindermaw, forge world, held by Ashen Concord").waitFor();
+  await page.getByText("Hoarfall, ice world, unclaimed").waitFor();
+  await page.getByText("Bram").waitFor();
+  await inspect("campaign");
+  await page.getByRole("link", { name: "Terminal" }).tap();
+  await page.getByRole("link", { name: "Ember war" }).waitFor();
+  await inspect("terminal-campaigns");
+  assert.deepEqual(problems, []);
+});
+
+test("a player joins a campaign with a code", async () => {
+  const refused = { code: "not_found", message: "This campaign code does not work." };
+  api["POST join"] = (response) => send(response, 404, refused);
+  await page.goto(address);
+  await page.getByLabel("Campaign code").fill("A1B2");
+  const button = page.getByRole("button", { name: "Join" });
+  await button.tap();
+  await page.getByRole("alert").getByText(refused.message).waitFor();
+  api["POST join"] = async (response, request) => {
+    assert.deepEqual(await bodyOf(request), { code: "A1B2" });
+    serveCampaign();
+    send(response, 200, { campaign_id: "war" });
+  };
+  await button.tap();
+  await heading("Ember war", 2).waitFor();
+  assert.deepEqual(problems, []);
+});
+
+test("the settings send only what changed", async () => {
+  serveCampaign();
+  await page.goto(`${address}/campaigns/war`);
+  await page.getByRole("link", { name: "Settings" }).tap();
+  await heading("Settings", 1).waitFor();
+  assert.equal(await page.getByLabel("Description").inputValue(), "For the gate.");
+  await page.getByLabel("Name").fill("Long war");
+  await inspect("settings");
+  let sent;
+  api["PATCH campaigns/war"] = async (response, request) => {
+    sent = await bodyOf(request);
+    serveCampaign({ ...CAMPAIGN, name: "Long war" });
+    response.writeHead(204).end();
+  };
+  await page.getByRole("button", { name: "Save" }).tap();
+  await heading("Long war", 2).waitFor();
+  assert.deepEqual(sent, { name: "Long war", description: null });
+  assert.deepEqual(problems, []);
+});
+
+test("a campaign has invite codes of its own", async () => {
+  serveCampaign();
+  const code = "A1B2-C3D4-E5F6-G7H8";
+  api["GET campaigns/war/invites"] = (response) => send(response, 200, []);
+  api["POST campaigns/war/invites"] = (response) => send(response, 200, { code, expires_at: 1_900_000_000 });
+  await page.goto(`${address}/campaigns/war`);
+  await page.getByRole("link", { name: "Invite to this campaign" }).tap();
+  await page.getByText("lets one person join this campaign").waitFor();
+  await page.getByRole("button", { name: "Create a code" }).tap();
+  await page.getByText(code).waitFor();
+  await inspect("campaign-invites");
   assert.deepEqual(problems, []);
 });
 

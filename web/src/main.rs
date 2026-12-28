@@ -1,10 +1,12 @@
 //! Mimir's interface, which runs in the browser.
 
 mod api;
+mod campaigns;
 mod components;
 mod invites;
 mod screens;
 
+use campaigns::{Campaign, Create, Settings};
 use components::Load;
 use invites::Invites;
 use leptos::prelude::*;
@@ -75,6 +77,10 @@ fn enter(user: Option<User>) -> impl IntoView {
             <Route path=path!("/map") view=Map />
             <Route path=path!("/codex") view=Codex />
             <Route path=path!("/invites") view=Invites />
+            <Route path=path!("/new-campaign") view=Create />
+            <Route path=path!("/campaigns/:id") view=Campaign />
+            <Route path=path!("/campaigns/:id/invites") view=Invites />
+            <Route path=path!("/campaigns/:id/settings") view=Settings />
             <Route path=path!("/sign-in") view=|| view! { <Redirect path="/" /> } />
         </Routes>
     }
