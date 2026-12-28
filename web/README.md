@@ -40,6 +40,7 @@ Use `Load` for everything that comes from the API, so that no screen forgets the
 The look is an atlas in near-black and off-white:
 
 - **The map is never far.** On a computer it is next to every page. On a phone a campaign opens on its overview, and the map has its own section and fills the screen there. The page of a planet shows that planet on it. It does not run while nobody sees it. Pressing a planet opens its page.
+- **Few names on the map.** A planet shows the emblem of its holder. Its name appears when the mouse or the keyboard points at it, there or in a list, and while the map flies to it. Only the planet of the next game always has its name.
 - **Colour belongs to the factions.** Each has an emblem in its colour, so that colour alone never tells them apart. The emblem follows from the place of the faction in the list.
 - **One main action per page**, as a white button.
 - **Few boxes.** Lines and space divide a page.

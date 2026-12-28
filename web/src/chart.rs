@@ -42,16 +42,17 @@ pub fn Chart() -> impl IntoView {
             let emblem = holder.map(|(index, faction)| (index, faction.colour));
             let name = planet.name.clone();
             let id = planet.id.clone();
-            let next = move || {
+            let next = Memo::new(move |_| {
                 let game = open.next_game.get();
                 game.is_some_and(|game| game.planet_id == id)
-            };
+            });
             view! {
                 <A href=open.address(&format!("/planets/{}", planet.id)) attr:class="spot" attr:style=place
+                    class:next=next
                     class:chosen=move || open.planet.get() == Some(index)
                 >
                     <Emblem of=emblem />
-                    <span>{name}{next().then(|| view! { <b>"Next game"</b> })}</span>
+                    <span>{name}{move || next.get().then(|| view! { <b>"Next game"</b> })}</span>
                 </A>
             }
         });

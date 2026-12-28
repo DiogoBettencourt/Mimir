@@ -9,6 +9,7 @@ use leptos::ev::Custom;
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
 use serde_json::json;
 use wasm_bindgen::{JsCast, JsValue, prelude::wasm_bindgen};
@@ -51,6 +52,8 @@ extern "C" {
     fn set_wars(this: &Map3d, wars: &JsValue) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch, js_name = selectPlanet)]
     fn select_planet(this: &Map3d, index: Option<usize>) -> Result<(), JsValue>;
+    #[wasm_bindgen(method, catch, js_name = pointAt)]
+    fn point_at(this: &Map3d, index: Option<usize>) -> Result<(), JsValue>;
 }
 
 /// Starts the download, so that it is on its way while the campaign loads.
@@ -141,6 +144,11 @@ fn Sky(flat: RwSignal<bool>, visible: Memo<bool>) -> impl IntoView {
                     navigate(&open.address(&format!("/planets/{id}")), Default::default());
                 }
             }
+            Some("pointed") => {
+                let index = field("index").as_f64().map(|index| index as usize);
+                let planet = shown.with_untracked(|shown| shown.get(index?).copied());
+                open.pointed.set(planet);
+            }
             Some("deselected") => navigate(&untrack(|| open.whole_map()), Default::default()),
             Some("failed") => flat.set(true),
             _ => {}
@@ -213,6 +221,17 @@ fn Sky(flat: RwSignal<bool>, visible: Memo<bool>) -> impl IntoView {
             request_animation_frame(measure_names);
         }
     });
+    Effect::new(move |_| {
+        // The one that the map flies to shows its name too.
+        open.planet.track();
+        let pointed = open.pointed.get();
+        let place = shown.with(|shown| shown.iter().position(|index| Some(*index) == pointed));
+        if let Some(map3d) = map3d.get_untracked() {
+            let _ = map3d.point_at(place);
+            // Names have another size than emblems alone, once the page has changed.
+            request_animation_frame(measure_names);
+        }
+    });
     let resized = window_event_listener(leptos::ev::resize, move |_| {
         if let Some(map3d) = map3d.get_untracked() {
             let _ = keep_clear(&map3d);
@@ -228,13 +247,40 @@ fn Sky(flat: RwSignal<bool>, visible: Memo<bool>) -> impl IntoView {
             let next = game.as_ref() == Some(&planet.id);
             let emblem = open.holder(planet);
             let emblem = emblem.map(|(index, faction)| (index, faction.colour));
-            view! { <span class="label"><Emblem of=emblem />{planet.name.clone()}{next.then(|| view! { <b>"Next game"</b> })}</span> }
+            let free = emblem.is_none();
+            let pointed = move || open.pointed.get() == Some(index);
+            let named = move || next || pointed() || open.planet.get() == Some(index);
+            view! {
+                <span class="label" class:free=free class:named=named class:pointed=pointed>
+                    <Emblem of=emblem />
+                    <span>{planet.name.clone()}</span>
+                    {next.then(|| view! { <b>"Next game"</b> })}
+                </span>
+            }
         });
         labels.collect_view()
     };
+    // For the keyboard and for screen readers.
+    let links = move || {
+        let links = shown.get().into_iter().map(|index| {
+            let (id, name) = open.map.with_value(|map| {
+                let planet = &map.planets[index];
+                (planet.id.clone(), planet.name.clone())
+            });
+            view! {
+                <li
+                    on:focusin=move |_| open.pointed.set(Some(index))
+                    on:focusout=move |_| open.pointed.set(None)
+                >
+                    <A href=open.address(&format!("/planets/{id}"))>{name}</A>
+                </li>
+            }
+        });
+        view! { <ul class="unseen" aria-label="Planets on the map">{links.collect_view()}</ul> }
+    };
     view! {
         <div class="sky" class:ready=ready node_ref=place></div>
-        // The pages have links to the planets, for the keyboard and for screen readers.
+        {move || open.planet.get().is_none().then_some(links)}
         <div class="names" aria-hidden="true" node_ref=names>{labels}</div>
         <Show when=move || !ready.get()>
             <p class="wait" role="status">"Loading the map…"</p>
