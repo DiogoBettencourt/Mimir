@@ -64,3 +64,4 @@ pub async fn call_off(database: &D1Database, member: &Member) -> Result<Response
     change::remove(database, member, ChangeKind::NextGame, &game.id).await?;
     Ok(ResponseBuilder::new().with_status(204).empty())
 }
+// Test.
