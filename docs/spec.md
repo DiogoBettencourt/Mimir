@@ -10,7 +10,7 @@ An invite-only web app, open source under the [MIT licence](../LICENSE), for a g
 
 **The games are played on the tabletop, not in Mimir.** After a game, one player records who won and another confirms it. The result becomes part of the story and can change who holds a planet. When a new idea is a move, a choice or a cost that decides how the game goes, it does not belong here.
 
-**Everything that players need for a game will be in Mimir**, also the stats and rules of their teams. Mimir provides the fields, and each player fills in their own team, with the rules in their own words. A team is entered once and used in every campaign. This is [planned](https://github.com/DiogoBettencourt/Mimir/issues/119) and not built yet, and the details are [to be decided](#to-be-decided). Until then, teams keep the link to their KTDash roster.
+**Everything that players need for a game will be in Mimir**, also the stats and rules of their teams. Mimir provides the fields, and each player fills in their own team, with the rules in their own words. A team is entered once and used in every campaign. [Stats and rules](#stats-and-rules) has the details.
 
 Some planned features sit between lore and gameplay. They are listed under [To be decided](#to-be-decided) and should not be built before that.
 
@@ -42,7 +42,7 @@ Free-tier limits to design around:
 
 ## Access
 
-- There is no game master. Every player can edit everything they can see, and nothing needs approval except the result of a battle, which another player confirms.
+- There is no game master. Every player can edit everything they can see, except the [stats and rules](#stats-and-rules) that others filled in, and nothing needs approval except the result of a battle, which another player confirms.
 - Every change is logged with who made it, and any player can undo it.
 - Sign-in uses Discord only, so the app stores no passwords.
 - New accounts need an invite code, which any player can create. Each code admits one account and expires after 30 days. A setup code admits the first account.
@@ -65,8 +65,19 @@ The most important come first.
 
 - A team belongs to a player and fights for a faction. Two teams can fight for the same one, also against each other.
 - A team that takes a planet holds it for its faction.
-- Each team links to its KTDash roster, which stays the place for rules and game values. Mimir does not copy datacards.
+- Each team can link to its KTDash roster. The link goes once its [stats and rules](#stats-and-rules) have proven themselves.
 - Each operative has a history: battles, kills, scars, nicknames and rivalries. A battle report can say who fought and what became of them. The fallen appear on a memorial.
+
+### Stats and rules
+
+- A sheet has the stats and rules of a kind of kill team: its operatives with their wounds, actions, movement, save and weapons, and its abilities, unique actions, weapon rules, ploys and equipment. Each can name the page in the player's book.
+- Players fill it in themselves, in their own words. Mimir ships no rules text, datasheets or art from Games Workshop, and applies none of the rules.
+- Only names are needed, so a sheet can be filled in as games are played.
+- A sheet belongs to a player instead of a campaign. Teams in all of their campaigns can use it.
+- Everyone who shares a campaign with that player can read it, use it for a team there, and copy it. Only the player who filled it in changes it, because it can be in use in campaigns that the others do not know about. This is the one exception to the rule that players can edit everything they see.
+- To save typing, a rule is written once for all operatives or weapons that have it, an operative or a weapon can start as a copy of another one, and a team can start a sheet from the roles of its operatives.
+- An operative of a team is linked to an entry of the sheet. Its name, story and history stay its own.
+- A sheet keeps its last 30 versions, and its player can go back to each of them. A change does not affect games that were played, because those keep no stats.
 
 ### Map
 
@@ -120,7 +131,7 @@ The long-term goal, after everything above works for one system.
 
 ## To be decided
 
-Most of these were planned when Mimir also ran the gameplay. Each could stay, change into something about the story, or go. The mission builder stays, and only the rest of its row is open. The last two rows are newer. That players fill in the stats and rules of their teams is settled, and only the details are open.
+Most of these were planned when Mimir also ran the gameplay. Each could stay, change into something about the story, or go. The mission builder stays, and only the rest of its row is open. The last row is newer.
 
 | Feature | The plan so far |
 | --- | --- |
@@ -130,7 +141,6 @@ Most of these were planned when Mimir also ran the gameplay. Each could stay, ch
 | Winning | Victory conditions, standings and a winner. Campaign templates set them: Conquest, Narrative, Nemesis, Invasion, Relic crusade and Escalation |
 | Missions for the tabletop | A [secret pool](../README.md#secret-pool) of missions, twists, secret objectives and Nemesis plans that the app draws from, a mission library and a generator, next to the [mission builder](#mission-builder). Mission types are assassination, sabotage, rescue, extraction, defence, boarding action and boss fight. A mission sets killzone, deployment zones, objective markers, turn limit, scoring, twists, event cards and consequences |
 | Effects on tabletop games | Planets and events that change the rules of a game played there. This includes events that players write between games. [The proposal](https://github.com/DiogoBettencourt/Mimir/issues/110) is that the writer suggests an effect and another player approves it |
-| Stats and rules of teams | [Players fill in](https://github.com/DiogoBettencourt/Mimir/issues/119) stats, abilities, weapon rules, ploys and equipment. Mimir ships no rules text from Games Workshop. Still open are the fields and how to make filling them in quicker. The links to KTDash go when this is built |
 | Live battle page | [An experiment](https://github.com/DiogoBettencourt/Mimir/issues/117) with a page that both players use at the table. It has the mission, both teams, wounds, the turn and the score, and only keeps what the players tell it |
 
 ## Data and rules
@@ -139,7 +149,7 @@ The records and rules are listed in [`shared`](../shared/README.md), which will 
 
 ## Screens
 
-Sign-in, galaxy map, system view, planet page, codex, chronicle, team, operative, battle report and campaign settings. The mission library and secret pool are [to be decided](#to-be-decided).
+Sign-in, galaxy map, system view, planet page, codex, chronicle, team, operative, stats and rules, battle report and campaign settings. The mission library and secret pool are [to be decided](#to-be-decided).
 
 ## 3D map
 

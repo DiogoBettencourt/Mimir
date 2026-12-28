@@ -4,12 +4,12 @@ Mimir is an invite-only web app for a group of friends who play Kill Team campai
 
 The games themselves are played on the tabletop. Afterwards, players record who won, which becomes part of the story and can change who holds a planet.
 
-> **Status: early prototype.** Only the 3D map in [`map3d`](map3d/README.md), the first [database tables](api/migrations), their types in [`shared`](shared/README.md), a [server](api/README.md) that handles sign-in and invite codes and can start campaigns, let players join them, edit their settings, add kill teams and operatives, plan the next game, record and confirm results, and undo changes, and an [interface](web/README.md) with screens for those and a campaign's 3D map, planets, factions, kill teams and games exist so far. The other setup, deployment and backup steps below describe the planned layout. They start working as each crate lands, and should be corrected here if the code ends up different.
+> **Status: early prototype.** Only the 3D map in [`map3d`](map3d/README.md), the first [database tables](api/migrations), their types in [`shared`](shared/README.md), a [server](api/README.md) that handles sign-in and invite codes and can start campaigns, let players join them, edit their settings, add kill teams and operatives, fill in their stats and rules, plan the next game, record and confirm results, and undo changes, and an [interface](web/README.md) with screens for those and a campaign's 3D map, planets, factions, kill teams and games exist so far. The other setup, deployment and backup steps below describe the planned layout. They start working as each crate lands, and should be corrected here if the code ends up different.
 
 ## What it does
 
 - **Battles:** after a game on the tabletop, one player reports what happened and another confirms it. The battle joins the chronicle, and the planet can change hands.
-- **Teams:** each operative has a history of battles, scars, kills, nicknames and rivalries, and the fallen have a memorial. Each team links to its KTDash roster; Mimir does not copy datacards.
+- **Teams:** each operative has a history of battles, scars, kills, nicknames and rivalries, and the fallen have a memorial. Players fill in the stats and rules of their teams once, in their own words, and have them at hand in every campaign. Mimir ships none.
 - **Map:** a star system with many planets, coloured by the faction that holds them. Each planet opens its story, and a replay shows past borders.
 - **Story:** a codex of planets, factions, characters, relics and events, plus a chronicle of battle reports and written entries. Entries can be public, or private to the author and one other player.
 - **Planet and system builder:** players design their own planets and put them together into a star system. The long-term goal is a galaxy where players hold sectors with their kill teams.
@@ -22,7 +22,7 @@ Out of scope: chat, private messages, in-app diplomacy, scheduling, RSVPs, notif
 
 ### Access
 
-Mimir is built for groups of friends who trust each other, so there is no game master (GM) role. Every player can edit everything they can see: the map, lore, teams, battles and campaign settings. Nothing needs approval, except that another player confirms each battle result.
+Mimir is built for groups of friends who trust each other, so there is no game master (GM) role. Every player can edit everything they can see: the map, lore, teams, battles and campaign settings. Only the stats and rules that a player filled in are theirs to change, and others copy them. Nothing needs approval, except that another player confirms each battle result.
 
 Two things keep this safe and fun:
 
@@ -257,7 +257,8 @@ Mimir is open source, and everyone is welcome to suggest ideas and add features,
 | `map3d` has its own small WebGL2 renderer instead of the Bevy engine | On the test phone it runs at 60 frames per second. A Bevy version ran at 21, below the target of 30. [The comparison](map3d/README.md#why-not-an-engine) has the numbers |
 | Trunk builds `web` | It is the tool the Leptos book uses for client-side rendering |
 | Mimir records the Kill Team games and tells their story, but does not run them | The games are the main focus, and they are played on the tabletop. Rounds, secret orders, downtime, resources and catch-up bonuses were dropped for this |
-| Everything that players need for a game will be in Mimir | Players should not need another app or a book at the table. It is not built yet, so teams keep their KTDash link until it is |
+| Everything that players need for a game will be in Mimir | Players should not need another app or a book at the table. They fill in the stats and rules themselves, in their own words |
+| Stats and rules belong to a player instead of a campaign, and only that player changes them | They are filled in once and used in several campaigns, so a change by someone else could surprise players in a campaign that they do not know about |
 | No GM role; every player can edit everything they can see | Players trust each other, and changes can be undone |
 | Signing in lasts 30 days, then Discord confirms it again | Short enough for a lost phone, and signing in again takes one tap |
 | An invite code admits one account and works for 30 days | A code that leaks lets in one person at most, and a group that meets once a week has time to use it |

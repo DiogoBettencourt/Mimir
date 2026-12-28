@@ -2,11 +2,11 @@
 
 Mimir's interface, written in Rust with [Leptos](https://leptos.dev/) and rendered in the browser. It covers everything except the 3D map, which comes from [`map3d`](../map3d/README.md).
 
-> **Status: started.** Players can sign in, start, join and edit campaigns, and invite others. A campaign shows its map in 3D, next to its pages or on a phone in a section of its own: an overview, its planets, its factions, its kill teams with their operatives, and its players. Players can plan the next game between two kill teams, which leads the overview and starts a fight on the map. Afterwards they record who won, and another player confirms it. Written stories have no screens, because the API cannot save them yet.
+> **Status: started.** Players can sign in, start, join and edit campaigns, and invite others. A campaign shows its map in 3D, next to its pages or on a phone in a section of its own: an overview, its planets, its factions, its kill teams with their operatives, and its players. Outside a campaign, players fill in the stats and rules of their kill teams, which then show on the pages of the teams and operatives that use them. Players can plan the next game between two kill teams, which leads the overview and starts a fight on the map. Afterwards they record who won, and another player confirms it. Written stories have no screens, because the API cannot save them yet.
 
 ## Screens
 
-Sign-in, galaxy map, system view, planet page, codex, chronicle, team, operative, battle report and campaign settings. A mission library and secret pool are [to be decided](../docs/spec.md#to-be-decided).
+Sign-in, galaxy map, system view, planet page, codex, chronicle, team, operative, stats and rules, battle report and campaign settings. A mission library and secret pool are [to be decided](../docs/spec.md#to-be-decided).
 
 ## How it is built up
 
@@ -20,6 +20,8 @@ Sign-in, galaxy map, system view, planet page, codex, chronicle, team, operative
 | `game.rs` | The next game: planning it, changing it and calling it off |
 | `games.rs` | The games that were played: recording, confirming and correcting them, their pages, and the latest ones on the overview and under the map |
 | `teams.rs` | The kill teams and their operatives: their pages, and adding and editing them |
+| `sheets.rs` | The sheets with the stats and rules of kill teams: the list, their pages, and earlier versions. Teams and operatives show parts of them too |
+| `sheet_form.rs` | Filling in a sheet: the forms for an operative with its weapons, and for a rule |
 | `space.rs` | The 3D map with the names on it. The page that is open decides which planet it shows |
 | `chart.rs` | The flat map, for devices that cannot show the 3D map |
 | `players.rs` | The players of a campaign and its invite codes |
@@ -47,6 +49,7 @@ The look is an atlas in near-black and off-white:
 - **One main action per page**, as a white button.
 - **Few boxes.** Lines and space divide a page.
 - **Nothing that leads nowhere.** A section appears in the navigation once it does something, and nothing on the screen is made up.
+- **Own words for rules.** Fields for rules ask players to write in their own words, and no example or placeholder comes from a real rulebook.
 - **Plain words.** Say "Campaigns", not "Terminal".
 
 Browsers block audio until the user interacts with the page, so start sound only after a tap or click.
@@ -75,7 +78,7 @@ On 28 December 2026, the app took 2,079 kB, of which 2,005 kB is WebAssembly (63
 
 ## Test
 
-The browser test opens the [built app](#build) in Chrome, with a stand-in for the API. It checks, on a phone and a wide screen, the navigation, the map in 3D and flat, the pages of planets, factions, kill teams and operatives, planning, recording and confirming a game, the history of operatives, signing in and out, invite codes, campaigns, the loading, empty and error states, contrast and labels with [axe](https://github.com/dequelabs/axe-core), the keyboard focus, and that everything fits a small phone:
+The browser test opens the [built app](#build) in Chrome, with a stand-in for the API. It checks, on a phone and a wide screen, the navigation, the map in 3D and flat, the pages of planets, factions, kill teams and operatives, planning, recording and confirming a game, the history of operatives, filling in the stats and rules of a kill team, signing in and out, invite codes, campaigns, the loading, empty and error states, contrast and labels with [axe](https://github.com/dequelabs/axe-core), the keyboard focus, and that everything fits a small phone:
 
 ```sh
 cd web/browser-test
