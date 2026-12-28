@@ -3,8 +3,8 @@
 use gloo_net::http::{Request, Response};
 use serde::de::DeserializeOwned;
 use shared::{
-    ApiError, Campaign, CampaignDetails, CampaignEdit, CampaignMap, ErrorCode, JoinRequest, Joined,
-    NewCampaign, NewInvite, OpenInvite, User,
+    ApiError, Campaign, CampaignDetails, CampaignEdit, CampaignMap, ErrorCode, GamePlan,
+    JoinRequest, Joined, NewCampaign, NewInvite, OpenInvite, User,
 };
 
 /// Why a request has no result.
@@ -105,4 +105,15 @@ pub async fn edit_campaign(id: &str, edit: &CampaignEdit) -> Result<(), Problem>
 pub async fn join(code: &str) -> Result<Joined, Problem> {
     let code = code.to_owned();
     read(Request::post("/api/join").json(&JoinRequest { code })).await
+}
+
+/// Plans the next game of a campaign, or changes the plan.
+pub async fn plan_game(campaign: &str, plan: &GamePlan) -> Result<(), Problem> {
+    let address = format!("/api/campaigns/{campaign}/next-game");
+    send(Request::put(&address).json(plan)).await.map(|_| ())
+}
+
+pub async fn call_off_game(campaign: &str) -> Result<(), Problem> {
+    let address = format!("/api/campaigns/{campaign}/next-game");
+    send(Request::delete(&address).build()).await.map(|_| ())
 }

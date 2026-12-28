@@ -2,6 +2,7 @@
 
 use crate::campaign::Open;
 use crate::components::Emblem;
+use crate::game::sides;
 use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::use_params_map;
@@ -99,6 +100,9 @@ pub fn Planet() -> impl IntoView {
             .into_any(),
             None => "Nobody".into_any(),
         };
+        let game = open.next_game.get();
+        let game = game.filter(|game| game.planet_id == planet.id);
+        let plan = open.address(&format!("/next-game?planet={}", planet.id));
         let others = map.planets.iter().filter(|other| {
             other.id != planet.id
                 && planet.controller_id.is_some()
@@ -109,6 +113,14 @@ pub fn Planet() -> impl IntoView {
             <article>
                 <p class="kind"><Emblem of=emblem />{about(open, &planet)}</p>
                 <h1>{planet.name.clone()}</h1>
+                {match game {
+                    Some(game) => view! {
+                        <p class="lead">{format!("The next game is here: {}.", sides(open, &game))}</p>
+                    }.into_any(),
+                    None => view! {
+                        <div class="doit"><A href=plan attr:class="button quiet">"Plan the next game here"</A></div>
+                    }.into_any(),
+                }}
                 <dl class="facts">
                     <div><dt>"Held by"</dt><dd>{held_by}</dd></div>
                     <div><dt>"Kind"</dt><dd>{planet.kind.label()}</dd></div>

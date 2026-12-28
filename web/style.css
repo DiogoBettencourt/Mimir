@@ -52,7 +52,7 @@ button:disabled { opacity: .6; cursor: default; }
 form { display: grid; justify-items: start; gap: 22px; margin-top: 28px; }
 .field { display: grid; gap: 6px; width: 100%; max-width: 560px; }
 label { font-weight: 600; }
-input, textarea {
+input, textarea, select {
   width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid #847a6f; border-radius: 3px;
   background: var(--ground); color: inherit; font: inherit;
 }
@@ -123,6 +123,9 @@ h1 ~ .kind { margin: 18px 0 0; }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 18px; margin-top: 26px; padding: 22px 0 0; border-top: 1px solid var(--line); }
 .facts dt { color: var(--dim); font-size: 14px; }
 .facts dd { font-weight: 600; }
+.kind:has(> a) { display: block; }
+.kind a { color: var(--ink); text-underline-offset: 4px; }
+.fighters { margin-top: 24px; }
 .facts a { color: inherit; text-decoration-color: var(--dim); text-decoration-thickness: 1px; text-underline-offset: 4px; }
 
 /* The 3D map. */
@@ -138,6 +141,10 @@ h1 ~ .kind { margin: 18px 0 0; }
   color: #e9e6e1; font: 500 13px/1.2 Cinzel, Georgia, serif; letter-spacing: .03em; text-shadow: 0 0 6px #000, 0 0 2px #000;
 }
 .label .emblem { display: inline-block; width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; filter: drop-shadow(0 0 3px #000); }
+.label b, .spot b {
+  display: block; width: max-content; margin: 4px auto 0; padding: 3px 9px; border-radius: 1px; background: #8f1d18; color: #fbeedb;
+  font: 700 12px/1.2 Figtree, sans-serif; letter-spacing: 0; text-shadow: none;
+}
 .wait { position: absolute; inset: auto 0 45%; color: var(--dim); text-align: center; animation: appear .3s .25s both; }
 
 /* The flat map. */

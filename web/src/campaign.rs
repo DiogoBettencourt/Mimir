@@ -3,6 +3,7 @@
 use crate::api::{self, Problem};
 use crate::campaigns::Fields;
 use crate::components::{BACK, Emblem, Icon, Load, Sending, ToAccount, set_title};
+use crate::game::Next;
 use crate::planets::{count, holdings};
 use crate::space::{self, Space};
 use leptos::ev::SubmitEvent;
@@ -10,7 +11,7 @@ use leptos::html;
 use leptos::prelude::*;
 use leptos_router::components::{A, Outlet};
 use leptos_router::hooks::{use_location, use_params_map};
-use shared::{CampaignDetails, CampaignEdit, CampaignMap, Faction, Planet};
+use shared::{CampaignDetails, CampaignEdit, CampaignMap, Faction, NextGame, Planet};
 
 // Drawings of the sections: a house, a planet on its orbit, two people, and sliders.
 const HOME: &str = "M4 11 12 4l8 7v9h-5v-6H9v6H4z";
@@ -27,6 +28,7 @@ pub struct Open {
     pub planet: Memo<Option<usize>>,
     /// The star system of that planet, or else the first one.
     pub system: Memo<Option<String>>,
+    pub next_game: Memo<Option<NextGame>>,
 }
 
 impl Open {
@@ -86,11 +88,14 @@ fn open((details, map): (CampaignDetails, CampaignMap)) -> impl IntoView {
             None => map.systems.first().map(|system| system.id.clone()),
         })
     });
+    let details = RwSignal::new(details);
+    let next_game = Memo::new(move |_| details.with(|details| details.next_game.clone()));
     let open = Open {
-        details: RwSignal::new(details),
+        details,
         map,
         planet,
         system,
+        next_game,
     };
     provide_context(open);
 
@@ -129,11 +134,12 @@ fn open((details, map): (CampaignDetails, CampaignMap)) -> impl IntoView {
     }
 }
 
-/// What the campaign is about, and who holds what.
+/// The next game, what the campaign is about, and who holds what.
 #[component]
 pub fn Overview() -> impl IntoView {
     let open = expect_context::<Open>();
     Effect::new(move |_| open.set_title("Overview"));
+    let name = move || open.details.with(|details| details.campaign.name.clone());
     let map = open.map.get_value();
     let factions = map.factions.iter().enumerate().map(|(index, faction)| {
         let emblem = Some((index, faction.colour.clone()));
@@ -158,12 +164,23 @@ pub fn Overview() -> impl IntoView {
     });
     view! {
         <article>
-            <h1>{move || open.details.with(|details| details.campaign.name.clone())}</h1>
+            {move || match open.next_game.get() {
+                Some(game) => view! {
+                    <Next game />
+                    <h2>{name}</h2>
+                }.into_any(),
+                None => view! { <h1>{name}</h1> }.into_any(),
+            }}
             {move || {
                 let text = open.details.with(|details| details.campaign.description.clone());
                 (!text.is_empty()).then(|| view! { <p class="lead written">{text}</p> })
             }}
             <p class="kind">{format!("{} and {}", count(map.planets.len(), "planet"), count(map.factions.len(), "faction"))}</p>
+            {move || open.next_game.get().is_none().then(|| view! {
+                <div class="doit">
+                    <A href=open.address("/next-game") attr:class="button main">"Plan the next game"</A>
+                </div>
+            })}
             <h2>"Who holds what"</h2>
             <ul>
                 {factions}

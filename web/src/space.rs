@@ -3,12 +3,14 @@
 use crate::campaign::Open;
 use crate::chart::Chart;
 use crate::components::Emblem;
+use crate::game::fighters;
 use js_sys::Reflect;
 use leptos::ev::Custom;
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::hooks::use_navigate;
+use serde_json::json;
 use wasm_bindgen::{JsCast, JsValue, prelude::wasm_bindgen};
 use wasm_bindgen_futures::JsFuture;
 
@@ -43,6 +45,8 @@ extern "C" {
         bottom: f32,
         left: f32,
     ) -> Result<(), JsValue>;
+    #[wasm_bindgen(method, catch, js_name = setWars)]
+    fn set_wars(this: &Map3d, wars: &JsValue) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch, js_name = selectPlanet)]
     fn select_planet(this: &Map3d, index: Option<usize>) -> Result<(), JsValue>;
 }
@@ -84,6 +88,20 @@ fn Sky(flat: RwSignal<bool>) -> impl IntoView {
     let focus = move || {
         let planet = open.planet.get()?;
         shown.with(|shown| shown.iter().position(|index| *index == planet))
+    };
+
+    // Both sides fight over the planet of the next game, until there is another plan.
+    let wars = move || {
+        let wars = open.next_game.get().and_then(|game| {
+            let index = open.map.with_value(|map| {
+                let mut planets = map.planets.iter();
+                planets.position(|planet| planet.id == game.planet_id)
+            })?;
+            let planet = shown.with(|shown| shown.iter().position(|one| *one == index))?;
+            let colours = fighters(open, &game).map(|(_, faction)| faction.colour);
+            Some(json!([{ "planet": planet, "colours": colours }]).to_string())
+        });
+        js_sys::JSON::parse(wars.as_deref().unwrap_or("[]")).unwrap_or_default()
     };
 
     let measure_names = move || {
@@ -159,6 +177,7 @@ fn Sky(flat: RwSignal<bool>) -> impl IntoView {
             map3d.open(&place, &map, system.unwrap_or_default(), wants_calm())?;
             map3d.set_names(&names)?;
             keep_clear(&map3d)?;
+            map3d.set_wars(&untrack(wars))?;
             map3d.select_planet(untrack(focus))
         };
         if start().is_err() {
@@ -171,6 +190,14 @@ fn Sky(flat: RwSignal<bool>) -> impl IntoView {
             let _ = map3d.select_planet(focus);
         }
     });
+    Effect::new(move |_| {
+        let wars = wars();
+        if let Some(map3d) = map3d.get_untracked() {
+            let _ = map3d.set_wars(&wars);
+            // The name of the planet says it too, once the page has changed.
+            request_animation_frame(measure_names);
+        }
+    });
     let resized = window_event_listener(leptos::ev::resize, move |_| {
         if let Some(map3d) = map3d.get_untracked() {
             let _ = keep_clear(&map3d);
@@ -180,11 +207,13 @@ fn Sky(flat: RwSignal<bool>) -> impl IntoView {
     let labels = move || {
         let map = open.map.get_value();
         let shown = shown.get();
+        let game = open.next_game.get().map(|game| game.planet_id);
         let labels = shown.into_iter().map(|index| {
             let planet = &map.planets[index];
+            let next = game.as_ref() == Some(&planet.id);
             let emblem = open.holder(planet);
             let emblem = emblem.map(|(index, faction)| (index, faction.colour));
-            view! { <span class="label"><Emblem of=emblem />{planet.name.clone()}</span> }
+            view! { <span class="label"><Emblem of=emblem />{planet.name.clone()}{next.then(|| view! { <b>"Next game"</b> })}</span> }
         });
         labels.collect_view()
     };
