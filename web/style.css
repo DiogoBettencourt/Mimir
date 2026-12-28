@@ -144,6 +144,12 @@ legend { margin-bottom: 6px; padding: 0; font-weight: 600; }
 .choice input { flex: none; width: 22px; min-height: 22px; height: 22px; margin: 0; padding: 0; accent-color: var(--ink); }
 .choice .emblem { font-size: 24px; }
 
+.deeds { display: grid; grid-template-columns: 90px 1fr; gap: 12px; padding: 4px 0 18px 34px; }
+.deeds label { display: grid; gap: 4px; font-size: 14px; }
+.deeds .broad { grid-column: 1 / -1; }
+form details { width: 100%; }
+details fieldset { margin-top: 14px; }
+
 /* The latest games, under the map where there is room. The overview lists them everywhere else. */
 .time { grid-area: 3 / 1; z-index: 2; padding: 26px var(--side) 24px; background: linear-gradient(0deg, rgb(11 10 10 / 85%), transparent); pointer-events: none; }
 .time p { padding-bottom: 12px; border-bottom: 2px solid #4a4540; color: var(--dim); font: 500 17px/1.05 var(--serif); }
