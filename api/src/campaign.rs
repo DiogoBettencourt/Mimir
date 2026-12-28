@@ -3,7 +3,7 @@
 use crate::access::Member;
 use crate::change::{self, Row};
 use crate::error::{Error, Result, invalid, not_found};
-use crate::game::NEXT_GAME;
+use crate::game::{BATTLES, NEXT_GAME};
 use crate::{now, secret};
 use serde::Serialize;
 use shared::{
@@ -28,13 +28,14 @@ pub async fn list(database: &D1Database, user: &User) -> Result<Response> {
     Ok(Response::from_json(&campaigns)?)
 }
 
-/// A campaign with its players and its next game.
+/// A campaign with its players, its next game and the games that were played.
 pub async fn details(database: &D1Database, member: &Member) -> Result<Response> {
     let queries = [
         "SELECT * FROM campaigns WHERE id = ?1",
         "SELECT users.id, users.name FROM memberships JOIN users ON users.id = memberships.user_id
          WHERE memberships.campaign_id = ?1 ORDER BY users.name, users.id",
         NEXT_GAME,
+        BATTLES,
     ];
     let statements = queries.map(|sql| member.query(database, sql));
     let statements = statements.into_iter().collect::<worker::Result<_>>()?;
@@ -42,10 +43,12 @@ pub async fn details(database: &D1Database, member: &Member) -> Result<Response>
     let campaign = found[0].results()?.pop().ok_or_else(not_found)?;
     let players = found[1].results()?;
     let next_game = found[2].results()?.pop();
+    let battles = found[3].results()?;
     Ok(Response::from_json(&CampaignDetails {
         campaign,
         players,
         next_game,
+        battles,
     })?)
 }
 

@@ -114,6 +114,15 @@ async fn for_member(
         }
         (Method::Put, ["next-game"]) => game::plan(request, database, member).await,
         (Method::Delete, ["next-game"]) => game::call_off(database, member).await,
+        (Method::Post, ["battles"]) => game::report(request, database, member).await,
+        (Method::Put, ["battles", id]) => game::correct(request, database, member, id).await,
+        (Method::Delete, ["battles", id]) => game::withdraw(database, member, id).await,
+        (Method::Put, ["battles", id, "confirmation"]) => {
+            game::confirm(request, database, member, id).await
+        }
+        (Method::Delete, ["battles", id, "confirmation"]) => {
+            game::unconfirm(database, member, id).await
+        }
         (Method::Get, ["map"]) => campaign::map(database, member).await,
         (Method::Get, ["lore"]) => Ok(Response::from_json(&member.lore(database).await?)?),
         (Method::Get, ["lore", id]) => Ok(Response::from_json(
