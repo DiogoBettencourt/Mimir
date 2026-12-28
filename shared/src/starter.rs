@@ -67,6 +67,7 @@ pub fn starter_map<E>(
             campaign_id: campaign_id.to_owned(),
             system_id: system_id.clone(),
             controller_id: holder.map(|faction| map.factions[faction].id.clone()),
+            holding_team_id: None,
             name: name.to_owned(),
             kind,
             seed,

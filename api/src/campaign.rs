@@ -101,7 +101,7 @@ pub async fn create(request: &mut Request, database: &D1Database, user: &User) -
         insert(
             database,
             "planets",
-            "id, campaign_id, system_id, controller_id, name, kind, seed, x, y, z, radius",
+            "id, campaign_id, system_id, controller_id, holding_team_id, name, kind, seed, x, y, z, radius",
             &map.planets,
         )?,
         insert(

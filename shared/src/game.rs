@@ -6,20 +6,24 @@ pub struct NextGame {
     pub id: String,
     pub campaign_id: String,
     pub planet_id: String,
-    /// The two factions that fight. They are never the same, and their order means nothing.
+    /// The factions of the two sides, whose order means nothing. Both can be the same.
     pub side_a_id: String,
     pub side_b_id: String,
+    /// The kill teams, or none if the game was planned before there were teams.
+    pub team_a_id: Option<String>,
+    pub team_b_id: Option<String>,
 }
 
 /// What players decide about the next game.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GamePlan {
     pub planet_id: String,
-    pub side_a_id: String,
-    pub side_b_id: String,
+    /// The two kill teams that fight.
+    pub team_a_id: String,
+    pub team_b_id: String,
 }
 
-/// How a game ended. It names a side and not who that was, so that it also fits kill teams.
+/// How a game ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
@@ -35,11 +39,14 @@ pub struct Battle {
     pub id: String,
     pub campaign_id: String,
     pub planet_id: String,
-    /// The two factions that fought. Their order only matters for the outcome.
+    /// The factions of the two sides. Their order only matters for the outcome.
     pub side_a_id: String,
     pub side_b_id: String,
+    /// The kill teams, or none if the game was played before there were teams.
+    pub team_a_id: Option<String>,
+    pub team_b_id: Option<String>,
     pub outcome: Outcome,
-    /// The faction that took the planet with this game, if one did.
+    /// The faction of the winner, if the winner took the planet with this game.
     pub new_holder_id: Option<String>,
     pub story: String,
     /// Who reported it, or corrected the report last.
@@ -59,11 +66,20 @@ impl Battle {
         !self.is_confirmed() && self.reported_by_id != user_id
     }
 
-    /// The winner and the loser, unless it was a draw.
+    /// The factions of the winner and the loser, unless it was a draw.
     pub fn winner_and_loser(&self) -> Option<(&str, &str)> {
         match self.outcome {
             Outcome::SideA => Some((&self.side_a_id, &self.side_b_id)),
             Outcome::SideB => Some((&self.side_b_id, &self.side_a_id)),
+            Outcome::Draw => None,
+        }
+    }
+
+    /// The kill team that won, if one did.
+    pub fn winning_team(&self) -> Option<&str> {
+        match self.outcome {
+            Outcome::SideA => self.team_a_id.as_deref(),
+            Outcome::SideB => self.team_b_id.as_deref(),
             Outcome::Draw => None,
         }
     }
@@ -73,8 +89,9 @@ impl Battle {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BattleReport {
     pub planet_id: String,
-    pub side_a_id: String,
-    pub side_b_id: String,
+    /// The two kill teams that fought.
+    pub team_a_id: String,
+    pub team_b_id: String,
     pub outcome: Outcome,
     /// Whether the winner holds the planet now.
     pub takes_planet: bool,
@@ -86,11 +103,11 @@ impl BattleReport {
     /// How many letters the story can have.
     pub const LONGEST_STORY: usize = 5000;
 
-    /// What is wrong with the report, for the player to read. Whether the planet and the factions
+    /// What is wrong with the report, for the player to read. Whether the planet and the teams
     /// exist is for the server to find out.
     pub fn problem(&self) -> Option<&'static str> {
-        if self.side_a_id == self.side_b_id {
-            return Some("Choose two different factions.");
+        if self.team_a_id == self.team_b_id {
+            return Some("Choose two different kill teams.");
         }
         if self.takes_planet && self.outcome == Outcome::Draw {
             return Some("Nobody takes a planet with a draw.");
@@ -101,11 +118,12 @@ impl BattleReport {
         None
     }
 
-    /// Who takes the planet, if it is not already theirs.
+    /// The kill team that takes the planet, if it is not already the one that holds it. It can take
+    /// a planet from another team of its own faction.
     pub fn new_holder(&self, holder: Option<&str>) -> Option<&str> {
         let winner = match self.outcome {
-            Outcome::SideA => &self.side_a_id,
-            Outcome::SideB => &self.side_b_id,
+            Outcome::SideA => &self.team_a_id,
+            Outcome::SideB => &self.team_b_id,
             Outcome::Draw => return None,
         };
         (self.takes_planet && holder != Some(winner)).then_some(winner)
@@ -125,8 +143,8 @@ mod tests {
     fn report(outcome: Outcome) -> BattleReport {
         BattleReport {
             planet_id: "planet".into(),
-            side_a_id: "one".into(),
-            side_b_id: "other".into(),
+            team_a_id: "one".into(),
+            team_b_id: "other".into(),
             outcome,
             takes_planet: outcome != Outcome::Draw,
             story: String::new(),
@@ -140,6 +158,8 @@ mod tests {
             planet_id: "planet".into(),
             side_a_id: "one".into(),
             side_b_id: "other".into(),
+            team_a_id: Some("one team".into()),
+            team_b_id: Some("other team".into()),
             outcome,
             new_holder_id: None,
             story: String::new(),
@@ -174,6 +194,10 @@ mod tests {
         assert_eq!(sides(Outcome::SideA), pair("one", "other"));
         assert_eq!(sides(Outcome::SideB), pair("other", "one"));
         assert_eq!(sides(Outcome::Draw), None);
+        let team = |outcome| battle(outcome).winning_team().map(str::to_owned);
+        assert_eq!(team(Outcome::SideA).as_deref(), Some("one team"));
+        assert_eq!(team(Outcome::SideB).as_deref(), Some("other team"));
+        assert_eq!(team(Outcome::Draw), None);
     }
 
     #[test]
@@ -196,7 +220,7 @@ mod tests {
         assert_eq!(report(Outcome::Draw).problem(), None);
         let wrong = [
             BattleReport {
-                side_b_id: "one".into(),
+                team_b_id: "one".into(),
                 ..report(Outcome::SideA)
             },
             BattleReport {
@@ -221,6 +245,8 @@ mod tests {
             planet_id: "planet".into(),
             side_a_id: "other".into(),
             side_b_id: "third".into(),
+            team_a_id: None,
+            team_b_id: None,
         };
         assert!(report(Outcome::Draw).ends(&plan));
         let elsewhere = NextGame {
