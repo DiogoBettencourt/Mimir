@@ -574,7 +574,7 @@ test("a player fills a kill team with operatives, and writes about them", async 
   };
   await page.getByRole("button", { name: "Save" }).tap();
   await heading("Vesna “Wick”", 1).waitFor();
-  assert.deepEqual(edit, { name: "Vesna", nickname: "Wick", role: "Sniper", story: "She never sleeps." });
+  assert.deepEqual(edit, { name: "Vesna", nickname: "Wick", role: "Sniper", story: "She never sleeps.", profile_id: null });
   await page.getByText("She never sleeps.").waitFor();
   await inspect("operative");
 
