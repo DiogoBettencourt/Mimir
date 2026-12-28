@@ -480,11 +480,22 @@ test("a player records the planned game, which ends the plan", async () => {
     sent = await bodyOf(request);
     const { takes_planet, ...rest } = sent;
     const mine = battle({ ...rest, reported_by_id: "user" });
-    serveCampaign(CAMPAIGN, null, [mine]);
+    api["GET campaigns/war"] = (response) => response.writeHead(502).end();
     send(response, 200, mine);
   };
   await button.tap();
+  // It is saved, but the campaign did not load. Another try must not record it twice.
+  await page.waitForFunction(() => document.querySelector("form .wrong") && !document.querySelector("form .main").disabled);
+  let again = 0;
+  api["POST campaigns/war/battles"] = (response) => { again += 1; response.writeHead(502).end(); };
+  api["PUT campaigns/war/battles/battle"] = (response) => {
+    const { takes_planet, ...rest } = sent;
+    serveCampaign(CAMPAIGN, null, [battle({ ...rest, reported_by_id: "user" })]);
+    response.writeHead(204).end();
+  };
+  await button.tap();
   await page.getByText("This counts once another player confirms it.").waitFor();
+  assert.equal(again, 0);
   assert.deepEqual(sent, {
     planet_id: plan.planet_id, side_a_id: plan.side_a_id, side_b_id: plan.side_b_id,
     outcome: challenger === "Lantern Host" ? "side_a" : "side_b", takes_planet: true, story: "The lamps went out.",

@@ -367,8 +367,10 @@ pub fn Record() -> impl IntoView {
     let takes = RwSignal::new(takes);
     let story = before.as_ref().map(|battle| battle.story.clone());
     let story = RwSignal::new(story.unwrap_or_default());
-    let corrected = before.map(|battle| battle.id);
-    let is_new = corrected.is_none();
+    let is_new = before.is_none();
+    // The report that is on the server already. If the campaign does not load after a new one
+    // is saved, pressing the button again must not record the game twice.
+    let saved = StoredValue::new(before.map(|battle| battle.id));
 
     let report = move || {
         let outcome = outcome.get()?;
@@ -388,14 +390,18 @@ pub fn Record() -> impl IntoView {
         let Some(report) = untrack(report) else {
             return;
         };
-        let (navigate, corrected) = (navigate.clone(), corrected.clone());
+        let navigate = navigate.clone();
         let done = async move {
-            let id = match corrected {
+            let id = match saved.get_value() {
                 Some(id) => {
                     api::correct_battle(&open.id(), &id, &report).await?;
                     id
                 }
-                None => api::report_battle(&open.id(), &report).await?.id,
+                None => {
+                    let id = api::report_battle(&open.id(), &report).await?.id;
+                    saved.try_set_value(Some(id.clone()));
+                    id
+                }
             };
             Ok((id, open.load().await?))
         };
