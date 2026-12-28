@@ -16,26 +16,27 @@ const FACTIONS: [(&str, &str); 4] = [
 
 const SYSTEM: &str = "The Crownless";
 
-/// Name, kind, seed, orbit, radius, and the place in `FACTIONS` of the holder.
+/// Name, kind, seed, place, radius, and the number in `FACTIONS` of the holder.
 type StarterPlanet = (&'static str, PlanetKind, u32, [f32; 3], f32, Option<usize>);
 
-/// From the star outwards. An orbit is the distance from the star, and in degrees, the angle
-/// around it and how far the planet lies above or below the others. The seed also decides which of
+/// From the star outwards. A place is the distance from the star, and in degrees, the angle around
+/// it and how far the planet lies above or below the others. On the 3D map, planets start there and
+/// follow their orbits, which are far enough apart that no planet touches another. The seed also decides which of
 /// the looks of its kind a planet has on the 3D map.
 #[rustfmt::skip]
 const PLANETS: [StarterPlanet; 12] = [
-    ("Anvil Mourn", Forge, 2031, [5.6, 52.0, 2.0], 1.18, None),
-    ("Nine Spires", Hive, 117, [7.2, 196.0, -3.0], 1.39, None),
-    ("Kingswaste", Desert, 234, [8.9, 322.0, 3.0], 1.34, None),
-    ("Glasswater", Death, 319, [10.6, 128.0, -2.0], 1.61, None),
-    ("Cindermaw", Forge, 472, [12.3, 256.0, 3.0], 1.49, Some(0)),
-    ("Vesper Hold", Hive, 2586, [13.2, 50.0, -2.0], 1.92, Some(1)),
-    ("Saltgrave", Desert, 2638, [15.4, 168.0, 2.0], 1.55, Some(2)),
-    ("Mirefast", Death, 2775, [16.4, 288.0, -3.0], 1.80, Some(3)),
-    ("Hoarfall", Ice, 841, [16.6, 98.0, 2.0], 2.17, Some(3)),
-    ("Lowstack", Hive, 4913, [18.4, 222.0, -2.0], 1.74, Some(2)),
-    ("Greenshroud", Death, 5027, [19.6, 12.0, 2.0], 1.98, Some(1)),
-    ("Last Rime", Ice, 3136, [21.0, 142.0, -2.0], 1.80, Some(0)),
+    ("Anvil Mourn", Forge, 2031, [3.3, 52.0, 2.0], 0.73, None),
+    ("Nine Spires", Hive, 117, [5.3, 196.0, -3.0], 0.86, None),
+    ("Kingswaste", Desert, 234, [7.9, 322.0, 3.0], 0.83, None),
+    ("Glasswater", Death, 319, [9.0, 128.0, -2.0], 1.00, None),
+    ("Cindermaw", Forge, 472, [12.1, 256.0, 3.0], 0.92, Some(0)),
+    ("Vesper Hold", Hive, 2586, [13.8, 50.0, -2.0], 1.19, Some(1)),
+    ("Saltgrave", Desert, 2638, [15.9, 168.0, 2.0], 0.96, Some(2)),
+    ("Mirefast", Death, 2775, [20.0, 288.0, -3.0], 1.12, Some(3)),
+    ("Hoarfall", Ice, 841, [20.4, 98.0, 2.0], 1.35, Some(3)),
+    ("Lowstack", Hive, 4913, [25.0, 222.0, -2.0], 1.08, Some(2)),
+    ("Greenshroud", Death, 5027, [27.0, 12.0, 2.0], 1.23, Some(1)),
+    ("Last Rime", Ice, 3136, [29.5, 142.0, -2.0], 1.12, Some(0)),
 ];
 
 /// The map for a new campaign. Everything gets an ID from `new_id`.
@@ -126,7 +127,7 @@ mod tests {
             let distances: Vec<_> = held.map(from_the_star).collect();
             assert_eq!(distances.len(), 2);
             let average = distances.iter().sum::<f32>() / 2.0;
-            assert!((average - 16.6).abs() < 0.5, "{}: {average}", faction.name);
+            assert!((average - 20.5).abs() < 0.5, "{}: {average}", faction.name);
         }
     }
 

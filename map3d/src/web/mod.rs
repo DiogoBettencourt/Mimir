@@ -85,6 +85,8 @@ struct Names {
     sizes: Vec<Vec2>,
     /// Where they are now.
     places: Vec<Option<Vec2>>,
+    /// On which side of their planets they were last.
+    sides: Vec<Option<usize>>,
 }
 
 #[derive(Default)]
@@ -397,6 +399,7 @@ impl App {
             list,
             sizes,
             places,
+            sides,
         } = &mut self.names;
         if sizes.is_empty() {
             let size = |name: &HtmlElement| {
@@ -412,6 +415,7 @@ impl App {
                 &self.map.bodies,
                 sizes,
                 self.map.next(),
+                sides,
                 &self.map.camera(),
                 self.map.screen(),
             ),

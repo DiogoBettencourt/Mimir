@@ -250,11 +250,13 @@ impl Renderer {
             choose(&self.orbit_program);
             for (index, body) in map.bodies.iter().enumerate() {
                 let next = if map.next() == Some(index) { 1.0 } else { 0.0 };
+                let [middle, here, ahead] = body.orbit.from(body.angle);
                 self.orbit_program.set(
                     gl,
                     &[
-                        ("one", Value::Three(body.position)),
-                        ("two", Value::Three(body.quarter)),
+                        ("middle", Value::Three(middle)),
+                        ("one", Value::Three(here)),
+                        ("two", Value::Three(ahead)),
                         ("fade", Value::One(far)),
                         ("next", Value::One(next)),
                     ],

@@ -9,6 +9,7 @@ pub mod hull;
 pub mod look;
 pub mod map;
 pub mod names;
+pub mod orbit;
 pub mod pace;
 pub mod scene;
 

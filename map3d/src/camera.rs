@@ -8,8 +8,8 @@ use crate::scene::Body;
 
 /// How far the view is zoomed in: 1 divided by the tangent of half the angle that it covers.
 const LENS: f32 = 2.6;
-/// The middle of the overview. The near side looks larger, so this is not the star.
-const MIDDLE: Vec3 = Vec3::new(0.4, 0.0, 1.2);
+/// The distances that the overview can have.
+const OVERVIEW: (f32, f32) = (20.0, 260.0);
 /// Seconds that a flight takes.
 const FLIGHT: f32 = 1.7;
 /// Closer than this, or than one planet in view, only that planet matters. From `FAR` on, the whole
@@ -132,36 +132,38 @@ impl Camera {
     }
 }
 
-/// The view of the whole system.
+/// The view of the whole system, as close as it fits. The planets stay in it wherever they are on
+/// their orbits.
 pub fn overview(bodies: &[Body], screen: &Screen) -> View {
     let free = screen.free();
     let mut view = View {
-        target: MIDDLE,
+        target: Vec3::ZERO,
         yaw: 0.0,
         // A tall screen looks down more steeply, so that the system fills it.
         pitch: (1.3 - 0.42 * (free.x / free.y)).clamp(0.5, 0.84),
-        distance: 0.0,
+        distance: OVERVIEW.1,
     };
-    let middle = screen.middle();
-    let fits = |view: &View| {
-        let camera = Camera::new(view, screen);
-        bodies.iter().all(|body| {
-            let spot = camera.spot(body.position);
-            let away = (spot.place - middle).abs() + body.radius * spot.scale * body.reach();
-            let room = free / 2.0 - Vec2::new(14.0, 16.0);
-            spot.depth > 0.0 && away.x < room.x && away.y < room.y
-        })
-    };
-    let (mut near, mut far) = (20.0, 260.0);
+    let room = (free / 2.0 - Vec2::new(14.0, 16.0)).max(Vec2::ONE);
     for _ in 0..18 {
-        view.distance = (near + far) / 2.0;
-        if fits(&view) {
-            far = view.distance;
-        } else {
-            near = view.distance;
+        let camera = Camera::new(&view, screen);
+        let (mut low, mut high) = (Vec2::INFINITY, Vec2::NEG_INFINITY);
+        for body in bodies {
+            for place in body.orbit.places() {
+                let spot = camera.spot(place);
+                let reach = body.radius * spot.scale * body.reach();
+                low = low.min(spot.place - reach);
+                high = high.max(spot.place + reach);
+            }
         }
+        if !(low.is_finite() && high.is_finite()) {
+            break;
+        }
+        // The near side looks larger, so the middle of the picture is not the star.
+        let off = ((low + high) / 2.0 - screen.middle()) / camera.spot(view.target).scale;
+        view.target += Vec3::new(off.x, 0.0, off.y / view.pitch.sin());
+        let full = ((high - low) / 2.0 / room).max_element();
+        view.distance = (view.distance * full).clamp(OVERVIEW.0, OVERVIEW.1);
     }
-    view.distance = far;
     view
 }
 
@@ -236,7 +238,7 @@ impl Flight {
 }
 
 /// The same view, whole turns added or removed to bring it closest to `yaw`.
-fn short_way(yaw: f32, mut view: View) -> View {
+pub fn short_way(yaw: f32, mut view: View) -> View {
     view.yaw = yaw + (view.yaw - yaw + PI).rem_euclid(TAU) - PI;
     view
 }
@@ -266,19 +268,22 @@ mod tests {
     };
 
     #[test]
-    fn the_overview_shows_every_planet() {
-        let bodies = bodies(starter(), 0);
+    fn the_overview_shows_every_planet_wherever_it_is() {
+        let mut bodies = bodies(starter(), 0);
         for screen in [PHONE, DESKTOP] {
             let camera = Camera::new(&overview(&bodies, &screen), &screen);
             let (low, high) = (
                 Vec2::new(screen.insets.left, screen.insets.top),
                 screen.size - Vec2::new(screen.insets.right, screen.insets.bottom),
             );
-            for body in &bodies {
-                let spot = camera.spot(body.position);
-                let radius = body.radius * spot.scale;
-                assert!((spot.place - radius).cmpgt(low).all(), "{spot:?}");
-                assert!((spot.place + radius).cmplt(high).all(), "{spot:?}");
+            for body in &mut bodies {
+                for step in 0..40_u8 {
+                    body.travel(f32::from(step) * 90.0);
+                    let spot = camera.spot(body.position);
+                    let radius = body.radius * spot.scale;
+                    assert!((spot.place - radius).cmpgt(low).all(), "{spot:?}");
+                    assert!((spot.place + radius).cmplt(high).all(), "{spot:?}");
+                }
             }
         }
     }
