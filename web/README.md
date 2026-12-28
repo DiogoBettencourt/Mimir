@@ -75,7 +75,7 @@ trunk build --release
 
 The result goes to `web/dist/`, which the API Worker serves. Each file must stay under Cloudflare's 25 MiB limit.
 
-On 28 December 2026, the app took 2,705 kB, of which 2,629 kB is WebAssembly (854 kB compressed with gzip). The fonts add 94 kB and the picture 52 kB. The 3D map adds [about 260 kB](../map3d/README.md#targets), which the browser only loads in a campaign.
+On 28 December 2026, the app took 2,831 kB, of which 2,753 kB is WebAssembly (895 kB compressed with gzip). The fonts add 94 kB and the picture 52 kB. The 3D map adds [about 260 kB](../map3d/README.md#targets), which the browser only loads in a campaign.
 
 ## Test
 
