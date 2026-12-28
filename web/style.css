@@ -139,9 +139,10 @@ h1 ~ .kind { margin: 18px 0 0; }
 /* Without this, the browser scrolls or zooms the page instead of passing touches to the map. */
 .sky canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .names { z-index: 1; pointer-events: none; }
-/* The map moves these, and shows those that have room. */
+/* The map moves these, and shows those that have room. The graphics chip keeps a picture of each, as
+   painting them again for every frame made phones stutter. */
 .label {
-  position: absolute; top: 0; left: 0; visibility: hidden; width: max-content; padding: 2px 0;
+  position: absolute; top: 0; left: 0; visibility: hidden; will-change: transform; width: max-content; padding: 2px 0;
   color: #e9e6e1; font: 500 13px/1.2 Cinzel, Georgia, serif; letter-spacing: .03em; text-shadow: 0 0 6px #000, 0 0 2px #000;
 }
 .label .emblem { display: inline-block; width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; filter: drop-shadow(0 0 3px #000); }
