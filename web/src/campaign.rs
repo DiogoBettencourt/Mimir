@@ -2,9 +2,9 @@
 
 use crate::api::{self, Problem};
 use crate::campaigns::Fields;
-use crate::chart::Chart;
 use crate::components::{BACK, Emblem, Icon, Load, Sending, ToAccount, set_title};
 use crate::planets::{count, holdings};
+use crate::space::{self, Space};
 use leptos::ev::SubmitEvent;
 use leptos::html;
 use leptos::prelude::*;
@@ -25,6 +25,8 @@ pub struct Open {
     pub map: StoredValue<CampaignMap>,
     /// The planet whose page is open, by its place in the list.
     pub planet: Memo<Option<usize>>,
+    /// The star system of that planet, or else the first one.
+    pub system: Memo<Option<String>>,
 }
 
 impl Open {
@@ -67,6 +69,7 @@ pub fn Campaign() -> impl IntoView {
 }
 
 async fn load(id: String) -> Result<(CampaignDetails, CampaignMap), Problem> {
+    space::prepare();
     futures::try_join!(api::campaign(id.clone()), api::map(id))
 }
 
@@ -77,10 +80,17 @@ fn open((details, map): (CampaignDetails, CampaignMap)) -> impl IntoView {
         let id = params.with(|params| params.get("planet"))?;
         map.with_value(|map| map.planets.iter().position(|planet| planet.id == id))
     });
+    let system = Memo::new(move |_| {
+        map.with_value(|map| match planet.get() {
+            Some(planet) => Some(map.planets[planet].system_id.clone()),
+            None => map.systems.first().map(|system| system.id.clone()),
+        })
+    });
     let open = Open {
         details: RwSignal::new(details),
         map,
         planet,
+        system,
     };
     provide_context(open);
 
@@ -109,7 +119,7 @@ fn open((details, map): (CampaignDetails, CampaignMap)) -> impl IntoView {
                 <ToAccount />
             </header>
             <section class="space" aria-label="Map" class:close=move || planet.get().is_some()>
-                <Chart />
+                <Space />
                 {move || planet.get().map(|_| view! {
                     <A href=open.address("") attr:class="all"><Icon path=BACK />"All planets"</A>
                 })}
