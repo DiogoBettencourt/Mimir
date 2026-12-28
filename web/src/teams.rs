@@ -2,16 +2,18 @@
 
 use crate::api;
 use crate::campaign::Open;
-use crate::components::{Emblem, Sending};
+use crate::components::{Emblem, Load, Sending};
 use crate::games;
 use crate::planets::{self, Missing, count};
+use crate::sheets;
 use leptos::ev::SubmitEvent;
 use leptos::html;
 use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use shared::{
-    Battle, Deeds, LONGEST_LINE, LONGEST_STORY, Operative as Person, OperativeEdit, TeamEdit, User,
+    Battle, Deeds, LONGEST_LINE, LONGEST_STORY, Operative as Person, OperativeEdit, RuleKind,
+    SheetContent, SheetDetails, SheetSummary, TeamEdit, User,
 };
 
 /// Who leads a team and for whom it fights, such as `Lamp keepers, led by Bram for Lantern Host`.
@@ -220,7 +222,15 @@ pub fn Team() -> impl IntoView {
                     let living = people().filter(|one| Deeds::of(&one.id, &battles).fell.is_none());
                     living.map(|one| person(open, &one, &battles)).collect_view()
                 }}</ul>
-                <Recruit team=team.id.clone() />
+                <Recruit team=team.id.clone() sheet=team.sheet_id.clone() />
+                {match team.sheet_id.clone() {
+                    Some(sheet) => view! { <TeamRules team=team.id.clone() sheet /> }.into_any(),
+                    None => view! {
+                        <h2>"Stats and rules"</h2>
+                        <p class="hint">"Have the wounds, weapons, abilities, ploys and equipment of this team at hand here. You fill them in once, for every campaign."</p>
+                        <div class="doit"><A href=choose_address(open, &team.id) attr:class="button quiet">"Add stats and rules"</A></div>
+                    }.into_any(),
+                }}
                 {move || fallen(open, |one| id.with_value(|id| id == &one.team_id), false)}
                 {move || (!used()).then(|| view! { <RemoveTeam id=id.get_value() /> })}
             </article>
@@ -229,11 +239,181 @@ pub fn Team() -> impl IntoView {
     }
 }
 
+fn choose_address(open: Open, team: &str) -> String {
+    open.address(&format!("/team-sheet?team={team}"))
+}
+
+/// The ploys and equipment of a team, and the way to the sheet that they come from.
+#[component]
+fn TeamRules(team: String, sheet: String) -> impl IntoView {
+    let open = expect_context::<Open>();
+    let sheet = StoredValue::new(sheet);
+    let show = |details: SheetDetails| {
+        let content = &details.sheet.content;
+        let kinds = RuleKind::ALL.into_iter().filter(|kind| kind.is_of_team());
+        let rules: Vec<_> = kinds
+            .filter_map(|kind| sheets::rules(content, kind))
+            .collect();
+        let about = format!(
+            "From the sheet {}, by {}.",
+            details.sheet.name, details.owner.name
+        );
+        let address = format!("/sheets/{}", details.sheet.id);
+        view! {
+            {rules}
+            <h2>"Stats and rules"</h2>
+            <p class="hint">{about}</p>
+            <div class="doit"><A href=address attr:class="button quiet">"Open the sheet"</A></div>
+        }
+    };
+    view! {
+        <section>
+            <Load what="the stats and rules" from=move || api::sheet(sheet.get_value()) show />
+            <div class="doit"><A href=choose_address(open, &team) attr:class="button quiet">"Use another sheet"</A></div>
+        </section>
+    }
+}
+
+/// The entry in the sheet of its team that an operative is linked to.
+#[component]
+fn ProfileField(sheet: String, profile: RwSignal<String>) -> impl IntoView {
+    let sheet = StoredValue::new(sheet);
+    let show = move |details: SheetDetails| {
+        let content = details.sheet.content;
+        // The entry may be gone.
+        if content.profile(&profile.get_untracked()).is_none() {
+            profile.set(String::new());
+        }
+        let options = content
+            .operatives
+            .into_iter()
+            .map(|one| view! { <option value=one.id>{one.name}</option> });
+        let options = options.collect_view();
+        view! {
+            <div class="field">
+                <label for="profile">"Stats and rules"</label>
+                <select id="profile" bind:value=profile aria-describedby="profile-hint">
+                    <option value="">"Those called like the role or the name"</option>
+                    {options}
+                </select>
+                <p class="hint" id="profile-hint">"An entry in the sheet of the team."</p>
+            </div>
+        }
+    };
+    view! { <Load what="the stats and rules" from=move || api::sheet(sheet.get_value()) show /> }
+}
+
+/// Chooses the sheet that the team in the address uses.
+#[component]
+pub fn ChooseSheet() -> impl IntoView {
+    let open = expect_context::<Open>();
+    let asked = use_query_map().with_untracked(|query| query.get("team"));
+    let Some(team) = asked.and_then(|id| untrack(|| open.team(&id))) else {
+        return view! { <Missing what="kill team" teams=true /> }.into_any();
+    };
+    Effect::new(move |_| open.set_title("Stats and rules"));
+    let name = team.name.clone();
+    let team = StoredValue::new(team);
+    let show = move |sheets| view! { <SheetChoices sheets team=team.get_value() /> };
+    view! {
+        <article>
+            <p class="kind">{name}</p>
+            <h1>"Stats and rules"</h1>
+            <Load what="the sheets" from=api::sheets show />
+        </article>
+    }
+    .into_any()
+}
+
+const NEW: &str = "new";
+const NONE: &str = "none";
+
+#[component]
+fn SheetChoices(sheets: Vec<SheetSummary>, team: shared::Team) -> impl IntoView {
+    let open = expect_context::<Open>();
+    let players = open.details.get_untracked().players;
+    // Everyone here will see it, so it has to come from someone here.
+    let usable = |one: &SheetSummary| {
+        one.removed_at.is_none() && players.iter().any(|player| player.id == one.owner_id)
+    };
+    let sheets: Vec<_> = sheets.into_iter().filter(usable).collect();
+    let before = team.sheet_id.clone();
+    let chosen = RwSignal::new(before.clone().unwrap_or_else(|| NEW.to_owned()));
+    let choice = move |value: String, name: String, about: String| {
+        let is_it = {
+            let value = value.clone();
+            move || chosen.with(|chosen| *chosen == value)
+        };
+        view! {
+            <label class="choice">
+                <input type="radio" name="sheet" prop:checked=is_it on:change=move |_| chosen.set(value.clone()) />
+                <span>{name}<small>{about}</small></span>
+            </label>
+        }
+    };
+    let rows = sheets.into_iter().map(|one| {
+        let about = format!(
+            "By {}, {}",
+            one.owner_name,
+            sheets::size(one.operatives, one.rules)
+        );
+        choice(one.id, one.name, about)
+    });
+    let rows = rows.collect_view();
+    let form = Sending::default();
+    let navigate = use_navigate();
+    let team = StoredValue::new(team.id);
+    let save = move |event: SubmitEvent| {
+        event.prevent_default();
+        let navigate = navigate.clone();
+        let chosen = chosen.get_untracked();
+        let team = team.get_value();
+        let page = open.address(&format!("/teams/{team}"));
+        let done = async move {
+            let to = match chosen.as_str() {
+                NONE => {
+                    api::leave_sheet(&open.id(), &team).await?;
+                    page
+                }
+                NEW => {
+                    let sheet = api::choose_sheet(&open.id(), &team, None).await?;
+                    // There is nothing in it yet but names.
+                    return Ok((format!("/sheets/{}", sheet.id), None));
+                }
+                sheet => {
+                    api::choose_sheet(&open.id(), &team, Some(sheet.to_owned())).await?;
+                    page
+                }
+            };
+            Ok((to, Some(open.load().await?)))
+        };
+        form.send(done, move |(to, loaded)| {
+            if let Some(loaded) = loaded {
+                open.show(loaded);
+            }
+            navigate(&to, Default::default());
+        });
+    };
+    view! {
+        <form on:submit=save>
+            <fieldset>
+                <legend>"Which sheet does the team use?"</legend>
+                {rows}
+                {choice(NEW.to_owned(), "A new one".to_owned(), "It starts with an entry for each role in the team, and is yours to fill in".to_owned())}
+                {before.is_some().then(|| choice(NONE.to_owned(), "None".to_owned(), "The sheet itself stays".to_owned()))}
+            </fieldset>
+            {form.problem()}
+            <button type="submit" class="main" disabled=form.busy>"Use this"</button>
+        </form>
+    }
+}
+
 /// Adds operatives one after the other, without leaving the page.
 #[component]
-fn Recruit(team: String) -> impl IntoView {
+fn Recruit(team: String, sheet: Option<String>) -> impl IntoView {
     let open = expect_context::<Open>();
     let (name, role) = (RwSignal::new(String::new()), RwSignal::new(String::new()));
+    let profile = RwSignal::new(String::new());
     let first = NodeRef::<html::Input>::new();
     let form = Sending::default();
     let add = move |event: SubmitEvent| {
@@ -242,12 +422,14 @@ fn Recruit(team: String) -> impl IntoView {
         let operative = OperativeEdit {
             name: name.get_untracked(),
             role: role.get_untracked(),
+            profile_id: Some(profile.get_untracked()).filter(|id| !id.is_empty()),
             ..OperativeEdit::default()
         };
         let done = async move { api::add_operative(&open.id(), &team, &operative).await };
         form.send(done, move |operative| {
             name.set(String::new());
             role.set(String::new());
+            profile.set(String::new());
             open.details
                 .update(|details| details.operatives.push(operative));
             if let Some(first) = first.try_get_untracked().flatten() {
@@ -266,6 +448,7 @@ fn Recruit(team: String) -> impl IntoView {
                 <input id="role" maxlength=LONGEST_LINE.to_string() autocomplete="off" bind:value=role aria-describedby="role-hint" />
                 <p class="hint" id="role-hint">"Such as leader, medic or sniper. You can leave it empty."</p>
             </div>
+            {sheet.map(|sheet| view! { <ProfileField sheet profile /> })}
             {form.problem()}
             <button type="submit" class="quiet" disabled=form.busy>"Add this operative"</button>
         </form>
@@ -508,6 +691,7 @@ pub fn Operative() -> impl IntoView {
                 <div class="doit">
                     <A href=open.address(&format!("/edit-operative?operative={}", one.id)) attr:class="button quiet">"Edit or write more"</A>
                 </div>
+                {team.sheet_id.clone().map(|sheet| view! { <OperativeRules one=one.clone() sheet /> })}
                 {(!scars.is_empty()).then(|| view! {
                     <h2>"Scars and memories"</h2>
                     <ul class="rows">{scars.into_iter().map(|scar| view! { <li>{scar}</li> }).collect_view()}</ul>
@@ -520,12 +704,38 @@ pub fn Operative() -> impl IntoView {
     }
 }
 
+/// The stats, weapons and abilities of an operative, from the sheet of its team.
+#[component]
+fn OperativeRules(one: Person, sheet: String) -> impl IntoView {
+    let sheet = StoredValue::new(sheet);
+    let show = move |details: SheetDetails| {
+        let content: &SheetContent = &details.sheet.content;
+        let Some(profile) = content.profile_for(&one) else {
+            return view! {
+                <h2>"Stats and rules"</h2>
+                <p class="hint">"The sheet of the team has no entry called like this role or name. Edit the operative to choose one."</p>
+            }
+            .into_any();
+        };
+        view! {
+            <h2>"Stats and rules"</h2>
+            {(profile.name.to_lowercase() != one.role.to_lowercase()).then(|| view! { <p class="hint">{format!("As {}", profile.name)}</p> })}
+            {sheets::stats(profile)}
+            {sheets::kit(content, profile)}
+        }
+        .into_any()
+    };
+    view! {
+        <section><Load what="the stats and rules" from=move || api::sheet(sheet.get_value()) show /></section>
+    }
+}
+
 /// Edits the operative in the address.
 #[component]
 pub fn EditOperative() -> impl IntoView {
     let open = expect_context::<Open>();
     let asked = use_query_map().with_untracked(|query| query.get("operative"));
-    let Some((one, _)) = untrack(|| found(open, asked)) else {
+    let Some((one, team)) = untrack(|| found(open, asked)) else {
         return view! { <Missing what="operative" teams=true /> }.into_any();
     };
     Effect::new(move |_| open.set_title("Edit the operative"));
@@ -534,7 +744,7 @@ pub fn EditOperative() -> impl IntoView {
     let nickname = RwSignal::new(one.nickname);
     let role = RwSignal::new(one.role);
     let story = RwSignal::new(one.story);
-    let profile = StoredValue::new(one.profile_id);
+    let profile = RwSignal::new(one.profile_id.unwrap_or_default());
     let form = Sending::default();
     let navigate = use_navigate();
     let save = move |event: SubmitEvent| {
@@ -545,7 +755,7 @@ pub fn EditOperative() -> impl IntoView {
             nickname: nickname.get_untracked(),
             role: role.get_untracked(),
             story: story.get_untracked(),
-            profile_id: profile.get_value(),
+            profile_id: Some(profile.get_untracked()).filter(|id| !id.is_empty()),
         };
         let id = id.get_value();
         let address = open.address(&format!("/operatives/{id}"));
@@ -573,6 +783,7 @@ pub fn EditOperative() -> impl IntoView {
                 {line("name", "Name", name)}
                 {line("nickname", "Nickname", nickname)}
                 {line("role", "Role", role)}
+                {team.sheet_id.map(|sheet| view! { <ProfileField sheet profile /> })}
                 <Story story of="the operative" />
                 {form.problem()}
                 <button type="submit" class="main" disabled=form.busy>"Save"</button>

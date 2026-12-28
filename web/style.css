@@ -150,6 +150,30 @@ legend { margin-bottom: 6px; padding: 0; font-weight: 600; }
 form details { width: 100%; }
 details fieldset { margin-top: 14px; }
 
+.choice small { display: block; color: var(--dim); font-size: 15px; font-weight: 400; line-height: 1.4; }
+
+/* The stats and rules of a kill team. */
+.intro { margin-top: 18px; }
+.intro + .rows { margin-top: 22px; }
+.stats { grid-template-columns: repeat(4, 1fr); }
+.stats dd { font: 500 30px/1.1 var(--serif); }
+.rule { padding: 13px 0; border-top: 1px solid var(--line); }
+.rule .name { display: flex; align-items: baseline; gap: 12px; }
+.rule .name b { font: 500 20px/1.2 var(--serif); }
+.rule .name span { flex: 1; color: var(--dim); font-size: 15px; }
+.rule .written { max-width: 62ch; margin-top: 4px; }
+.edit { display: grid; place-items: center; min-width: 44px; min-height: 44px; margin: -11px 0; color: inherit; font-weight: 600; text-underline-offset: 4px; }
+.book { margin-top: 22px; }
+.numbers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; width: 100%; max-width: 560px; }
+.numbers label { display: block; margin-bottom: 6px; font-size: 14px; }
+.numbers input { text-align: center; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: 10px; width: 100%; max-width: 560px; }
+form h2 { margin: 12px 0 0; }
+/* A weapon or a new rule inside the form of an operative. */
+.part { display: grid; justify-items: start; gap: 16px; padding: 0 0 22px 16px; border-left: 2px solid var(--line); }
+.part legend { float: left; margin: 0; font: 500 22px/1.2 var(--serif); }
+.part .choice, .part .doit { margin-top: 0; }
+
 /* The latest games, under the map where there is room. The overview lists them everywhere else. */
 .time { grid-area: 3 / 1; z-index: 2; padding: 26px var(--side) 24px; background: linear-gradient(0deg, rgb(11 10 10 / 85%), transparent); pointer-events: none; }
 .time p { padding-bottom: 12px; border-bottom: 2px solid #4a4540; color: var(--dim); font: 500 17px/1.05 var(--serif); }

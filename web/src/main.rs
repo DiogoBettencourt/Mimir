@@ -10,6 +10,8 @@ mod game;
 mod games;
 mod planets;
 mod players;
+mod sheet_form;
+mod sheets;
 mod space;
 mod teams;
 
@@ -25,7 +27,9 @@ use leptos_router::path;
 use planets::{Faction, Planet, Planets};
 use players::Players;
 use shared::User;
-use teams::{EditOperative, EditTeam, Operative, Team, Teams};
+use sheet_form::{EditProfile, EditRule};
+use sheets::{AboutSheet, OneProfile, Sheet, Sheets, Versions};
+use teams::{ChooseSheet, EditOperative, EditTeam, Operative, Team, Teams};
 
 fn main() {
     console_error_panic_hook::set_once();
@@ -58,6 +62,14 @@ fn enter(user: Option<User>) -> impl IntoView {
             <Route path=path!("/new") view=Create />
             <Route path=path!("/join") view=Join />
             <Route path=path!("/account") view=Account />
+            <Route path=path!("/sheets") view=Sheets />
+            <ParentRoute path=path!("/sheets/:sheet") view=AboutSheet>
+                <Route path=path!("") view=Sheet />
+                <Route path=path!("operatives/:operative") view=OneProfile />
+                <Route path=path!("edit-operative") view=EditProfile />
+                <Route path=path!("edit-rule") view=EditRule />
+                <Route path=path!("versions") view=Versions />
+            </ParentRoute>
             <ParentRoute path=path!("/campaigns/:id") view=Campaign>
                 <Route path=path!("") view=Overview />
                 <Route path=path!("map") view=Map />
@@ -71,6 +83,7 @@ fn enter(user: Option<User>) -> impl IntoView {
                 <Route path=path!("teams") view=Teams />
                 <Route path=path!("teams/:team") view=Team />
                 <Route path=path!("edit-team") view=EditTeam />
+                <Route path=path!("team-sheet") view=ChooseSheet />
                 <Route path=path!("operatives/:operative") view=Operative />
                 <Route path=path!("edit-operative") view=EditOperative />
                 <Route path=path!("players") view=Players />

@@ -14,18 +14,22 @@ pub fn set_title(title: &str) {
 /// A screen outside a campaign, with its title, which the browser tab shows too.
 #[component]
 pub fn Screen(
-    title: &'static str,
+    #[prop(into)] title: Signal<String>,
     /// Whether to leave out the way back, because this is where it leads.
     #[prop(optional)]
     first: bool,
+    /// The address and the name of where the way back leads, if not to the campaigns.
+    #[prop(optional, into)]
+    back: Option<(String, String)>,
     children: Children,
 ) -> impl IntoView {
-    set_title(title);
+    Effect::new(move |_| title.with(|title| set_title(title)));
+    let (to, name) = back.unwrap_or_else(|| ("/".to_owned(), "Campaigns".to_owned()));
     view! {
         <header class="top">
             {match first {
                 true => view! { <span class="brand">"Mimir"</span> }.into_any(),
-                false => view! { <A href="/" attr:class="brand"><Icon path=BACK />"Campaigns"</A> }.into_any(),
+                false => view! { <A href=to attr:class="brand"><Icon path=BACK />{name}</A> }.into_any(),
             }}
             <ToAccount />
         </header>
@@ -94,9 +98,9 @@ pub fn Initial(name: String) -> impl IntoView {
 
 /// Loads something, and shows that it is loading, what went wrong or, with `show`, the result.
 #[component]
-pub fn Load<T, From, Loading, View>(
+pub fn Load<T, From, Loading, Show, View>(
     from: From,
-    show: fn(T) -> View,
+    show: Show,
     /// What is loading, such as "the open codes".
     what: &'static str,
     /// Whether the whole page is loading.
@@ -107,6 +111,7 @@ where
     T: Clone + Send + Sync + 'static,
     From: Fn() -> Loading + Copy + Send + 'static,
     Loading: Future<Output = Result<T, Problem>> + 'static,
+    Show: Fn(T) -> View + Send + 'static,
     View: IntoView + 'static,
 {
     let result = RwSignal::new(None);
