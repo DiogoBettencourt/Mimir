@@ -14,7 +14,7 @@ const REACH: f32 = 43.0;
 pub fn Chart() -> impl IntoView {
     let open = expect_context::<Open>();
     move || {
-        let map = open.map.get_value();
+        let map = open.map.get();
         let id = open.system.get()?;
         let planets: Vec<_> = map
             .planets

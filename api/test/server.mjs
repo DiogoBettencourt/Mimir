@@ -790,7 +790,7 @@ test("a player starts a campaign from the ready-made map", async () => {
   assert.equal(campaign.description, "For\nthe gate");
   assert.equal(campaign.template, "conquest");
   assert.deepEqual(await read(`campaigns/${campaign.id}`, cookies.ansel), {
-    campaign, players: [{ id: ids.ansel, name: "Ansel" }], next_game: null,
+    campaign, players: [{ id: ids.ansel, name: "Ansel" }], next_game: null, battles: [],
   });
   assert.equal((await read("campaigns", cookies.ansel))[0].id, campaign.id);
 
@@ -878,6 +878,158 @@ test("players plan the next game, change it and call it off", async () => {
   assert.equal(await next(), null);
   assert.equal((await undoLast()).status, 204);
   assert.deepEqual(await next(), { ...first, side_b_id: three.id });
+});
+
+/** A campaign of its own for Ansel and Bram, with what they need to report games in it. */
+async function played(name) {
+  const { cookies, ids } = await campaigns();
+  const id = await started(name, cookies.ansel);
+  assert.equal((await enter(await invite(cookies.ansel, id), cookies.bram)).status, 200);
+  const { planets, factions: [one, two, three] } = await read(`campaigns/${id}/map`, cookies.ansel);
+  const send = (method, path, body, cookie) => post(`/api/campaigns/${id}/${path}`, {
+    method, headers: { cookie }, body: body && JSON.stringify(body),
+  });
+  const planet = planets.find(({ controller_id }) => controller_id === one.id);
+  const holder = async () => (await read(`campaigns/${id}/map`, cookies.ansel))
+    .planets.find((other) => other.id === planet.id).controller_id;
+  const details = () => read(`campaigns/${id}`, cookies.ansel);
+  const report = {
+    planet_id: planet.id, side_a_id: one.id, side_b_id: two.id, outcome: "side_b", takes_planet: true, story: " They held\nthe door. ",
+  };
+  const add = async (body = report, cookie = cookies.ansel) => {
+    const response = await send("POST", "battles", body, cookie);
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const confirm = (battle, cookie) => send("PUT", `battles/${battle.id}/confirmation`, battle, cookie);
+  const changes = () => read(`campaigns/${id}/changes`, cookies.ansel);
+  const undoLast = async () =>
+    send("POST", `changes/${(await changes())[0].id}/undo`, undefined, cookies.ansel);
+  return { ...cookies, id, ids, planet, planets, one, two, three, send, holder, details, report, add, confirm, changes, undoLast };
+}
+
+test("a reported game changes the map once another player confirms it", async () => {
+  const war = await played("Reported");
+  const battle = await war.add();
+  const { id, reported_at, ...rest } = battle;
+  assert.ok(Math.abs(reported_at - now()) < 60);
+  assert.deepEqual(rest, {
+    campaign_id: war.id, planet_id: war.planet.id, side_a_id: war.one.id, side_b_id: war.two.id, outcome: "side_b",
+    new_holder_id: war.two.id, story: "They held\nthe door.", reported_by_id: war.ids.ansel, confirmed_by_id: null, confirmed_at: null,
+  });
+  assert.deepEqual((await war.details()).battles, [battle]);
+  assert.equal(await war.holder(), war.one.id);
+
+  await assertError(await war.confirm(battle, war.ansel), 409, "conflict");
+  await assertError(await war.confirm(battle, war.cato), 404, "not_found");
+  assert.equal((await war.confirm(battle, war.bram)).status, 204);
+  const [confirmed] = (await war.details()).battles;
+  assert.ok(Math.abs(confirmed.confirmed_at - now()) < 60);
+  assert.deepEqual(confirmed, { ...battle, confirmed_by_id: war.ids.bram, confirmed_at: confirmed.confirmed_at });
+  assert.equal(await war.holder(), war.two.id);
+
+  // Once more has no effect.
+  const before = await war.changes();
+  assert.equal((await war.confirm(battle, war.bram)).status, 204);
+  assert.deepEqual(await war.changes(), before);
+});
+
+test("a confirmation can be taken back, and given again", async () => {
+  const war = await played("Taken back");
+  const battle = await war.add();
+  await assertError(await war.send("DELETE", `battles/${battle.id}/confirmation`, undefined, war.bram), 409, "conflict");
+  await war.confirm(battle, war.bram);
+  assert.equal((await war.send("DELETE", `battles/${battle.id}/confirmation`, undefined, war.ansel)).status, 204);
+  assert.equal(await war.holder(), war.one.id);
+  assert.deepEqual((await war.details()).battles, [battle]);
+  // Undoing either half of that brings both back.
+  assert.equal((await war.undoLast()).status, 204);
+  assert.equal(await war.holder(), war.two.id);
+  assert.equal((await war.details()).battles[0].confirmed_by_id, war.ids.bram);
+
+  // A later game stands on this one.
+  const later = await war.add({ ...war.report, side_b_id: war.three.id });
+  assert.equal(later.new_holder_id, war.three.id);
+  await war.confirm(later, war.bram);
+  const before = await war.changes();
+  await assertError(await war.send("DELETE", `battles/${battle.id}/confirmation`, undefined, war.ansel), 409, "conflict");
+  assert.equal(await war.holder(), war.three.id);
+  assert.deepEqual(await war.changes(), before);
+  assert.deepEqual((await war.details()).battles.map(({ id }) => id), [later.id, battle.id]);
+});
+
+test("a corrected report needs the word of another player again", async () => {
+  const war = await played("Corrected");
+  const battle = await war.add();
+  const correct = (body, cookie) => war.send("PUT", `battles/${battle.id}`, body, cookie);
+  assert.equal((await correct({ ...war.report, outcome: "draw", takes_planet: false }, war.bram)).status, 204);
+  const [corrected] = (await war.details()).battles;
+  assert.deepEqual(corrected, { ...battle, outcome: "draw", new_holder_id: null, reported_by_id: war.ids.bram });
+  await assertError(await war.confirm(corrected, war.bram), 409, "conflict");
+  // Ansel still has the old one on the screen.
+  await assertError(await war.confirm(battle, war.ansel), 409, "conflict");
+  assert.equal((await war.confirm(corrected, war.ansel)).status, 204);
+  assert.equal(await war.holder(), war.one.id);
+
+  // What is confirmed stays as it is, also when an earlier change is undone.
+  await assertError(await correct(war.report, war.bram), 409, "conflict");
+  await assertError(await war.send("DELETE", `battles/${battle.id}`, undefined, war.bram), 409, "conflict");
+  const correction = (await war.changes()).find(({ fields }) => fields.includes("outcome"));
+  await assertError(await war.send("POST", `changes/${correction.id}/undo`, undefined, war.bram), 409, "conflict");
+});
+
+test("a report can be withdrawn", async () => {
+  const war = await played("Withdrawn");
+  const battle = await war.add();
+  await assertError(await war.send("DELETE", `battles/${battle.id}`, undefined, war.cato), 404, "not_found");
+  assert.equal((await war.send("DELETE", `battles/${battle.id}`, undefined, war.bram)).status, 204);
+  assert.deepEqual((await war.details()).battles, []);
+  await assertError(await war.confirm(battle, war.bram), 404, "not_found");
+});
+
+test("a game on the planned planet ends the plan", async () => {
+  const war = await played("Ended");
+  const plan = { planet_id: war.planet.id, side_a_id: war.two.id, side_b_id: war.three.id };
+  await war.send("PUT", "next-game", plan, war.ansel);
+  const { next_game } = await war.details();
+  await war.add({ ...war.report, planet_id: war.planets.find(({ id }) => id !== war.planet.id).id });
+  assert.deepEqual((await war.details()).next_game, next_game);
+  await war.add();
+  assert.equal((await war.details()).next_game, null);
+  // Both were one change, so undoing it brings back the plan too.
+  assert.deepEqual((await war.changes()).slice(0, 2).map(({ kind, action }) => [kind, action]), [
+    ["next_game", "removed"], ["battle", "added"],
+  ]);
+  assert.equal((await war.undoLast()).status, 204);
+  assert.deepEqual((await war.details()).next_game, next_game);
+  assert.equal((await war.details()).battles.length, 1);
+});
+
+test("a report has to make sense, and concerns only its campaign", async () => {
+  const war = await played("Sensible");
+  const other = await read(`campaigns/${await started("Elsewhere", war.ansel)}/map`, war.ansel);
+  for (const wrong of [
+    {}, { ...war.report, outcome: "nobody" }, { ...war.report, outcome: "draw" }, { ...war.report, side_b_id: war.one.id },
+    { ...war.report, planet_id: other.planets[0].id }, { ...war.report, side_b_id: other.factions[0].id },
+    { ...war.report, story: "x".repeat(5001) },
+  ]) await assertError(await war.send("POST", "battles", wrong, war.ansel), 400, "invalid");
+  await assertError(await war.send("POST", "battles", war.report, war.cato), 404, "not_found");
+  assert.deepEqual((await war.details()).battles, []);
+  // Who holds the planet already does not take it.
+  assert.equal((await war.add({ ...war.report, outcome: "side_a" })).new_holder_id, null);
+});
+
+test("two players confirming at once confirm it once", async () => {
+  const war = await played("At once");
+  assert.equal((await enter(await invite(war.ansel, war.id), war.dara)).status, 200);
+  const battle = await war.add();
+  const before = (await war.changes()).length;
+  const answers = await Promise.all([war.confirm(battle, war.bram), war.confirm(battle, war.dara)]);
+  assert.ok(answers.some(({ status }) => status === 204));
+  assert.ok(answers.every(({ status }) => status === 204 || status === 409));
+  // The result and the planet.
+  assert.equal((await war.changes()).length, before + 2);
+  assert.equal(await war.holder(), war.two.id);
 });
 
 test("a campaign code brings one player in", async () => {

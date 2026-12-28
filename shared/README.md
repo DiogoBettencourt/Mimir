@@ -2,7 +2,7 @@
 
 Types and rules used by [`web`](../web/README.md), [`map3d`](../map3d/README.md) and [`api`](../api/README.md).
 
-> **Status: started.** The API's error format, its health check, the reasons why signing in can fail, what the API gives about campaigns, maps, lore and changes, and the records for users, sessions, invites, guesses at invites, memberships, campaigns, factions, systems, planets, routes, lore entries and next games exist so far, without the fields that later milestones need. The rest describes what the crate will hold.
+> **Status: started.** The API's error format, its health check, the reasons why signing in can fail, what the API gives about campaigns, maps, lore and changes, and the records for users, sessions, invites, guesses at invites, memberships, campaigns, factions, systems, planets, routes, lore entries, next games and battles exist so far, without the fields that later milestones need. The rest describes what the crate will hold.
 
 ## What belongs here
 
@@ -24,7 +24,7 @@ Database access, network calls, interface code and rendering belong in the other
 | Operative | Name, scars, kills, nicknames, rivalries, status |
 | System, Planet, Route | Position, seed, planet type, controller, visibility |
 | NextGame | Planet, the two factions that fight |
-| Battle | Planet, teams, winner, story, who reported and confirmed it, new holder of the planet |
+| Battle | Planet, the two factions that fought, which side won, story, who reported and confirmed it, new holder of the planet |
 | LoreEntry, Event | Text, author, links, visibility |
 
 Missions, pool entries and rewards such as Renown are [to be decided](../docs/spec.md#to-be-decided).
@@ -35,7 +35,11 @@ Missions, pool entries and rewards such as Renown are [to be decided](../docs/sp
 
 ## Rules
 
-- A battle changes the map, the chronicle and the histories of operatives only after a player other than the one who reported it confirms it.
+- A battle changes the map, the chronicle and the histories of operatives only after a player other than the one who reported it confirms it. Any other player can, also one who did not play.
+- Any player can correct or remove a report that nobody confirmed. Who corrects it counts as the one who reported it, so players who disagree go on until one accepts what the other wrote.
+- What is confirmed stays as it is until a player takes the confirmation back. The planet then goes back to who held it before. If a later battle changed the holder again, that one has to be taken back first.
+- Only the winner can take the planet, and nobody can with a draw.
+- Reporting a battle on the planet of the next game ends that plan.
 - Every campaign change produces a log entry, with who made it, so any player can undo it and the map can be replayed.
 
 ## Test

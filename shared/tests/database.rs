@@ -176,6 +176,23 @@ fn next_game() -> NextGame {
     }
 }
 
+fn battle() -> Battle {
+    Battle {
+        id: "battle".into(),
+        campaign_id: "campaign".into(),
+        planet_id: "planet".into(),
+        side_a_id: "faction".into(),
+        side_b_id: "rival".into(),
+        outcome: Outcome::SideB,
+        new_holder_id: Some("rival".into()),
+        story: "The lamps went out.".into(),
+        reported_by_id: "author".into(),
+        reported_at: 1_798_000_000,
+        confirmed_by_id: Some("friend".into()),
+        confirmed_at: Some(1_798_000_001),
+    }
+}
+
 fn change() -> Change {
     Change {
         number: 1,
@@ -188,6 +205,7 @@ fn change() -> Change {
         old: None,
         new: Some("{}".into()),
         undoes_id: None,
+        together_id: Some("both".into()),
     }
 }
 
@@ -218,6 +236,7 @@ fn filled() -> Script {
     script.insert("invite_guesses", &guess());
     script.insert("changes", &change());
     script.insert("next_games", &next_game());
+    script.insert("battles", &battle());
     script
 }
 
@@ -248,6 +267,7 @@ fn records_match_the_tables() {
         "invite_guesses",
         "changes",
         "next_games",
+        "battles",
     ];
     for table in tables {
         script.add(
@@ -274,6 +294,7 @@ fn records_match_the_tables() {
     assert_same(row(10), &guess());
     assert_same(row(11), &change());
     assert_same(row(12), &next_game());
+    assert_same(row(13), &battle());
 
     // A new table needs a record here too.
     let existing: BTreeSet<_> = results
@@ -399,6 +420,26 @@ fn the_database_refuses_broken_records() {
                 id: "elsewhere".into(),
                 campaign_id: "elsewhere".into(),
                 ..next_game()
+            },
+        );
+    });
+    // Nobody confirms their own report, and a draw changes nothing.
+    refuse("CHECK", &|s| {
+        s.add("UPDATE battles SET confirmed_by_id = 'author'", vec![]);
+    });
+    refuse("CHECK", &|s| {
+        s.add("UPDATE battles SET confirmed_at = NULL", vec![]);
+    });
+    refuse("CHECK", &|s| {
+        s.add("UPDATE battles SET outcome = 'draw'", vec![]);
+    });
+    refuse("FOREIGN KEY", &|s| {
+        s.insert(
+            "battles",
+            &Battle {
+                id: "elsewhere".into(),
+                campaign_id: "elsewhere".into(),
+                ..battle()
             },
         );
     });

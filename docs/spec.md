@@ -8,7 +8,7 @@ An invite-only web app, open source under the [MIT licence](../LICENSE), for a g
 
 **The Kill Team games are the main focus.** Mimir keeps what happened in them and gives them meaning: why a battle is fought, who fought it and what it changed. The battle reports come first, and the histories of teams and operatives, the 3D star map, the chronicle and the codex grow around them.
 
-**The games are played on the tabletop, not in Mimir.** After a game, players record who won. The result becomes part of the story and can change who holds a planet. When a new idea is a move, a choice or a cost that decides how the game goes, it does not belong here.
+**The games are played on the tabletop, not in Mimir.** After a game, one player records who won and another confirms it. The result becomes part of the story and can change who holds a planet. When a new idea is a move, a choice or a cost that decides how the game goes, it does not belong here.
 
 Some planned features sit between lore and gameplay. They are listed under [To be decided](#to-be-decided) and should not be built before that.
 
@@ -54,8 +54,10 @@ The most important come first.
 
 - Battles are Kill Team games, played on the tabletop. Afterwards, a player reports the planet, the teams, who won and what happened, on a phone at the table if they like.
 - Once another player confirms the report, it appears in the chronicle and on the pages of the planet, the teams and the operatives. If the winner took the planet, the map changes too.
+- Any player except the one who reported it can confirm a result, also someone who did not play. Nobody has to answer: until then the report waits, and changes nothing.
+- If a report is wrong, any player corrects or removes it. A correction is the word of the player who made it, so someone else has to confirm it. A confirmation can be taken back, which gives the planet back to who held it, unless a later game changed that again.
 - Battles can be reported at any time and in any number. The app does not say whose turn it is.
-- Players can plan the next game: a planet and two sides, without a date. It leads the campaign's overview, and on the map two fleets fight over the planet until the plan changes or is called off. Later, recording the result ends it too. Until teams exist, the sides are factions.
+- Players can plan the next game: a planet and two sides, without a date. It leads the campaign's overview, and on the map two fleets fight over the planet until the plan changes, is called off, or a game on that planet is reported. Until teams exist, the sides of plans and battles are factions.
 
 ### Teams
 
