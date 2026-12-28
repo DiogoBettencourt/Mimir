@@ -96,7 +96,7 @@ async function inspect(name) {
   await page.setViewportSize({ width: 320, height: 568 });
   const { wide, small } = await page.evaluate(() => ({
     wide: document.documentElement.scrollWidth > innerWidth,
-    small: [...document.querySelectorAll("button, .button, summary, input, textarea, header a, .row, .all, .spot")]
+    small: [...document.querySelectorAll("button, .button, summary, input, textarea, select, header a, .row, .all, .spot")]
       .filter((element) => Math.min(element.offsetWidth, element.offsetHeight) < 44)
       .map(({ textContent }) => textContent),
   }));
@@ -112,10 +112,10 @@ const CAMPAIGN = {
 const MAP = JSON.parse(await readFile(new URL("../../map3d/sample.json", import.meta.url)));
 
 /** Puts a campaign into the stand-in. */
-function serveCampaign(campaign = CAMPAIGN) {
+function serveCampaign(campaign = CAMPAIGN, next_game = null) {
   const players = [{ id: "user", name: "Ansel" }, { id: "other", name: "Bram" }];
   api["GET campaigns"] = (response) => send(response, 200, [campaign]);
-  api["GET campaigns/war"] = (response) => send(response, 200, { campaign, players });
+  api["GET campaigns/war"] = (response) => send(response, 200, { campaign, players, next_game });
   api["GET campaigns/war/map"] = (response) => send(response, 200, MAP);
 }
 
@@ -270,6 +270,60 @@ for (const [reason, prevent] of [
     assert.deepEqual(problems, []);
   });
 }
+
+const planetId = (name) => MAP.planets.find((planet) => planet.name === name).id;
+const factionId = (name) => MAP.factions.find((faction) => faction.name === name).id;
+
+test("players plan the next game, see it on the map, and call it off", async () => {
+  serveCampaign();
+  await page.goto(`${address}/campaigns/war`);
+  await page.getByRole("link", { name: "Plan the next game" }).tap();
+  await heading("Next game", 1).waitFor();
+  await inspect("plan");
+  const button = page.getByRole("button", { name: "Plan this game" });
+  await page.getByLabel("One side").selectOption("Lantern Host");
+  await page.getByRole("alert").getByText("Choose two different factions.").waitFor();
+  assert.ok(await button.isDisabled());
+  await page.getByLabel("Planet").selectOption("Vesper Hold");
+  await page.getByLabel("The other side").selectOption("Rust Synod");
+  api["PUT campaigns/war/next-game"] = (response) => response.writeHead(502).end();
+  await button.tap();
+  await page.getByRole("alert").getByText("The server did not answer.").waitFor();
+
+  let sent;
+  api["PUT campaigns/war/next-game"] = async (response, request) => {
+    sent = await bodyOf(request);
+    serveCampaign(CAMPAIGN, { id: "game", campaign_id: "war", ...sent });
+    response.writeHead(204).end();
+  };
+  await button.tap();
+  await heading("Lantern Host against Rust Synod", 1).waitFor();
+  assert.deepEqual(sent, {
+    planet_id: planetId("Vesper Hold"), side_a_id: factionId("Lantern Host"), side_b_id: factionId("Rust Synod"),
+  });
+  await page.locator(".sky.ready").waitFor({ timeout: 60_000 });
+  await label("Vesper Hold").getByText("Next game").waitFor();
+  await inspect("next-game");
+  await page.locator("main").getByRole("link", { name: "Vesper Hold" }).first().tap();
+  await page.getByText("The next game is here: Lantern Host against Rust Synod.").waitFor();
+  await inspect("next-game-planet");
+
+  await page.getByRole("link", { name: "All planets" }).tap();
+  api["DELETE campaigns/war/next-game"] = (response) => response.writeHead(204).end();
+  await page.getByRole("button", { name: "Call it off" }).tap();
+  await heading("Ember war", 1).waitFor();
+  assert.equal(await page.getByText("Next game", { exact: true }).count(), 0);
+  assert.deepEqual(problems, []);
+});
+
+test("the page of a planet leads to a plan for a game there", async () => {
+  serveCampaign();
+  await page.goto(`${address}/campaigns/war/planets/${planetId("Glasswater")}`);
+  await page.getByRole("link", { name: "Plan the next game here" }).tap();
+  await heading("Next game", 1).waitFor();
+  assert.equal(await page.getByLabel("Planet").inputValue(), planetId("Glasswater"));
+  assert.deepEqual(problems, []);
+});
 
 test("an address opens its screen, or says that there is none", async () => {
   serveCampaign();
