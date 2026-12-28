@@ -4,8 +4,9 @@ use gloo_net::http::{Request, Response};
 use serde::de::DeserializeOwned;
 use shared::{
     ApiError, Battle, BattleReport, Campaign, CampaignDetails, CampaignEdit, CampaignMap,
-    ErrorCode, GamePlan, JoinRequest, Joined, NewCampaign, NewInvite, OpenInvite, Operative,
-    OperativeEdit, Team, TeamEdit, User,
+    ErrorCode, GamePlan, JoinRequest, Joined, NewCampaign, NewInvite, NewSheet, OpenInvite,
+    Operative, OperativeEdit, Sheet, SheetChoice, SheetDetails, SheetEdit, SheetSummary, Team,
+    TeamEdit, User, VersionSummary,
 };
 
 /// Why a request has no result.
@@ -191,4 +192,59 @@ pub async fn edit_operative(
 pub async fn remove_operative(campaign: &str, id: &str) -> Result<(), Problem> {
     let address = format!("/api/campaigns/{campaign}/operatives/{id}");
     send(Request::delete(&address).build()).await.map(|_| ())
+}
+
+/// Has a kill team use a sheet, or a new one that starts from its operatives.
+pub async fn choose_sheet(
+    campaign: &str,
+    team: &str,
+    sheet_id: Option<String>,
+) -> Result<Sheet, Problem> {
+    let address = format!("/api/campaigns/{campaign}/teams/{team}/sheet");
+    read(Request::put(&address).json(&SheetChoice { sheet_id })).await
+}
+
+pub async fn leave_sheet(campaign: &str, team: &str) -> Result<(), Problem> {
+    let address = format!("/api/campaigns/{campaign}/teams/{team}/sheet");
+    send(Request::delete(&address).build()).await.map(|_| ())
+}
+
+/// The sheets that the player may see, with their own removed ones.
+pub async fn sheets() -> Result<Vec<SheetSummary>, Problem> {
+    get("sheets").await
+}
+
+pub async fn sheet(id: String) -> Result<SheetDetails, Problem> {
+    get(&format!("sheets/{id}")).await
+}
+
+pub async fn add_sheet(sheet: &NewSheet) -> Result<Sheet, Problem> {
+    read(Request::post("/api/sheets").json(sheet)).await
+}
+
+/// Saves a whole sheet, unless it was changed since the revision in the edit.
+pub async fn edit_sheet(id: &str, edit: &SheetEdit) -> Result<Sheet, Problem> {
+    read(Request::put(&format!("/api/sheets/{id}")).json(edit)).await
+}
+
+pub async fn remove_sheet(id: &str) -> Result<(), Problem> {
+    send(Request::delete(&format!("/api/sheets/{id}")).build())
+        .await
+        .map(|_| ())
+}
+
+pub async fn restore_sheet(id: &str) -> Result<(), Problem> {
+    send(Request::post(&format!("/api/sheets/{id}/restore")).build())
+        .await
+        .map(|_| ())
+}
+
+pub async fn sheet_versions(id: &str) -> Result<Vec<VersionSummary>, Problem> {
+    get(&format!("sheets/{id}/versions")).await
+}
+
+/// Makes a sheet as it was in an earlier version.
+pub async fn go_back(id: &str, revision: u32) -> Result<Sheet, Problem> {
+    let address = format!("/api/sheets/{id}/versions/{revision}/restore");
+    read(Request::post(&address).build()).await
 }
