@@ -1,0 +1,566 @@
+//! The codex: the stories that players write, their pages, and writing them.
+
+use crate::api;
+use crate::campaign::Open;
+use crate::components::{Emblem, Load, Remove, Sending};
+use crate::games;
+use crate::planets::Missing;
+use crate::teams::full_name;
+use leptos::ev::SubmitEvent;
+use leptos::prelude::*;
+use leptos_router::components::A;
+use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
+use shared::{
+    ErrorCode, LONGEST_LORE, LONGEST_TITLE, LinkKind, LoreEdit, LoreEntry, LoreKind, LoreLink,
+    LoreSummary, MOST_LINKS, User, Visibility,
+};
+
+/// What a link leads to, as far as it is still there.
+struct Target {
+    name: String,
+    /// What it is, for the player to read.
+    kind: &'static str,
+    address: String,
+    emblem: Option<(usize, String)>,
+}
+
+fn target(open: Open, link: &LoreLink) -> Option<Target> {
+    let id = &link.id;
+    let colour = |faction: &str| {
+        open.faction(faction)
+            .map(|(index, one)| (index, one.colour))
+    };
+    let (name, kind, page, emblem) = match link.kind {
+        LinkKind::Planet => {
+            let map = open.map.get();
+            let planet = map.planets.iter().find(|planet| &planet.id == id)?;
+            let holder = planet.controller_id.as_deref().and_then(colour);
+            (planet.name.clone(), "Planet", "planets", holder)
+        }
+        LinkKind::Faction => {
+            let (_, faction) = open.faction(id)?;
+            (faction.name, "Faction", "factions", colour(id))
+        }
+        LinkKind::Team => {
+            let team = open.team(id)?;
+            (team.name, "Kill team", "teams", colour(&team.faction_id))
+        }
+        LinkKind::Operative => {
+            let people = open.operatives.get();
+            let one = people.iter().find(|one| &one.id == id)?;
+            let team = open.team(&one.team_id)?;
+            let emblem = colour(&team.faction_id);
+            (full_name(one), "Operative", "operatives", emblem)
+        }
+        LinkKind::Entry => {
+            let lore = open.lore.get();
+            let entry = lore.iter().find(|entry| &entry.id == id)?;
+            (entry.title.clone(), entry.kind.label(), "stories", None)
+        }
+    };
+    Some(Target {
+        name,
+        kind,
+        address: open.address(&format!("/{page}/{id}")),
+        emblem,
+    })
+}
+
+/// A story in a list, with who wrote it and how it begins.
+fn row(open: Open, entry: &LoreSummary) -> impl IntoView + use<> {
+    let address = open.address(&format!("/stories/{}", entry.id));
+    let hidden = match entry.visibility {
+        Visibility::Public => "",
+        Visibility::Private => ", private",
+    };
+    let about = format!(
+        "{}, by {}{hidden}",
+        entry.kind.label(),
+        open.player(&entry.author_id)
+    );
+    let (title, opening) = (entry.title.clone(), entry.opening.clone());
+    view! {
+        <li>
+            <A href=address attr:class="row">
+                <span><b>{title}</b><small>{about}</small><small class="opening">{opening}</small></span>
+            </A>
+        </li>
+    }
+}
+
+/// The stories about something, on its page, and the way to write one.
+#[component]
+pub fn StoriesAbout(kind: LinkKind, #[prop(into)] id: String) -> impl IntoView {
+    let open = expect_context::<Open>();
+    let word = word(kind);
+    let write = open.address(&format!("/write?{word}={id}"));
+    let link = LoreLink { kind, id };
+    let rows = move || {
+        let lore = open.lore.get();
+        let about = lore.iter().filter(|entry| entry.links.contains(&link));
+        about.map(|entry| row(open, entry)).collect_view()
+    };
+    view! {
+        <h2>"Stories"</h2>
+        <ul>{rows}</ul>
+        <div class="doit"><A href=write attr:class="button quiet">"Write a story"</A></div>
+    }
+}
+
+/// The word for a kind of link in the address of the page to write on.
+fn word(kind: LinkKind) -> &'static str {
+    match kind {
+        LinkKind::Planet => "planet",
+        LinkKind::Faction => "faction",
+        LinkKind::Team => "team",
+        LinkKind::Operative => "operative",
+        LinkKind::Entry => "story",
+    }
+}
+
+const LINKS: [LinkKind; 5] = [
+    LinkKind::Planet,
+    LinkKind::Faction,
+    LinkKind::Team,
+    LinkKind::Operative,
+    LinkKind::Entry,
+];
+
+/// Every story that the player may read, the latest first, or those that a search finds.
+#[component]
+pub fn Stories() -> impl IntoView {
+    let open = expect_context::<Open>();
+    Effect::new(move |_| open.set_title("Stories"));
+    let query = use_query_map();
+    let asked = Memo::new(move |_| {
+        let search = query.with(|query| query.get("search"));
+        search.unwrap_or_default().trim().to_owned()
+    });
+    let words = RwSignal::new(asked.get_untracked());
+    Effect::new(move |_| words.set(asked.get()));
+    let navigate = use_navigate();
+    let search = move |event: SubmitEvent| {
+        event.prevent_default();
+        let words = String::from(js_sys::encode_uri_component(words.get_untracked().trim()));
+        let query = match words.is_empty() {
+            true => String::new(),
+            false => format!("?search={words}"),
+        };
+        navigate(
+            &open.address(&format!("/stories{query}")),
+            Default::default(),
+        );
+    };
+    let none = move || open.lore.with(Vec::is_empty);
+    let list = move || {
+        let words = asked.get();
+        if words.is_empty() {
+            let lore = open.lore.get();
+            let rows = lore.iter().map(|entry| row(open, entry)).collect_view();
+            return view! { <ul>{rows}</ul> }.into_any();
+        }
+        let words = StoredValue::new(words);
+        let show = move |found: Vec<LoreSummary>| {
+            let rows: Vec<_> = found.iter().map(|entry| row(open, entry)).collect();
+            view! {
+                <p class="hint" role="status">{match rows.len() {
+                    0 => "No story has all of these words.".to_owned(),
+                    1 => "1 story found".to_owned(),
+                    found => format!("{found} stories found"),
+                }}</p>
+                <ul>{rows}</ul>
+                <div class="doit"><A href=open.address("/stories") attr:class="button quiet">"Show all stories"</A></div>
+            }
+        };
+        let from = move || api::search_lore(open.id(), words.get_value());
+        view! { <Load what="the stories" from show /> }.into_any()
+    };
+    view! {
+        <article>
+            <h1>"Stories"</h1>
+            {move || none().then(|| view! {
+                <p class="lead">"Nobody has written anything yet. Start with a planet, a kill team or a rumour."</p>
+            })}
+            <div class="doit"><A href=open.address("/write") attr:class="button main">"Write a story"</A></div>
+            {move || (!none()).then(|| view! {
+                <form class="search" role="search" on:submit=search.clone()>
+                    <label class="unseen" for="search">"Search in titles and texts"</label>
+                    <input id="search" type="search" maxlength="100" autocomplete="off" placeholder="Search in titles and texts" bind:value=words />
+                    <button type="submit" class="quiet">"Search"</button>
+                </form>
+            })}
+            <section>{list}</section>
+        </article>
+    }
+}
+
+/// Loads the story in the address. Shows a page for one that is not there, or that the player may
+/// not see, because the server does not tell these apart.
+#[component]
+fn Loaded<Show, View>(id: String, show: Show) -> impl IntoView
+where
+    Show: Fn(LoreEntry) -> View + Send + 'static,
+    View: IntoView + 'static,
+{
+    let open = expect_context::<Open>();
+    let id = StoredValue::new(id);
+    let from = move || async move {
+        match api::lore_entry(&open.id(), &id.get_value()).await {
+            Ok(entry) => Ok(Some(entry)),
+            Err(api::Problem::Refused(error)) if error.code == ErrorCode::NotFound => Ok(None),
+            Err(problem) => Err(problem),
+        }
+    };
+    let show = move |entry: Option<LoreEntry>| match entry {
+        Some(entry) => show(entry).into_any(),
+        None => view! { <Missing what="story" stories=true /> }.into_any(),
+    };
+    view! { <Load what="the story" from show /> }
+}
+
+#[component]
+pub fn Story() -> impl IntoView {
+    let params = use_params_map();
+    let id = Memo::new(move |_| {
+        params
+            .with(|params| params.get("story"))
+            .unwrap_or_default()
+    });
+    move || view! { <Loaded id=id.get() show=|entry| view! { <Page entry /> } /> }
+}
+
+#[component]
+fn Page(entry: LoreEntry) -> impl IntoView {
+    let open = expect_context::<Open>();
+    let me = expect_context::<User>().id;
+    let title = entry.title.clone();
+    Effect::new(move |_| open.set_title(&title));
+    let readers = match (entry.visibility, &entry.shared_with_id) {
+        (Visibility::Public, _) => "Everyone in the campaign".to_owned(),
+        (_, None) => "Only you".to_owned(),
+        (_, Some(_)) if entry.author_id != me => {
+            format!("Only you and {}", open.player(&entry.author_id))
+        }
+        (_, Some(other)) => format!("Only you and {}", open.player(other)),
+    };
+    let links = entry.links.clone();
+    let about = move || {
+        let rows = links.iter().filter_map(|link| {
+            let target = target(open, link)?;
+            Some(view! {
+                <li>
+                    <A href=target.address attr:class="row">
+                        {target.emblem.map(|emblem| view! { <Emblem of=Some(emblem) /> })}
+                        <span><b>{target.name}</b><small>{target.kind}</small></span>
+                    </A>
+                </li>
+            })
+        });
+        let rows: Vec<_> = rows.collect();
+        (!rows.is_empty()).then(|| view! { <h2>"About"</h2><ul>{rows}</ul> })
+    };
+    let own = LoreLink {
+        kind: LinkKind::Entry,
+        id: entry.id.clone(),
+    };
+    let named = move || {
+        let lore = open.lore.get();
+        let rows = lore.iter().filter(|one| one.links.contains(&own));
+        let rows: Vec<_> = rows.map(|one| row(open, one)).collect();
+        (!rows.is_empty()).then(|| view! { <h2>"Stories that lead here"</h2><ul>{rows}</ul> })
+    };
+    let id = entry.id.clone();
+    let request = move || {
+        let id = id.clone();
+        Box::pin(async move { api::remove_lore(&open.id(), &id).await }) as _
+    };
+    view! {
+        <article>
+            <p class="kind">{entry.kind.label()}</p>
+            <h1>{entry.title}</h1>
+            <p class="story written">{entry.body}</p>
+            <dl class="facts">
+                <div><dt>"Written by"</dt><dd>{open.player(&entry.author_id)}</dd></div>
+                <div><dt>"Last changed"</dt><dd>{games::day(entry.updated_at)}</dd></div>
+                <div><dt>"Read by"</dt><dd>{readers}</dd></div>
+            </dl>
+            <div class="doit">
+                <A href=open.address(&format!("/write?edit={}", entry.id)) attr:class="button quiet">"Edit or write more"</A>
+            </div>
+            {about}
+            {named}
+            <Remove what="Remove this story" to=open.address("/stories") request />
+        </article>
+    }
+}
+
+/// Writes a story, or edits the one in the address.
+#[component]
+pub fn Write() -> impl IntoView {
+    let open = expect_context::<Open>();
+    let query = use_query_map().get_untracked();
+    if let Some(id) = query.get("edit") {
+        return view! { <Loaded id show=|entry| view! { <Form before=Some(entry) links=vec![] /> } /> }
+            .into_any();
+    }
+    // Where the player came from.
+    let links = LINKS.into_iter().filter_map(|kind| {
+        let id = query.get(word(kind))?;
+        let link = LoreLink { kind, id };
+        untrack(|| target(open, &link)).map(|_| link)
+    });
+    view! { <Form before=None links=links.collect() /> }.into_any()
+}
+
+const EVERYONE: &str = "everyone";
+const NOBODY: &str = "nobody";
+
+#[component]
+fn Form(before: Option<LoreEntry>, links: Vec<LoreLink>) -> impl IntoView {
+    let open = expect_context::<Open>();
+    let me = expect_context::<User>().id;
+    let is_new = before.is_none();
+    let heading = if is_new {
+        "Write a story"
+    } else {
+        "Edit the story"
+    };
+    Effect::new(move |_| open.set_title(heading));
+    // What is saved already, so that another try does not add it twice.
+    let saved = StoredValue::new(before.as_ref().map(|one| (one.id.clone(), one.updated_at)));
+    let author = before.as_ref().map_or(&me, |one| &one.author_id).clone();
+    let is_author = author == me;
+    let start = match before {
+        Some(one) => LoreEdit {
+            kind: one.kind,
+            title: one.title,
+            body: one.body,
+            visibility: one.visibility,
+            shared_with_id: one.shared_with_id,
+            links: one.links,
+            seen_at: None,
+        },
+        None => LoreEdit {
+            kind: match links.first().map(|link| link.kind) {
+                Some(LinkKind::Planet) => LoreKind::Planet,
+                Some(LinkKind::Faction) => LoreKind::Faction,
+                Some(LinkKind::Team) => LoreKind::Team,
+                Some(LinkKind::Operative) => LoreKind::Operative,
+                Some(LinkKind::Entry) | None => LoreKind::Story,
+            },
+            title: String::new(),
+            body: String::new(),
+            visibility: Visibility::Public,
+            shared_with_id: None,
+            links,
+            seen_at: None,
+        },
+    };
+    let place = LoreKind::ALL.iter().position(|kind| *kind == start.kind);
+    let kind = RwSignal::new(place.unwrap_or_default().to_string());
+    let title = RwSignal::new(start.title);
+    let body = RwSignal::new(start.body);
+    let links = RwSignal::new(start.links);
+    let readers = RwSignal::new(match (start.visibility, start.shared_with_id) {
+        (Visibility::Public, _) => EVERYONE.to_owned(),
+        (Visibility::Private, None) => NOBODY.to_owned(),
+        (Visibility::Private, Some(other)) => other,
+    });
+
+    let form = Sending::default();
+    let navigate = use_navigate();
+    let save = move |event: SubmitEvent| {
+        event.prevent_default();
+        let navigate = navigate.clone();
+        let before = saved.get_value();
+        let (visibility, shared_with_id) = match readers.get_untracked() {
+            all if all == EVERYONE => (Visibility::Public, None),
+            none if none == NOBODY => (Visibility::Private, None),
+            other => (Visibility::Private, Some(other)),
+        };
+        let place: usize = kind.get_untracked().parse().unwrap_or_default();
+        let edit = LoreEdit {
+            kind: LoreKind::ALL[place.min(LoreKind::ALL.len() - 1)],
+            title: title.get_untracked(),
+            body: body.get_untracked(),
+            visibility,
+            shared_with_id,
+            links: links.get_untracked(),
+            seen_at: before.as_ref().map(|(_, seen_at)| *seen_at),
+        };
+        let done = async move {
+            let id = match before {
+                Some((id, _)) => {
+                    api::edit_lore(&open.id(), &id, &edit).await?;
+                    id
+                }
+                None => {
+                    let entry = api::add_lore(&open.id(), &edit).await?;
+                    saved.try_set_value(Some((entry.id.clone(), entry.updated_at)));
+                    entry.id
+                }
+            };
+            Ok((id, open.load().await?))
+        };
+        form.send(done, move |(id, loaded)| {
+            open.show(loaded);
+            navigate(&open.address(&format!("/stories/{id}")), Default::default());
+        });
+    };
+    let kinds = LoreKind::ALL.into_iter().enumerate();
+    let kinds = kinds
+        .map(|(place, kind)| view! { <option value=place.to_string()>{kind.label()}</option> })
+        .collect_view();
+    view! {
+        <article>
+            <h1>{heading}</h1>
+            <form on:submit=save>
+                <div class="field">
+                    <label for="title">"Title"</label>
+                    <input id="title" required maxlength=LONGEST_TITLE.to_string() autocomplete="off" bind:value=title />
+                </div>
+                <div class="field">
+                    <label for="kind">"What kind of story is it?"</label>
+                    <select id="kind" bind:value=kind>{kinds}</select>
+                </div>
+                <div class="field">
+                    <label for="body">"Text"</label>
+                    <textarea id="body" required rows="14" maxlength=LONGEST_LORE.to_string() bind:value=body></textarea>
+                </div>
+                <Links links own=saved.with_value(|saved| saved.as_ref().map(|(id, _)| id.clone())) />
+                {match is_author {
+                    true => view! { <Readers readers me /> }.into_any(),
+                    false => view! {
+                        <p class="hint">{format!("{} wrote this, and decides who can read it.", open.player(&author))}</p>
+                    }.into_any(),
+                }}
+                {form.problem()}
+                <button type="submit" class="main" disabled=form.busy>{if is_new { "Save this story" } else { "Save" }}</button>
+            </form>
+        </article>
+    }
+}
+
+/// Chooses who can read a story.
+#[component]
+fn Readers(readers: RwSignal<String>, me: String) -> impl IntoView {
+    let open = expect_context::<Open>();
+    let choice = move |value: String, name: String| {
+        let is_it = {
+            let value = value.clone();
+            move || readers.with(|readers| *readers == value)
+        };
+        view! {
+            <label class="choice">
+                <input type="radio" name="readers" prop:checked=is_it on:change=move |_| readers.set(value.clone()) />
+                <span>{name}</span>
+            </label>
+        }
+    };
+    let players = open.details.get_untracked().players;
+    let others = players.into_iter().filter(|player| player.id != me);
+    let others = others.map(|player| choice(player.id, format!("Only you and {}", player.name)));
+    view! {
+        <fieldset>
+            <legend>"Who can read it?"</legend>
+            {choice(EVERYONE.to_owned(), "Everyone in the campaign".to_owned())}
+            {choice(NOBODY.to_owned(), "Only you".to_owned())}
+            {others.collect_view()}
+        </fieldset>
+    }
+}
+
+/// Chooses what a story is about.
+#[component]
+fn Links(links: RwSignal<Vec<LoreLink>>, own: Option<String>) -> impl IntoView {
+    let open = expect_context::<Open>();
+    let chosen = move || {
+        let links_now = links.get();
+        let rows = links_now.into_iter().filter_map(|link| {
+            let target = target(open, &link)?;
+            let label = format!("Remove the link to {}", target.name);
+            let remove = move |_| links.update(|links| links.retain(|one| *one != link));
+            Some(view! {
+                <li>
+                    <span class="grow">{target.name}<small>{target.kind}</small></span>
+                    <button type="button" class="quiet" aria-label=label on:click=remove>"Remove"</button>
+                </li>
+            })
+        });
+        let rows: Vec<_> = rows.collect();
+        (!rows.is_empty()).then(|| view! { <ul class="rows links">{rows}</ul> })
+    };
+    // Everything that it can still lead to, by kind. The value says the kind and the ID.
+    let own = StoredValue::new(own);
+    let choices = move || {
+        LINKS
+            .into_iter()
+            .map(|kind| {
+                let ids: Vec<String> = match kind {
+                    LinkKind::Planet => open
+                        .map
+                        .with(|map| map.planets.iter().map(|one| one.id.clone()).collect()),
+                    LinkKind::Faction => open
+                        .map
+                        .with(|map| map.factions.iter().map(|one| one.id.clone()).collect()),
+                    LinkKind::Team => open
+                        .teams
+                        .with(|teams| teams.iter().map(|one| one.id.clone()).collect()),
+                    LinkKind::Operative => open
+                        .operatives
+                        .with(|people| people.iter().map(|one| one.id.clone()).collect()),
+                    LinkKind::Entry => open
+                        .lore
+                        .with(|lore| lore.iter().map(|one| one.id.clone()).collect()),
+                };
+                let options = ids.into_iter().filter_map(|id| {
+                    let is_own =
+                        kind == LinkKind::Entry && own.with_value(|own| own.as_ref() == Some(&id));
+                    let link = LoreLink { kind, id };
+                    if is_own || links.with(|links| links.contains(&link)) {
+                        return None;
+                    }
+                    let name = target(open, &link)?.name;
+                    Some(view! { <option value=format!("{}.{}", word(kind), link.id)>{name}</option> })
+                });
+                let options: Vec<_> = options.collect();
+                let label = match kind {
+                    LinkKind::Planet => "Planets",
+                    LinkKind::Faction => "Factions",
+                    LinkKind::Team => "Kill teams",
+                    LinkKind::Operative => "Operatives",
+                    LinkKind::Entry => "Other stories",
+                };
+                (!options.is_empty()).then(|| view! { <optgroup label=label>{options}</optgroup> })
+            })
+            .collect_view()
+    };
+    let picked = RwSignal::new(String::new());
+    let add = move |_| {
+        let value = picked.get_untracked();
+        let found = value.split_once('.').and_then(|(kind, id)| {
+            let kind = LINKS.into_iter().find(|one| word(*one) == kind)?;
+            let id = id.to_owned();
+            Some(LoreLink { kind, id })
+        });
+        if let Some(link) = found {
+            links.update(|links| links.push(link));
+        }
+        picked.set(String::new());
+    };
+    let full = move || links.with(Vec::len) >= MOST_LINKS;
+    view! {
+        <div class="field">
+            <label for="link">"What does it link to?"</label>
+            {chosen}
+            <div class="search">
+                <select id="link" bind:value=picked disabled=full aria-describedby="link-hint">
+                    <option value="">"Choose one"</option>
+                    {choices}
+                </select>
+                <button type="button" class="quiet" on:click=add disabled=move || full() || picked.with(String::is_empty)>"Add"</button>
+            </div>
+            <p class="hint" id="link-hint">"It then shows on their pages too. A story does not need any links."</p>
+        </div>
+    }
+}

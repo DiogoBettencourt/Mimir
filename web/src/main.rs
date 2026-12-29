@@ -14,6 +14,7 @@ mod players;
 mod sheet_form;
 mod sheets;
 mod space;
+mod stories;
 mod teams;
 
 use account::{Account, SignIn};
@@ -31,6 +32,7 @@ use players::Players;
 use shared::User;
 use sheet_form::{EditProfile, EditRule};
 use sheets::{AboutSheet, OneProfile, Sheet, Sheets, Versions};
+use stories::{Stories, Story, Write};
 use teams::{ChooseSheet, EditOperative, EditTeam, Operative, Team, Teams};
 
 fn main() {
@@ -89,6 +91,9 @@ fn enter(user: Option<User>) -> impl IntoView {
                 <Route path=path!("team-sheet") view=ChooseSheet />
                 <Route path=path!("operatives/:operative") view=Operative />
                 <Route path=path!("edit-operative") view=EditOperative />
+                <Route path=path!("stories") view=Stories />
+                <Route path=path!("stories/:story") view=Story />
+                <Route path=path!("write") view=Write />
                 <Route path=path!("players") view=Players />
                 <Route path=path!("settings") view=Settings />
             </ParentRoute>

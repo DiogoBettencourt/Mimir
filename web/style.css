@@ -136,6 +136,13 @@ h1 ~ .kind { margin: 18px 0 0; }
 .facts .broad { grid-column: 1 / -1; }
 .story { margin-top: 26px; font: 400 19px/1.62 var(--serif); max-width: 62ch; }
 
+/* The codex. */
+.opening { display: -webkit-box !important; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.search { display: flex; align-items: center; gap: 10px; width: 100%; max-width: 560px; }
+.search > input, .search > select { flex: 1; }
+.search + section { margin-top: 26px; }
+.links small { display: block; color: var(--dim); font-size: 15px; }
+
 /* Things to choose from, as large as a finger needs. */
 fieldset { width: 100%; max-width: 560px; margin: 0; padding: 0; border: 0; }
 legend { margin-bottom: 6px; padding: 0; font-weight: 600; }
