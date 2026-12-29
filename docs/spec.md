@@ -92,7 +92,10 @@ The most important come first.
 
 The lore gives the games a reason and remembers their results.
 
-- Codex entries for planets, factions, kill teams, operatives, characters, relics and events, with images and cross-links. An entry can also be a story of its own.
+- Codex entries for planets, factions, kill teams, operatives, characters, relics and events, with images and cross-links. An entry can also be a story of its own. The app calls entries stories.
+- Players search the titles and texts of the entries they may read.
+- Everyone who can read an entry can edit it, and only its author decides who reads it.
+- A link to an entry that a player may not read does not show for them, not even as a gap.
 - An entry is public, or private to its author and one other player. An author can make a private entry public, or tie it to a planet so that it is revealed when the planet changes hands.
 - A chronicle tells the campaign from its start, and combines battle reports and written entries.
 - Story arcs, events that touch many planets, and factions that no player leads. Players write them, also in answer to battles.

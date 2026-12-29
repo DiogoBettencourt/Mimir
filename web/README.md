@@ -2,7 +2,7 @@
 
 Mimir's interface, written in Rust with [Leptos](https://leptos.dev/) and rendered in the browser. It covers everything except the 3D map, which comes from [`map3d`](../map3d/README.md).
 
-> **Status: started.** Players can sign in, start, join and edit campaigns, and invite others. A campaign shows its map in 3D, next to its pages or on a phone in a section of its own: an overview, its planets, its factions, its kill teams with their operatives, and its players. Outside a campaign, players fill in the stats and rules of their kill teams, which then show on the pages of the teams and operatives that use them. Players can plan the next game between two kill teams, which leads the overview and starts a fight on the map. Afterwards they record who won, and another player confirms it. Written stories have no screens, because the API cannot save them yet.
+> **Status: started.** Players can sign in, start, join and edit campaigns, and invite others. A campaign shows its map in 3D, next to its pages or on a phone in a section of its own: an overview, its planets, its factions, its kill teams with their operatives, and its players. Outside a campaign, players fill in the stats and rules of their kill teams, which then show on the pages of the teams and operatives that use them. Players can plan the next game between two kill teams, which leads the overview and starts a fight on the map. Afterwards they record who won, and another player confirms it. They write stories, link them to planets, factions, kill teams, operatives and each other, choose who can read them, and search them.
 
 ## Screens
 
@@ -20,6 +20,7 @@ Sign-in, galaxy map, system view, planet page, codex, chronicle, team, operative
 | `game.rs` | The next game: planning it, changing it and calling it off |
 | `games.rs` | The games that were played: recording, confirming and correcting them, their pages, and the latest ones on the overview and under the map |
 | `teams.rs` | The kill teams and their operatives: their pages, and adding and editing them |
+| `stories.rs` | The codex: the list of stories and the search, their pages, writing them, and the stories on the pages of what they are about |
 | `sheets.rs` | The sheets with the stats and rules of kill teams: the list, their pages, and earlier versions. Teams and operatives show parts of them too |
 | `play.rs` | The page to play from: only the own kill team of the player, to read and not to edit |
 | `sheet_form.rs` | Filling in a sheet: the forms for an operative with its weapons, and for a rule |
@@ -75,11 +76,11 @@ trunk build --release
 
 The result goes to `web/dist/`, which the API Worker serves. Each file must stay under Cloudflare's 25 MiB limit.
 
-On 28 December 2026, the app took 2,831 kB, of which 2,753 kB is WebAssembly (895 kB compressed with gzip). The fonts add 94 kB and the picture 52 kB. The 3D map adds [about 260 kB](../map3d/README.md#targets), which the browser only loads in a campaign.
+On 29 December 2026, the app took 3,069 kB, of which 2,991 kB is WebAssembly (978 kB compressed with gzip). The fonts add 94 kB and the picture 52 kB. The 3D map adds [about 260 kB](../map3d/README.md#targets), which the browser only loads in a campaign.
 
 ## Test
 
-The browser test opens the [built app](#build) in Chrome, with a stand-in for the API. It checks, on a phone and a wide screen, the navigation, the map in 3D and flat, the pages of planets, factions, kill teams and operatives, planning, recording and confirming a game, the history of operatives, filling in the stats and rules of a kill team, signing in and out, invite codes, campaigns, the loading, empty and error states, contrast and labels with [axe](https://github.com/dequelabs/axe-core), the keyboard focus, and that everything fits a small phone:
+The browser test opens the [built app](#build) in Chrome, with a stand-in for the API. It checks, on a phone and a wide screen, the navigation, the map in 3D and flat, the pages of planets, factions, kill teams and operatives, planning, recording and confirming a game, the history of operatives, reading, writing and searching stories, filling in the stats and rules of a kill team, signing in and out, invite codes, campaigns, the loading, empty and error states, contrast and labels with [axe](https://github.com/dequelabs/axe-core), the keyboard focus, and that everything fits a small phone:
 
 ```sh
 cd web/browser-test

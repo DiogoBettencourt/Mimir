@@ -4,7 +4,7 @@ Mimir is an invite-only web app for a group of friends who play Kill Team campai
 
 The games themselves are played on the tabletop. Afterwards, players record who won, which becomes part of the story and can change who holds a planet.
 
-> **Status: early prototype.** Only the 3D map in [`map3d`](map3d/README.md), the first [database tables](api/migrations), their types in [`shared`](shared/README.md), a [server](api/README.md) that handles sign-in and invite codes and can start campaigns, let players join them, edit their settings, add kill teams and operatives, fill in their stats and rules, plan the next game, record and confirm results, and undo changes, and an [interface](web/README.md) with screens for those and a campaign's 3D map, planets, factions, kill teams and games exist so far. The other setup, deployment and backup steps below describe the planned layout. They start working as each crate lands, and should be corrected here if the code ends up different.
+> **Status: early prototype.** Only the 3D map in [`map3d`](map3d/README.md), the first [database tables](api/migrations), their types in [`shared`](shared/README.md), a [server](api/README.md) that handles sign-in and invite codes and can start campaigns, let players join them, edit their settings, add kill teams and operatives, fill in their stats and rules, plan the next game, record and confirm results, write and search stories, and undo changes, and an [interface](web/README.md) with screens for those and a campaign's 3D map, planets, factions, kill teams, games and stories exist so far. The other setup, deployment and backup steps below describe the planned layout. They start working as each crate lands, and should be corrected here if the code ends up different.
 
 ## What it does
 
@@ -266,6 +266,7 @@ Mimir is open source, and everyone is welcome to suggest ideas and add features,
 | A setup code admits the first account | Invite codes come from existing players, so the first one needs another way in |
 | The app draws from a shared secret pool, if it [gets one](docs/spec.md#to-be-decided) | Everyone can contribute, and nobody has to know what comes next |
 | Players can choose a mission instead of the drawn one, if there is a pool | A group can play the mission it wants without restarting its campaign |
+| Only the author of a story decides who reads it, also by an undo | Otherwise the player it is shared with could show it to everyone |
 | Undo refuses if the same field was changed again | Undoing silently over someone's later edit would lose it. Undoing the later change first is always possible |
 | Database IDs are random text | Numbers that count up would reveal how many hidden entries exist |
 | The database refuses to delete something that is still in use | Deleting related rows along with it would leave changes that the log cannot undo |

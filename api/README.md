@@ -2,7 +2,7 @@
 
 Mimir's server: a Cloudflare Worker written in Rust with [workers-rs](https://github.com/cloudflare/workers-rs). It handles sign-in, access checks and campaign data, and serves the built [`web`](../web/README.md) files.
 
-> **Status: started.** The server runs, reports errors, has a [database](migrations) and signs players in with Discord, manages invite codes and gives players what they may see of their campaigns. Players can start campaigns from a ready-made map, join them with a code, edit their settings, add kill teams and operatives, and report and confirm the games they played. Edits are logged and can be undone.
+> **Status: started.** The server runs, reports errors, has a [database](migrations) and signs players in with Discord, manages invite codes and gives players what they may see of their campaigns. Players can start campaigns from a ready-made map, join them with a code, edit their settings, add kill teams and operatives, report and confirm the games they played, and write and search lore. Edits are logged and can be undone.
 
 ## Rules for this crate
 
@@ -66,8 +66,11 @@ Any player can do this with the codes that lead into no campaign, also with thos
 | `PUT /api/campaigns/<id>/teams/<team>/sheet` | The [sheet](#sheets) that the team now uses. Takes `{"sheet_id":"…"}`, or `{}` for a new one with an entry for each role in the team. Links the operatives to the entries that are called like their role or name |
 | `DELETE /api/campaigns/<id>/teams/<team>/sheet` | Nothing. Has the team use no sheet. The sheet stays |
 | `GET /api/campaigns/<id>/map` | Factions, systems, planets and routes |
-| `GET /api/campaigns/<id>/lore` | The lore entries that the player may see, without their texts |
+| `GET /api/campaigns/<id>/lore` | The lore entries that the player may see, the latest first, with only the beginning of their texts. Add `?search=<words>` for those that have all of the words in the title or the text |
+| `POST /api/campaigns/<id>/lore` | The new entry. Takes `{"kind":"relic","title":"…","body":"…","visibility":"private","shared_with_id":"…","links":[{"kind":"planet","id":"…"}]}`. The last two can be left out. A link leads to a `planet`, `faction`, `team`, `operative` or another `entry` |
 | `GET /api/campaigns/<id>/lore/<id>` | One lore entry |
+| `PUT /api/campaigns/<id>/lore/<id>` | Nothing. Changes an entry, with the same fields and the `updated_at` that the player saw as `seen_at`. Gives the error `conflict` if it was changed since |
+| `DELETE /api/campaigns/<id>/lore/<id>` | Nothing. Removes an entry |
 | `GET /api/campaigns/<id>/changes` | The 50 latest changes that the player may see. Add `?before=<change>` for the ones before |
 | `POST /api/campaigns/<id>/changes/<change>/undo` | Nothing. Undoes the change |
 
@@ -101,6 +104,8 @@ Three steps in [`lib.rs`](src/lib.rs) lead to an answer, so that a new address c
 
 [`access.rs`](src/access.rs) has the rule for who may see which lore entry. Use it in every query for lore, also for searches and counts. Never load hidden content and filter it afterwards.
 
+Links to entries that a player may not see are left out of every answer. When that player saves the entry, [`lore.rs`](src/lore.rs) keeps those links without a word about them. Only the author of an entry changes who can read it.
+
 Whatever a player may not see gives the same `not_found` error as something that does not exist. This includes campaigns of others.
 
 ## Changes and undo
@@ -115,7 +120,7 @@ Starting a campaign and joining one are not in the log, because there is nothing
 - **Holders of planets:** a planet goes back to its earlier faction only together with the kill team that took it.
 - **Things in use** are not removed by an undo. The player gets the error `conflict`.
 - **Two players at once:** a change only happens if the row is still as it was when the player's request read it. Otherwise the second player gets the error `conflict`.
-- **Secrets:** a change to a lore entry only appears for players who could see the entry before and after it, and still can. So the log does not show drafts of an entry that was published later, nor what an entry said before it became private.
+- **Secrets:** a change to a lore entry only appears for players who could see the entry before and after it, and still can. So the log does not show drafts of an entry that was published later, nor what an entry said before it became private. It never says that links changed, because they can lead to hidden entries. Only the author can undo a change of who reads an entry.
 
 ## Errors
 
