@@ -1,5 +1,5 @@
-name: Build the map
-description: Builds map3d for the browser, with the same steps as in map3d/README.md
+name: Build the maps
+description: Builds map3d and the galaxy for the browser, with the same steps as in their READMEs
 
 inputs:
   cache:
@@ -43,6 +43,16 @@ runs:
       run: >
         wasm-bindgen --target web --out-dir map3d/pkg --out-name map3d
         target/wasm32-unknown-unknown/release/map3d.wasm
+    - run: cargo build --locked -p galaxy --features page --release --target wasm32-unknown-unknown
+      shell: bash
+    - shell: bash
+      run: >
+        wasm-bindgen --target web --out-dir galaxy/pkg --out-name galaxy
+        target/wasm32-unknown-unknown/release/galaxy.wasm
+    - shell: bash
+      run: |
+        wasm-opt -O3 --output galaxy/pkg/galaxy_opt.wasm galaxy/pkg/galaxy_bg.wasm
+        mv galaxy/pkg/galaxy_opt.wasm galaxy/pkg/galaxy_bg.wasm
     - shell: bash
       run: |
         wasm-opt -Oz --output map3d/pkg/map3d_opt.wasm map3d/pkg/map3d_bg.wasm
