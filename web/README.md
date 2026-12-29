@@ -21,6 +21,7 @@ Sign-in, galaxy map, system view, planet page, codex, chronicle, team, operative
 | `games.rs` | The games that were played: recording, confirming and correcting them, their pages, and the latest ones on the overview and under the map |
 | `teams.rs` | The kill teams and their operatives: their pages, and adding and editing them |
 | `sheets.rs` | The sheets with the stats and rules of kill teams: the list, their pages, and earlier versions. Teams and operatives show parts of them too |
+| `live.rs` | The battle page, an [experiment](https://github.com/DiogoBettencourt/Mimir/issues/117): the next game while it is played, on the phones of both players at once. Changes wait on the phone until they are sent |
 | `play.rs` | The page to play from: only the own kill team of the player, to read and not to edit |
 | `sheet_form.rs` | Filling in a sheet: the forms for an operative with its weapons, and for a rule |
 | `space.rs` | The 3D map with the names on it. The page that is open decides which planet it shows |
@@ -79,7 +80,7 @@ On 28 December 2026, the app took 2,831 kB, of which 2,753 kB is WebAssembly (89
 
 ## Test
 
-The browser test opens the [built app](#build) in Chrome, with a stand-in for the API. It checks, on a phone and a wide screen, the navigation, the map in 3D and flat, the pages of planets, factions, kill teams and operatives, planning, recording and confirming a game, the history of operatives, filling in the stats and rules of a kill team, signing in and out, invite codes, campaigns, the loading, empty and error states, contrast and labels with [axe](https://github.com/dequelabs/axe-core), the keyboard focus, and that everything fits a small phone:
+The browser test opens the [built app](#build) in Chrome, with a stand-in for the API. It checks, on a phone and a wide screen, the navigation, the map in 3D and flat, the pages of planets, factions, kill teams and operatives, planning, recording and confirming a game, two phones that keep track of one game, also without a connection, the history of operatives, filling in the stats and rules of a kill team, signing in and out, invite codes, campaigns, the loading, empty and error states, contrast and labels with [axe](https://github.com/dequelabs/axe-core), the keyboard focus, and that everything fits a small phone:
 
 ```sh
 cd web/browser-test

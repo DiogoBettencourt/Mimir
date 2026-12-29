@@ -8,6 +8,7 @@ mod chart;
 mod components;
 mod game;
 mod games;
+mod live;
 mod planets;
 mod play;
 mod players;
@@ -25,6 +26,7 @@ use games::{Game, Games, Record};
 use leptos::prelude::*;
 use leptos_router::components::{A, ParentRoute, Redirect, Route, Router, Routes};
 use leptos_router::path;
+use live::Battle;
 use planets::{Faction, Planet, Planets};
 use play::Play;
 use players::Players;
@@ -83,6 +85,7 @@ fn enter(user: Option<User>) -> impl IntoView {
                 <Route path=path!("record") view=Record />
                 <Route path=path!("next-game") view=Plan />
                 <Route path=path!("play") view=Play />
+                <Route path=path!("battle") view=Battle />
                 <Route path=path!("teams") view=Teams />
                 <Route path=path!("teams/:team") view=Team />
                 <Route path=path!("edit-team") view=EditTeam />

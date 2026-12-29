@@ -51,6 +51,8 @@ Missions, pool entries and rewards such as Renown are [to be decided](../docs/sp
 - Everyone who may see a sheet can use and copy it, but only the player who filled it in changes it.
 - A rule is written once in a sheet, and all operatives or weapons that have it point to it.
 - An operative has the stats of the entry that it is linked to, or else of the one that is called like its role or its name. Its name, story and history stay its own, and no game keeps any stats.
+- While a game is played, a change to how it stands says how something is now. Of two changes to the same thing, the last one to arrive counts. A new turn begins with nobody activated.
+- The report of such a game starts with who came and who was taken out. Only a player says who won, and that someone fell for good.
 - Every campaign change produces a log entry, with who made it, so any player can undo it and the map can be replayed.
 
 ## Test

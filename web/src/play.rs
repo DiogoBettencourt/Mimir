@@ -70,12 +70,13 @@ pub fn Play() -> impl IntoView {
 
 /// The name of what is played, and the way out.
 #[component]
-fn Bar(title: String) -> impl IntoView {
+pub fn Bar(title: String, #[prop(optional)] children: Option<Children>) -> impl IntoView {
     let open = expect_context::<Open>();
     view! {
         <div class="bar">
             <A href=open.address("") attr:class="tool" attr:aria-label="Stop playing"><Icon path=BACK /></A>
             <h1>{title}</h1>
+            {children.map(|children| children())}
         </div>
     }
 }
@@ -149,13 +150,13 @@ fn Table(team: Team) -> impl IntoView {
 }
 
 /// Numbers with their names, as large as a glance from the table needs.
-fn numbers(all: [(&'static str, Option<u8>, &'static str); 4]) -> Option<AnyView> {
-    let all = all.into_iter().filter_map(|(name, value, after)| {
-        let value = format!("{}{after}", value?);
-        Some(view! { <span><small>{name}</small>" "<b>{value}</b></span> })
+pub fn numbers(all: &[(&'static str, Option<u8>, &'static str)]) -> Option<AnyView> {
+    let all = all.iter().filter_map(|(name, value, after)| {
+        let value = format!("{}{after}", (*value)?);
+        Some(view! { <span><small>{*name}</small>" "<b>{value}</b></span> })
     });
     let all: Vec<_> = all.collect();
-    (!all.is_empty()).then(|| view! { <span class="glance">{all}</span> }.into_any())
+    (!all.is_empty()).then(|| all.into_any())
 }
 
 /// An operative with the stats in sight. Pressing it opens the weapons and rules, and closes those
@@ -163,7 +164,7 @@ fn numbers(all: [(&'static str, Option<u8>, &'static str); 4]) -> Option<AnyView
 fn person(content: &SheetContent, one: &Operative) -> impl IntoView + use<> {
     let profile = content.profile_for(one);
     let stats = profile.and_then(|profile| {
-        numbers([
+        numbers(&[
             ("Wounds", profile.wounds, ""),
             ("Actions", profile.actions, ""),
             ("Movement", profile.movement, "″"),
@@ -180,14 +181,14 @@ fn person(content: &SheetContent, one: &Operative) -> impl IntoView + use<> {
         <details class="person" name="person">
             <summary>
                 <span class="title"><b>{full_name(one)}</b>" "<small>{role}</small></span>
-                {stats}
+                {stats.map(|stats| view! { <span class="glance">{stats}</span> })}
             </summary>
             {more.unwrap_or_else(|| view! { <p class="hint">"Nothing is filled in for this one."</p> }.into_any())}
         </details>
     }
 }
 
-fn kit(content: &SheetContent, profile: &Profile) -> AnyView {
+pub fn kit(content: &SheetContent, profile: &Profile) -> AnyView {
     let weapons: Vec<_> = profile
         .weapons
         .iter()
@@ -212,7 +213,7 @@ fn kit(content: &SheetContent, profile: &Profile) -> AnyView {
 
 /// A weapon with what its rules say, so that nobody has to look for them.
 fn weapon(content: &SheetContent, one: &Weapon) -> impl IntoView + use<> {
-    let stats = numbers([
+    let stats = numbers(&[
         ("Attacks", one.attacks, ""),
         ("Hits on", one.hit, "+"),
         ("Damage", one.damage, ""),
@@ -227,7 +228,7 @@ fn weapon(content: &SheetContent, one: &Weapon) -> impl IntoView + use<> {
     view! {
         <li class="rule">
             <p class="name"><b>{one.name.clone()}</b></p>
-            {stats}
+            {stats.map(|stats| view! { <span class="glance">{stats}</span> })}
             {note}
             {rules.collect_view()}
         </li>

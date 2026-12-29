@@ -4,10 +4,11 @@ use gloo_net::http::{Request, Response};
 use serde::de::DeserializeOwned;
 use shared::{
     ApiError, Battle, BattleReport, Campaign, CampaignDetails, CampaignEdit, CampaignMap,
-    ErrorCode, GamePlan, JoinRequest, Joined, NewCampaign, NewInvite, NewSheet, OpenInvite,
+    ErrorCode, GamePlan, JoinRequest, Joined, Live, NewCampaign, NewInvite, NewSheet, OpenInvite,
     Operative, OperativeEdit, Sheet, SheetChoice, SheetDetails, SheetEdit, SheetSummary, Team,
     TeamEdit, User, VersionSummary,
 };
+use web_sys::AbortSignal;
 
 /// Why a request has no result.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,6 +119,28 @@ pub async fn plan_game(campaign: &str, plan: &GamePlan) -> Result<(), Problem> {
 pub async fn call_off_game(campaign: &str) -> Result<(), Problem> {
     let address = format!("/api/campaigns/{campaign}/next-game");
     send(Request::delete(&address).build()).await.map(|_| ())
+}
+
+/// How long a phone at the table waits for an answer, in milliseconds. A connection that comes and
+/// goes can otherwise keep a request open for minutes.
+const PATIENCE: u32 = 8000;
+
+fn live_game(campaign: &str, game: &str) -> String {
+    format!("/api/campaigns/{campaign}/live/{game}")
+}
+
+/// How the planned game stands while it is played.
+pub async fn live(campaign: &str, game: &str) -> Result<Live, Problem> {
+    let patience = AbortSignal::timeout_with_u32(PATIENCE);
+    let request = Request::get(&live_game(campaign, game)).abort_signal(Some(&patience));
+    read(request.build()).await
+}
+
+/// Adds a change to a game, and gives how it stands then.
+pub async fn change_live(campaign: &str, game: &str, change: &Live) -> Result<Live, Problem> {
+    let patience = AbortSignal::timeout_with_u32(PATIENCE);
+    let request = Request::patch(&live_game(campaign, game)).abort_signal(Some(&patience));
+    read(request.json(change)).await
 }
 
 /// Reports a game that was played.

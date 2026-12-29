@@ -889,14 +889,197 @@ test("a team uses a sheet, and its operatives have their stats", async () => {
 });
 
 /** A game on Vesper Hold, which Lantern Host held, as Bram reported it. */
+/** Merges a change as the server does. */
+function merge(old, change) {
+  if (typeof change !== "object" || change === null) return change;
+  const merged = { ...old };
+  for (const [name, value] of Object.entries(change)) merged[name] = merge(merged[name], value);
+  return merged;
+}
+
+/** A game between two teams that is being played, and how the server has it. */
+function serveGame() {
+  serveSheet();
+  const osk = { ...VESNA, id: "osk", name: "Osk", role: "Stoker" };
+  const cog = { ...VESNA, id: "cog", team_id: "rust", name: "Brann", role: "Gunner" };
+  const game = { state: {}, sent: [] };
+  serveCampaign(CAMPAIGN, PLAN, [], MAP, [{ ...TEAM, sheet_id: "sheet" }, RIVALS], [VESNA, osk, cog]);
+  api["GET campaigns/war/live/game"] = (response) => send(response, 200, game.state);
+  api["PATCH campaigns/war/live/game"] = async (response, request) => {
+    const change = await bodyOf(request);
+    game.sent.push(change);
+    game.state = merge(game.state, change);
+    send(response, 200, game.state);
+  };
+  return game;
+}
+
+/** The phone of the other player, next to this one. */
+async function otherPhone() {
+  const other = await browser.newPage({ viewport: PHONE, hasTouch: true, reducedMotion: "reduce" });
+  other.setDefaultTimeout(40_000);
+  other.on("pageerror", (error) => problems.push(error.message));
+  await other.addInitScript(leaveMapDark);
+  await other.route("**/api/me", (route) => route.fulfill({ json: { ...USER, id: "other", name: "Bram" } }));
+  return other;
+}
+
+const person = (phone, name) => phone.locator(".person", { hasText: name });
+const wounds = (phone, name, number) => person(phone, name).locator(".glance b").first().getByText(number, { exact: true }).waitFor();
+const button = (phone, name) => phone.getByRole("button", { name, exact: true });
+
+test("two phones show the same game while it is played", async () => {
+  const game = serveGame();
+  await page.goto(`${address}/campaigns/war`);
+  await page.getByRole("link", { name: "Play this game" }).tap();
+  await heading("Vesper Hold", 1).waitFor();
+  await heading("The Lamplighters", 2).waitFor();
+  // The player's own team, and nothing of the campaign around it.
+  assert.equal(await page.locator(".sky:visible, nav:visible").count(), 0);
+  assert.ok(!(await person(page, "Brann").isVisible()));
+  await inspect("battle");
+  const other = await otherPhone();
+  await other.goto(`${address}/campaigns/war/battle`);
+  await other.getByRole("heading", { name: "Ninth Cog" }).waitFor();
+  assert.ok(!(await person(other, "Vesna").isVisible()));
+
+  await person(page, "Vesna").locator("summary").tap();
+  await page.getByText("Whoever is hit looks away.").first().waitFor();
+  const less = button(page, "One less: Vesna, wounds left");
+  await less.tap();
+  await less.tap();
+  await less.tap();
+  await wounds(page, "Vesna", "6");
+  await inspect("battle-open");
+  await button(other, "Opponent").tap();
+  const start = Date.now();
+  await wounds(other, "Vesna", "6");
+  assert.ok(Date.now() - start < 5000, "the other phone is slow");
+  // A wrong tap is corrected right there. What is open stays open.
+  await button(page, "One more: Vesna, wounds left").tap();
+  await wounds(page, "Vesna", "7");
+  await wounds(other, "Vesna", "7");
+  assert.ok(await less.isVisible());
+
+  // Activated in this turn, and a new turn begins with nobody activated.
+  await person(page, "Vesna").getByRole("button", { name: "Mark as activated" }).tap();
+  assert.ok(!(await less.isVisible()));
+  await person(other, "Vesna").locator(".word", { hasText: "Activated" }).waitFor();
+  await button(other, "Mission").tap();
+  await button(other, "One more: Turn").tap();
+  await button(other, "One more: Score of Ninth Cog").tap();
+  await page.locator(".now", { hasText: "Turn 2" }).getByText("0 : 1").waitFor();
+  await person(page, "Vesna").locator(".word").waitFor({ state: "detached" });
+
+  // Without stats, the page counts the damage. Out is only out of this game.
+  await button(page, "Opponent").tap();
+  await person(page, "Brann").locator("summary").tap();
+  await button(page, "One more: Brann, damage taken").tap();
+  await wounds(page, "Brann", "1");
+  await inspect("battle-opponent");
+  await person(page, "Brann").getByRole("button", { name: "Take out" }).tap();
+  await button(other, "My team").tap();
+  await person(other, "Brann").locator(".word", { hasText: "Out" }).waitFor();
+
+  await button(page, "Mission").tap();
+  await inspect("battle-mission-empty");
+  await button(page, "Add the mission").tap();
+  await page.getByLabel("Name").fill("Hold the lamp");
+  await page.getByLabel("What to do, in your own words").fill("Whoever stands next to it scores.");
+  await page.getByLabel("Page in the book, or a link").fill("Page 4");
+  await inspect("battle-mission-form");
+  await button(page, "Save the mission").tap();
+  await inspect("battle-mission");
+  await button(other, "Mission").tap();
+  await other.getByText("Whoever stands next to it scores.").waitFor();
+  await button(page, "Ploys").tap();
+  await page.getByText("Light one lamp again.").waitFor();
+  assert.deepEqual(game.state.operatives.vesna, { damage: 2, activated: 1 });
+  await other.close();
+  assert.deepEqual(problems, []);
+});
+
+test("a phone without a connection keeps its changes and sends them later", async () => {
+  const game = serveGame();
+  await page.goto(`${address}/campaigns/war/battle`);
+  await person(page, "Vesna").locator("summary").tap();
+  await page.context().setOffline(true);
+  const less = button(page, "One less: Vesna, wounds left");
+  await less.tap();
+  await less.tap();
+  await wounds(page, "Vesna", "7");
+  await page.getByText("No connection. Not sent yet: Vesna.").waitFor();
+  await inspect("battle-offline");
+  // Meanwhile, the other phone changes the same operative and another one.
+  game.state = { operatives: { vesna: { damage: 5, activated: 1 }, cog: { out: true } } };
+  await page.context().setOffline(false);
+  await page.getByText("No connection").waitFor({ state: "detached" });
+  // The last one to arrive counts, and both phones have it.
+  await wounds(page, "Vesna", "7");
+  assert.deepEqual(game.state.operatives, { vesna: { damage: 2, activated: 1 }, cog: { out: true } });
+  await person(page, "Vesna").locator(".word", { hasText: "Activated" }).waitFor();
+
+  // Also if the page is closed before they are sent.
+  const take = api["PATCH campaigns/war/live/game"];
+  api["PATCH campaigns/war/live/game"] = (response) => response.destroy();
+  await less.tap();
+  await page.getByText("Not sent yet: Vesna.").waitFor();
+  await page.goto("about:blank");
+  api["PATCH campaigns/war/live/game"] = take;
+  assert.equal(game.state.operatives.vesna.damage, 2);
+  await page.goto(`${address}/campaigns/war/battle`);
+  await wounds(page, "Vesna", "6");
+  await page.waitForFunction(() => localStorage.length === 0);
+  assert.equal(game.state.operatives.vesna.damage, 3);
+  // What was sent is not sent again.
+  const { length } = game.sent;
+  await page.reload();
+  await wounds(page, "Vesna", "6");
+  assert.equal(game.sent.length, length);
+  assert.deepEqual(problems, []);
+});
+
+test("ending the game opens the report with what is known", async () => {
+  const game = serveGame();
+  game.state = { scores: { lamps: 4, rust: 3 }, operatives: { cog: { out: true, damage: 9 }, osk: { away: true } } };
+  await page.goto(`${address}/campaigns/war/battle`);
+  await page.getByText("1 stayed at home").tap();
+  await inspect("battle-home");
+  await button(page, "Mission").tap();
+  await button(page, "End the game and report it").tap();
+  await heading("Record a game", 1).waitFor();
+  await page.getByText("The points at the end: The Lamplighters 4, Ninth Cog 3").waitFor();
+  assert.equal(await page.getByLabel("One side").inputValue(), "lamps");
+  assert.ok(await page.getByRole("checkbox", { name: "Vesna" }).isChecked());
+  assert.ok(!(await page.getByRole("checkbox", { name: "Osk" }).isChecked()));
+  assert.equal(await page.getByLabel("What became of Vesna").inputValue(), "0");
+  assert.equal(await page.getByLabel("What became of Brann").inputValue(), "1");
+  await inspect("battle-report");
+
+  // The other phone learns that the game is over, and leads to the result.
+  const other = await otherPhone();
+  await other.goto(`${address}/campaigns/war/battle`);
+  await other.getByRole("heading", { name: "Ninth Cog" }).waitFor();
+  api["GET campaigns/war/live/game"] = (response) => send(response, 404, { code: "not_found", message: "This game is over." });
+  serveCampaign(CAMPAIGN, null, [{ ...battle({}), reported_by_id: "user" }], MAP, [TEAM, RIVALS], [VESNA]);
+  await other.getByText("No game is being played.").waitFor();
+  await other.getByRole("link", { name: "Ninth Cog beat The Lamplighters" }).tap();
+  await button(other, "Confirm the result").waitFor();
+  await other.close();
+  await page.goto(`${address}/campaigns/war/battle`);
+  await page.getByText("No game is being played.").waitFor();
+  await inspect("battle-over");
+  assert.deepEqual(problems, []);
+});
+
 test("at the table, a player sees only their own team", async () => {
   serveSheet();
   const own = { ...TEAM, sheet_id: "sheet" };
   const osk = { ...VESNA, id: "osk", name: "Osk", role: "Stoker" };
   const other = { ...VESNA, id: "cog", team_id: "rust", name: "Cog" };
   serveCampaign(CAMPAIGN, PLAN, [], MAP, [own, RIVALS], [VESNA, osk, other]);
-  await page.goto(`${address}/campaigns/war`);
-  await page.getByRole("link", { name: "Play this game" }).tap();
+  await page.goto(`${address}/campaigns/war/teams/lamps`);
+  await page.getByRole("link", { name: "Play with this team" }).tap();
   await heading("The Lamplighters", 1).waitFor();
   const vesna = page.locator("summary", { hasText: "Vesna" });
   await vesna.getByText("4+").waitFor();

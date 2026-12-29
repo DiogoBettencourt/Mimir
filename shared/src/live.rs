@@ -2,6 +2,7 @@
 //!
 //! Nothing here applies a rule of the game. It only keeps what the players say.
 
+use crate::{Fate, Fighter};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -103,6 +104,23 @@ impl Live {
 
     fn of<T>(&self, operative_id: &str, what: impl Fn(&Condition) -> Option<T>) -> Option<T> {
         what(self.operatives.get(operative_id)?)
+    }
+
+    /// What a report says about these operatives, for the players to go on from. It never says that
+    /// one fell for good, because only players decide that.
+    pub fn fighters<'a>(&self, operatives: impl Iterator<Item = &'a str>) -> Vec<Fighter> {
+        let here = operatives.filter(|id| !self.is_away(id));
+        here.map(|id| Fighter {
+            operative_id: id.to_owned(),
+            kills: 0,
+            fate: if self.is_out(id) {
+                Fate::TakenOut
+            } else {
+                Fate::Standing
+            },
+            scar: String::new(),
+        })
+        .collect()
     }
 
     /// A change that concerns only one operative.
@@ -297,6 +315,33 @@ mod tests {
         assert!(!state.is_activated("vesna"));
         state.merge(&activated(2));
         assert!(state.is_activated("vesna"));
+    }
+
+    #[test]
+    fn a_report_starts_with_who_came_and_who_was_taken_out() {
+        let mut state = hurt("vesna", 3);
+        for (id, out, away) in [("osk", true, false), ("pell", false, true)] {
+            let (out, away) = (Some(out), Some(away));
+            state.merge(&Live::about(
+                id,
+                Condition {
+                    out,
+                    away,
+                    ..Condition::default()
+                },
+            ));
+        }
+        let fighters = state.fighters(["vesna", "osk", "pell", "tam"].into_iter());
+        let found: Vec<_> = fighters
+            .iter()
+            .map(|one| (one.operative_id.as_str(), one.fate))
+            .collect();
+        let expected = [
+            ("vesna", Fate::Standing),
+            ("osk", Fate::TakenOut),
+            ("tam", Fate::Standing),
+        ];
+        assert_eq!(found, expected);
     }
 
     #[test]

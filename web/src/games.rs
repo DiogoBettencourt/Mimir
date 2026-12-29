@@ -2,8 +2,9 @@
 
 use crate::api;
 use crate::campaign::Open;
-use crate::components::{Emblem, Sending};
+use crate::components::{Emblem, Load, Sending};
 use crate::game::{NobodyToPlay, Side, Sides, are_two, can_play, likely_teams, side};
+use crate::live;
 use crate::planets::count;
 use crate::teams::full_name;
 use js_sys::{Date, Reflect};
@@ -11,7 +12,7 @@ use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
-use shared::{Battle, BattleReport, Deeds, Fate, Fighter, Outcome, User};
+use shared::{Battle, BattleReport, Deeds, Fate, Fighter, Live, Outcome, User};
 
 /// How many of the latest games the overview and the timeline show.
 const LATEST: usize = 5;
@@ -386,6 +387,25 @@ fn TakeBack(id: String) -> impl IntoView {
 #[component]
 pub fn Record() -> impl IntoView {
     let open = expect_context::<Open>();
+    // The battle page leads here with the game in the address.
+    let live = use_query_map().with_untracked(|query| query.get("live"));
+    let plan = open.next_game.get_untracked();
+    let Some(plan) = plan.filter(|plan| Some(&plan.id) == live.as_ref()) else {
+        return view! { <RecordForm /> }.into_any();
+    };
+    let plan = StoredValue::new(plan);
+    let from = move || async move { api::live(&open.id(), &plan.get_value().id).await };
+    view! { <Load what="the game" from show=|state| view! { <RecordForm live=state /> } /> }
+        .into_any()
+}
+
+#[component]
+fn RecordForm(
+    /// How the game stood when the players ended it, if they kept track of it.
+    #[prop(optional, into)]
+    live: Option<Live>,
+) -> impl IntoView {
+    let open = expect_context::<Open>();
     let query = use_query_map();
     let asked = |name: &str| query.with_untracked(|query| query.get(name));
     let before = asked("game").and_then(|id| {
@@ -405,6 +425,8 @@ pub fn Record() -> impl IntoView {
     let place = asked("planet").filter(|id| map.planets.iter().any(|planet| &planet.id == id));
     let plan = open.next_game.get_untracked();
     let plan = plan.filter(|plan| place.as_ref().is_none_or(|place| place == &plan.planet_id));
+    let score = plan.as_ref().zip(live.as_ref());
+    let score = score.map(|(plan, live)| live::score(open, plan, live));
     let (planet, one, other) = match (&before, plan) {
         (Some(battle), _) => (
             battle.planet_id.clone(),
@@ -435,7 +457,21 @@ pub fn Record() -> impl IntoView {
     let story = before.as_ref().map(|battle| battle.story.clone());
     let story = RwSignal::new(story.unwrap_or_default());
     let is_new = before.is_none();
-    let fought = before.as_ref().map(|battle| battle.fighters.clone());
+    let fought = match (&before, &live) {
+        (Some(battle), _) => Some(battle.fighters.clone()),
+        (None, Some(live)) => {
+            let battles = open.battles.get_untracked();
+            let mut operatives = open.operatives.get_untracked();
+            operatives.retain(|who| {
+                [one, other]
+                    .iter()
+                    .any(|team| team.with_untracked(|team| *team == who.team_id))
+                    && Deeds::of(&who.id, &battles).fell.is_none()
+            });
+            Some(live.fighters(operatives.iter().map(|who| who.id.as_str())))
+        }
+        (None, None) => None,
+    };
     let fought = RwSignal::new(fought.unwrap_or_default());
     // The report that is on the server already. If the campaign does not load after a new one
     // is saved, pressing the button again must not record the game twice.
@@ -574,6 +610,7 @@ pub fn Record() -> impl IntoView {
                 <Sides one other />
                 <fieldset>
                     <legend>"Who won?"</legend>
+                    {score.map(|score| view! { <p class="hint">{format!("The points at the end: {score}")}</p> })}
                     {choice(Outcome::SideA, Some(one), "One side")}
                     {choice(Outcome::SideB, Some(other), "The other side")}
                     {choice(Outcome::Draw, None, "Nobody, it was a draw")}

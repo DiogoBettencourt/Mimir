@@ -222,8 +222,13 @@ fn open((details, map): (CampaignDetails, CampaignMap)) -> impl IntoView {
     });
     // On a phone, the map only runs in its own section and over the page of a planet.
     let whole = Memo::new(move |_| narrow.get() && path.get() == open.address("/map"));
-    // At the table, there is nothing on the screen but the player's own team.
-    let playing = Memo::new(move |_| path.get() == open.address("/play"));
+    // At the table, there is nothing on the screen but the game.
+    let playing = Memo::new(move |_| {
+        let path = path.get();
+        ["/play", "/battle"]
+            .iter()
+            .any(|page| path == open.address(page))
+    });
     let shown = Memo::new(move |_| {
         !playing.get() && (!narrow.get() || whole.get() || planet.get().is_some())
     });

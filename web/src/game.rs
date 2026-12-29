@@ -157,7 +157,7 @@ pub fn Next(game: NextGame) -> impl IntoView {
         <ul class="fighters">{rows.collect_view()}</ul>
         {form.problem()}
         <div class="doit">
-            {plays.then(|| view! { <A href=open.address("/play") attr:class="button main">"Play this game"</A> })}
+            {plays.then(|| view! { <A href=open.address("/battle") attr:class="button main">"Play this game"</A> })}
             <A href=open.address("/record") attr:class=record>"Record the result"</A>
             <A href=open.address("/next-game") attr:class="button quiet">"Change the plan"</A>
             <button type="button" class="quiet" on:click=call_off disabled=form.busy>"Call it off"</button>

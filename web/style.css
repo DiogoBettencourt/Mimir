@@ -200,6 +200,40 @@ form h2 { margin: 12px 0 0; }
 .person .rule .glance { margin: 6px 0; }
 .person h2 { margin: 18px 0 6px; font-size: 21px; }
 
+/* A game while it is played, on the phones of both players. */
+.battle { grid-template-columns: repeat(3, 1fr); grid-template-rows: auto 1fr; gap: 0 40px; }
+.battle > .rules { grid-area: 2 / 1; }
+.battle > .second { grid-row: 1 / span 2; }
+.battle > section > h2 { margin-top: 20px; }
+.battle > section > h2:first-child { margin-top: 13px; }
+.battle > section > h2 + .person { border-top: 0; }
+.now { display: none; }
+.lost { margin: 0 calc(-1 * var(--side)); padding: 10px var(--side); background: #3a2f12; color: #ffe9b8; font-weight: 600; }
+.battle .glance { grid-template-columns: 1.5fr 1fr 1fr 1fr; }
+.battle .rule .glance { grid-template-columns: repeat(4, 1fr); }
+.glance i { color: var(--dim); font-size: 15px; font-style: normal; }
+.battle .title { padding-right: 90px; }
+.word { position: absolute; top: 15px; right: 30px; color: var(--dim); font-size: 15px; font-weight: 600; }
+/* Who is done for this turn steps back, and who is out even more. */
+.done:not([open]) > summary b { color: var(--dim); }
+.gone > summary b { color: var(--dim); }
+.gone > summary .title b { text-decoration: line-through; text-decoration-thickness: 1px; }
+.stepper { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 360px; }
+.stepper button { width: 76px; min-height: 60px; padding: 0; border-radius: 30px; font-size: 28px; font-weight: 500; }
+.stepper output { display: grid; justify-items: center; }
+.stepper output b { font: 500 40px/1 var(--serif); font-variant-numeric: lining-nums tabular-nums; }
+.stepper small { color: var(--dim); font-size: 14px; }
+.person > .stepper { margin-top: 8px; }
+.person .doit { margin: 16px 0 18px; }
+.person .stay { margin-top: 18px; }
+.count { display: flex; align-items: center; gap: 14px; padding: 10px 0; border-top: 1px solid var(--line); }
+.count p { flex: 1; font: 500 20px/1.2 var(--serif); }
+.count .stepper { flex: none; width: 220px; }
+.count .stepper button { width: 60px; min-height: 52px; }
+.count .stepper output b { font-size: 32px; }
+.mission h3 { margin: 0 0 6px; font: 500 20px/1.2 var(--serif); }
+.mission a { color: inherit; text-underline-offset: 4px; }
+
 /* The latest games, under the map where there is room. The overview lists them everywhere else. */
 .time { grid-area: 3 / 1; z-index: 2; padding: 26px var(--side) 24px; background: linear-gradient(0deg, rgb(11 10 10 / 85%), transparent); pointer-events: none; }
 .time p { padding-bottom: 12px; border-bottom: 2px solid #4a4540; color: var(--dim); font: 500 17px/1.05 var(--serif); }
@@ -328,6 +362,10 @@ details[open] { margin-bottom: 12px; }
   .tabs button { flex: 1; min-height: 60px; padding: 0 8px; border-radius: 0; color: var(--dim); }
   .tabs [aria-pressed="true"] { color: var(--ink); box-shadow: inset 0 3px 0 var(--ink); }
   .tabs button:focus-visible { outline-offset: -4px; }
+  .battle > section.second > h2:first-child, .battle > section > h2:first-child { margin-top: 6px; }
+  .now { display: flex; flex: none; gap: 12px; min-height: 44px; margin-left: auto; padding: 0 0 0 12px; border-radius: 0; font-variant-numeric: tabular-nums; }
+  .now b { color: var(--dim); font-weight: 600; }
+  .tabs button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .label { font-size: 11px; letter-spacing: 0; }
   .label .emblem { width: 12px; height: 12px; margin-right: 4px; }
   .whole .chart { top: calc(50% + 28px); width: min(100% - 40px, 100dvh - 170px); translate: -50% -50%; }
