@@ -52,3 +52,35 @@ Special events should be tied to a system depending on the category:
 - Variable - Condition that is limited time and can go away, can be tied at any point
 
 Special events should only be an option and not mandatory for all systems and planets.
+
+## Lore
+
+This category contains features related to story development and creation inside of the Mimir system.
+
+### Campaign
+
+Mimir should be able to create and store a campaign comprised of all registered stories and battles inserted by the players. A campaign will have it's own galaxy map that will be created along the way.
+
+A campaign should have a summary, current leader and have it's content organized by books, then chapters. Each chapter will comprise of the stories related to a single planet.
+
+### Book
+
+Mimmir should collect the chapters that exist in a system of it's map and bundle them in a book for ease of use/read.
+
+### Chapters
+
+Mimir should collect the stories registered in a planet of it's map and bundle them in a chapter for ease of use/read.
+
+### Stories
+
+Mimir should let the players of the campaign insert new stories to be stored. Those stories must contain, a title, the manuscript, planet/location associated, players and teams that participated, winner.
+
+The story should have tagged basic information like author and time of creation to help catalog.
+
+### Main Story
+
+Mimir should be able to create Main Story events, those stories are optional and serve to set the setting, tone and overarching quest. A Main Story can be associated with either a chapter, book or the whole campaign depending on the goal it's aiming for.
+
+### Story Engine
+
+*To be decided*. As an option Mimir should have a story engine capable to help generate a story/registry or to develop the campaign and it's Main stories.
