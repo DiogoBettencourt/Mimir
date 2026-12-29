@@ -73,6 +73,16 @@ pub struct LoreLink {
     pub id: String,
 }
 
+/// Who held a relic from some time on, until the next one did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Holding {
+    /// A faction, a kill team or an operative of the same campaign.
+    pub kind: LinkKind,
+    pub id: String,
+    /// The time of the game after which they had it, or 0 for before the first game.
+    pub since: i64,
+}
+
 /// A lore entry in a list, with only the beginning of its text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoreSummary {
@@ -85,6 +95,10 @@ pub struct LoreSummary {
     /// Only those that the player may follow.
     #[serde(default, with = "as_text")]
     pub links: Vec<LoreLink>,
+    /// Its place in the chronicle, or nothing if it is only in the codex. It comes right after the
+    /// games that were reported until this time, so 0 is before the first one.
+    pub chronicle_at: Option<i64>,
+    pub created_at: i64,
     pub updated_at: i64,
 }
 
@@ -101,6 +115,11 @@ pub struct LoreEntry {
     pub shared_with_id: Option<String>,
     #[serde(default, with = "as_text")]
     pub links: Vec<LoreLink>,
+    /// As in [`LoreSummary`].
+    pub chronicle_at: Option<i64>,
+    /// Who held it, the first one first. Only a relic can have them.
+    #[serde(default, with = "as_text")]
+    pub holders: Vec<Holding>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -123,6 +142,11 @@ pub struct LoreEdit {
     pub shared_with_id: Option<String>,
     #[serde(default)]
     pub links: Vec<LoreLink>,
+    #[serde(default)]
+    pub chronicle_at: Option<i64>,
+    /// Only counts for a relic.
+    #[serde(default)]
+    pub holders: Vec<Holding>,
     /// The `updated_at` of the entry that the player changed, or nothing for a new entry.
     #[serde(default)]
     pub seen_at: Option<i64>,
@@ -134,6 +158,10 @@ pub const LONGEST_TITLE: usize = 100;
 pub const LONGEST_LORE: usize = 20_000;
 /// How many links an entry can have.
 pub const MOST_LINKS: usize = 30;
+/// How many times a relic can change hands.
+pub const MOST_HOLDINGS: usize = 50;
+/// The end of the year 9999. Later times do not come from a game.
+const LAST_TIME: i64 = 253_402_300_799;
 
 impl LoreEdit {
     /// The edit without spaces around its texts and without repeated links, or what is wrong with
@@ -164,11 +192,33 @@ impl LoreEdit {
         if links.len() > MOST_LINKS {
             return Err("An entry can have at most 30 links.");
         }
+        let mut holders = self.holders;
+        if self.kind != LoreKind::Relic {
+            holders.clear();
+        }
+        if holders.len() > MOST_HOLDINGS {
+            return Err("A relic can change hands at most 50 times.");
+        }
+        let holds = |kind| {
+            matches!(
+                kind,
+                LinkKind::Faction | LinkKind::Team | LinkKind::Operative
+            )
+        };
+        if !holders.iter().all(|one| holds(one.kind)) {
+            return Err("Only a faction, a kill team or an operative can hold a relic.");
+        }
+        let mut times = holders.iter().map(|one| one.since).chain(self.chronicle_at);
+        if !times.all(|time| (0..=LAST_TIME).contains(&time)) {
+            return Err("Choose a place in the chronicle.");
+        }
+        holders.sort_by_key(|one| one.since);
         Ok(Self {
             title,
             body,
             shared_with_id,
             links,
+            holders,
             ..self
         })
     }
@@ -212,6 +262,8 @@ mod tests {
             visibility: Visibility::Public,
             shared_with_id: None,
             links: vec![],
+            chronicle_at: None,
+            holders: vec![],
             seen_at: None,
         }
     }
@@ -262,6 +314,49 @@ mod tests {
         let many = |count: usize| (0..count).map(|id| link(&id.to_string())).collect();
         assert!(linked(many(MOST_LINKS)).is_ok());
         assert!(linked(many(MOST_LINKS + 1)).is_err());
+    }
+
+    #[test]
+    fn only_a_relic_has_holders_in_the_order_of_their_time() {
+        let holding = |kind, id: &str, since| Holding {
+            kind,
+            id: id.into(),
+            since,
+        };
+        let held = |kind, holders| {
+            LoreEdit {
+                kind,
+                holders,
+                ..edit()
+            }
+            .checked()
+        };
+        let team = |id, since| holding(LinkKind::Team, id, since);
+        let all = vec![team("two", 5), team("one", 0), team("three", 5)];
+        let relic = held(LoreKind::Relic, all.clone()).unwrap();
+        let ids: Vec<_> = relic.holders.iter().map(|one| one.id.as_str()).collect();
+        assert_eq!(ids, ["one", "two", "three"]);
+        assert_eq!(held(LoreKind::Story, all).unwrap().holders, []);
+        assert!(held(LoreKind::Relic, vec![holding(LinkKind::Entry, "lamp", 0)]).is_err());
+        assert!(held(LoreKind::Relic, vec![team("one", -1)]).is_err());
+        let many = |count| vec![team("one", 0); count];
+        assert!(held(LoreKind::Relic, many(MOST_HOLDINGS)).is_ok());
+        assert!(held(LoreKind::Relic, many(MOST_HOLDINGS + 1)).is_err());
+    }
+
+    #[test]
+    fn a_place_in_the_chronicle_is_a_time() {
+        let placed = |chronicle_at| {
+            LoreEdit {
+                chronicle_at,
+                ..edit()
+            }
+            .checked()
+        };
+        assert!(placed(None).is_ok());
+        assert!(placed(Some(0)).is_ok());
+        assert!(placed(Some(-1)).is_err());
+        assert!(placed(Some(i64::MAX)).is_err());
     }
 
     #[test]

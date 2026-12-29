@@ -17,7 +17,7 @@ use shared::{Battle, BattleReport, Deeds, Fate, Fighter, Outcome, User};
 const LATEST: usize = 5;
 
 /// How a game ended, such as `The Lamplighters beat Ninth Cog`.
-fn result(open: Open, battle: &Battle) -> String {
+pub fn result(open: Open, battle: &Battle) -> String {
     let [one, other] = fought(open, battle).map(|side| side.name);
     match battle.outcome {
         Outcome::SideA => format!("{one} beat {other}"),
@@ -34,7 +34,7 @@ fn fought(open: Open, battle: &Battle) -> [Side; 2] {
 }
 
 /// The emblem of the winner, as an `Emblem` takes it.
-fn winner(open: Open, battle: &Battle) -> Option<(usize, String)> {
+pub fn winner(open: Open, battle: &Battle) -> Option<(usize, String)> {
     let (winner, _) = battle.winner_and_loser()?;
     side(open, winner, None).emblem
 }
@@ -50,16 +50,21 @@ pub fn day(time: i64) -> String {
     date.to_locale_date_string("en-GB", &options).into()
 }
 
-/// A game in a list, also with what one of its fighters did, if that is what the list is about.
-fn row(open: Open, battle: &Battle, did: Option<String>) -> impl IntoView + use<> {
+/// Where and when a game was, or who reported it if nobody has confirmed it.
+pub fn about(open: Open, battle: &Battle) -> String {
     let planet = open.planet_name(&battle.planet_id);
-    let about = match battle.is_confirmed() {
+    match battle.is_confirmed() {
         true => format!("At {planet}, {}", day(battle.reported_at)),
         false => {
             let reporter = open.player(&battle.reported_by_id);
             format!("At {planet}, reported by {reporter}")
         }
-    };
+    }
+}
+
+/// A game in a list, also with what one of its fighters did, if that is what the list is about.
+fn row(open: Open, battle: &Battle, did: Option<String>) -> impl IntoView + use<> {
+    let about = about(open, battle);
     let about = match did {
         Some(did) => format!("{about}. {did}"),
         None => about,
@@ -164,7 +169,7 @@ pub fn War() -> impl IntoView {
                 <h2>"The war so far"</h2>
                 <ul>{rows}</ul>
                 {(games.len() > LATEST).then(|| view! {
-                    <div class="doit"><A href=open.address("/games") attr:class="button quiet">"All games"</A></div>
+                    <div class="doit"><A href=open.address("/chronicle") attr:class="button quiet">"Read the chronicle"</A></div>
                 })}
             </section>
         })
@@ -212,24 +217,6 @@ pub fn Timeline() -> impl IntoView {
     }
 }
 
-/// Every game, those that wait to be confirmed first.
-#[component]
-pub fn Games() -> impl IntoView {
-    let open = expect_context::<Open>();
-    Effect::new(move |_| open.set_title("Games"));
-    view! {
-        <article>
-            <h1>"Games"</h1>
-            {move || open.battles.with(Vec::is_empty).then(|| view! {
-                <p class="lead">"No game is recorded yet. After your next one, write down who won."</p>
-            })}
-            <div class="doit"><A href=open.address("/record") attr:class="button main">"Record a game"</A></div>
-            <Waiting />
-            {move || list(open, "The war so far", |_| true)}
-        </article>
-    }
-}
-
 /// One game, with what a player can do about it.
 #[component]
 pub fn Game() -> impl IntoView {
@@ -248,7 +235,7 @@ pub fn Game() -> impl IntoView {
                 <article>
                     <h1>"Not found"</h1>
                     <p class="lead">"This campaign has no such game. Someone may have removed the report."</p>
-                    <div class="doit"><A href=open.address("/games") attr:class="button quiet">"Go to its games"</A></div>
+                    <div class="doit"><A href=open.address("/chronicle") attr:class="button quiet">"Go to its chronicle"</A></div>
                 </article>
             }
             .into_any()
@@ -335,7 +322,7 @@ fn Unconfirmed(battle: Battle) -> impl IntoView {
         };
         form.send(done, move |loaded| {
             // First, because this page has nothing to show afterwards.
-            navigate(&open.address("/games"), Default::default());
+            navigate(&open.address("/chronicle"), Default::default());
             open.show(loaded);
         });
     };

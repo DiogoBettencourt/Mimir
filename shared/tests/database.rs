@@ -136,6 +136,12 @@ fn entry() -> LoreEntry {
             kind: LinkKind::Planet,
             id: "planet".into(),
         }],
+        chronicle_at: Some(1_798_000_000),
+        holders: vec![Holding {
+            kind: LinkKind::Team,
+            id: "team".into(),
+            since: 0,
+        }],
         created_at: 1_798_000_000,
         updated_at: 1_798_000_001,
     }

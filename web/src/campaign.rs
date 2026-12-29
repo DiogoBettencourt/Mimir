@@ -19,13 +19,13 @@ use shared::{
     Planet, Team, User,
 };
 
-// Drawings of the sections: a house, a star with an orbit, a list, a planet on its orbit, two people and an open book.
+// Drawings of the sections: a house, a star with an orbit, a clock, a planet on its orbit, two people and an open book.
 const HOME: &str = "M4 11 12 4l8 7v9h-5v-6H9v6H4z";
 const MAP: &str = "M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M18.4 4.2a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8";
-const GAMES: &str = "M5 6h14M5 12h14M5 18h9";
+const CHRONICLE: &str = "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7.5V12l3 2";
 const PLANETS: &str = "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM4 16c-2 4 5 2 11-3s8-9 5-10-6 1-9 3";
 const TEAMS: &str = "M9 4.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7M2.5 19.5c.3-3.5 2.8-5.5 6.5-5.5s6.2 2 6.5 5.5M15.5 4.9a3.5 3.5 0 0 1 0 6.2M18 14.6c2 .8 3.2 2.5 3.5 4.9";
-const STORIES: &str =
+pub const STORIES: &str =
     "M12 7c-2-1.6-4.7-2-8-2v13c3.3 0 6 .4 8 2 2-1.6 4.7-2 8-2V5c-3.3 0-6 .4-8 2ZM12 7v13";
 
 /// The widest screen that counts as a phone, in CSS pixels.
@@ -258,7 +258,7 @@ fn open((details, map, lore): Loaded) -> impl IntoView {
                 <nav aria-label="Campaign">
                     <A href=open.address("") exact=true><Icon path=HOME />"Overview"</A>
                     <A href=open.address("/map") attr:class="phone"><Icon path=MAP />"Map"</A>
-                    <A href=open.address("/games")><Icon path=GAMES />"Games"</A>
+                    <A href=open.address("/chronicle")><Icon path=CHRONICLE />"Chronicle"</A>
                     <A href=open.address("/planets")><Icon path=PLANETS />"Planets"</A>
                     <A href=open.address("/teams")><Icon path=TEAMS />"Teams"</A>
                     <A href=open.address("/stories")><Icon path=STORIES />"Stories"</A>

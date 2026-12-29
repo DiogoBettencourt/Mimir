@@ -83,7 +83,7 @@ impl Member {
         }
         let sql = format!(
             "SELECT id, author_id, kind, title, substr(body, 1, {OPENING}) AS opening, visibility,
-                 {VISIBLE_LINKS}, updated_at
+                 {VISIBLE_LINKS}, chronicle_at, created_at, updated_at
              FROM lore_entries WHERE {VISIBLE_LORE}{found} ORDER BY updated_at DESC, id"
         );
         let found = database.prepare(sql).bind(&values)?.all().await?;
@@ -100,7 +100,7 @@ impl Member {
         database
             .prepare(format!(
                 "SELECT id, campaign_id, author_id, kind, title, body, visibility, shared_with_id,
-                     {VISIBLE_LINKS}, created_at, updated_at
+                     {VISIBLE_LINKS}, chronicle_at, holders, created_at, updated_at
                  FROM lore_entries WHERE {VISIBLE_LORE} AND id = ?3"
             ))
             .bind(&values)?
