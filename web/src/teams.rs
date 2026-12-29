@@ -523,6 +523,7 @@ pub fn EditTeam() -> impl IntoView {
     let faction = RwSignal::new(start.faction_id);
     let owner = RwSignal::new(start.owner_id);
     let kind = RwSignal::new(start.kind);
+    let has_roster = !start.ktdash.is_empty();
     let ktdash = RwSignal::new(start.ktdash);
     let story = RwSignal::new(start.story);
 
@@ -587,12 +588,15 @@ pub fn EditTeam() -> impl IntoView {
                     <input id="kind" maxlength=LONGEST_LINE.to_string() autocomplete="off" bind:value=kind aria-describedby="kind-hint" />
                     <p class="hint" id="kind-hint">"The kill team that you play. You can leave it empty."</p>
                 </div>
-                <div class="field">
-                    <label for="ktdash">"Roster in KTDash"</label>
-                    <input id="ktdash" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" bind:value=ktdash aria-describedby="ktdash-hint" />
-                    <p class="hint" id="ktdash-hint">"Its address, such as https://ktdash.app/rosters/abc. You can leave it empty."</p>
-                </div>
                 <Story story of="the team" />
+                <details open=has_roster>
+                    <summary>"Link its roster in KTDash"</summary>
+                    <div class="field">
+                        <label for="ktdash">"Roster in KTDash"</label>
+                        <input id="ktdash" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" bind:value=ktdash aria-describedby="ktdash-hint" />
+                        <p class="hint" id="ktdash-hint">"Its address, such as https://ktdash.app/rosters/abc. The page of the team links to it."</p>
+                    </div>
+                </details>
                 {form.problem()}
                 <button type="submit" class="main" disabled=form.busy>{if is_new { "Add this team" } else { "Save" }}</button>
             </form>

@@ -538,6 +538,7 @@ test("a player adds a kill team, which has a page", async () => {
   // The player who adds it, unless they say otherwise.
   assert.equal(await page.getByLabel("Led by").inputValue(), "user");
   await page.getByLabel("What is it on the tabletop?").fill("Lamp keepers");
+  await page.getByText("Link its roster in KTDash").tap();
   await page.getByLabel("Roster in KTDash").fill("example.org");
   await inspect("add-team");
   const button = page.getByRole("button", { name: "Add this team" });
