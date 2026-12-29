@@ -1,4 +1,4 @@
-use crate::{Battle, NextGame, Operative, Team};
+use crate::{Battle, Faction, NextGame, Operative, Team};
 use serde::{Deserialize, Serialize};
 
 /// Someone with an account. Times are whole seconds since 1970, here and in the other records.
@@ -60,15 +60,18 @@ pub struct Player {
 }
 
 /// A campaign with everyone who plays in it, their kill teams, what they play next, and what they
-/// played.
+/// played. What they did in the galaxy comes on its own.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CampaignDetails {
     pub campaign: Campaign,
     pub players: Vec<Player>,
+    /// In the order in which they were made: the app gives them their emblems by it.
+    pub factions: Vec<Faction>,
     /// The oldest first, and so are their operatives.
     pub teams: Vec<Team>,
     pub operatives: Vec<Operative>,
-    pub next_game: Option<NextGame>,
+    /// At most one for each two players.
+    pub next_games: Vec<NextGame>,
     /// Every reported game, the latest first. Those that nobody confirmed do not count yet.
     pub battles: Vec<Battle>,
 }

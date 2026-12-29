@@ -3,13 +3,13 @@
 use crate::access::Member;
 use crate::change::{self, Row};
 use crate::error::{Error, Result, invalid, not_found};
-use crate::game::{BATTLES, NEXT_GAME};
+use crate::game::{BATTLES, NEXT_GAMES};
 use crate::team::{OPERATIVES, TEAMS};
 use crate::{now, secret};
 use serde::Serialize;
 use shared::{
-    Campaign, CampaignDetails, CampaignEdit, CampaignMap, ChangeKind, NewCampaign, Template, User,
-    starter_map,
+    Campaign, CampaignDetails, CampaignEdit, ChangeKind, NewCampaign, Template, User,
+    starter_factions,
 };
 use worker::wasm_bindgen::JsValue;
 use worker::{D1Database, D1PreparedStatement, Request, Response, ResponseBuilder};
@@ -29,37 +29,41 @@ pub async fn list(database: &D1Database, user: &User) -> Result<Response> {
     Ok(Response::from_json(&campaigns)?)
 }
 
-/// A campaign with its players, their kill teams, its next game and the games that were played.
+/// A campaign with its players, their kill teams, its next games and those that were played.
 pub async fn details(database: &D1Database, member: &Member) -> Result<Response> {
     let queries = [
         "SELECT * FROM campaigns WHERE id = ?1",
         "SELECT users.id, users.name FROM memberships JOIN users ON users.id = memberships.user_id
          WHERE memberships.campaign_id = ?1 ORDER BY users.name, users.id",
-        NEXT_GAME,
+        NEXT_GAMES,
         BATTLES,
         TEAMS,
         OPERATIVES,
+        "SELECT * FROM factions WHERE campaign_id = ?1 ORDER BY rowid",
     ];
     let statements = queries.map(|sql| member.query(database, sql));
     let statements = statements.into_iter().collect::<worker::Result<_>>()?;
     let found = database.batch(statements).await?;
     let campaign = found[0].results()?.pop().ok_or_else(not_found)?;
     let players = found[1].results()?;
-    let next_game = found[2].results()?.pop();
+    let next_games = found[2].results()?;
     let battles = found[3].results()?;
     let teams = found[4].results()?;
     let operatives = found[5].results()?;
+    let factions = found[6].results()?;
     Ok(Response::from_json(&CampaignDetails {
         campaign,
         players,
+        factions,
         teams,
         operatives,
-        next_game,
+        next_games,
         battles,
     })?)
 }
 
-/// Starts a campaign with the ready-made map and the player as its first member.
+/// Starts a campaign with the ready-made factions and the player as its first member. The galaxy
+/// needs nothing: it is the same for every campaign until someone does something there.
 pub async fn create(request: &mut Request, database: &D1Database, user: &User) -> Result<Response> {
     let new: NewCampaign = request.json().await.map_err(|_| unreadable())?;
     let campaign = Campaign {
@@ -69,7 +73,7 @@ pub async fn create(request: &mut Request, database: &D1Database, user: &User) -
         description: checked_description(&new.description)?,
         created_at: now(),
     };
-    let map = starter_map(&campaign.id, secret::random)?;
+    let factions = starter_factions(&campaign.id, secret::random)?;
     // One statement for each table, because the database limits how many a request can use. The
     // values travel as JSON. They run as one transaction, so there is never half a campaign.
     let batch = vec![
@@ -90,25 +94,7 @@ pub async fn create(request: &mut Request, database: &D1Database, user: &User) -
             database,
             "factions",
             "id, campaign_id, name, colour",
-            &map.factions,
-        )?,
-        insert(
-            database,
-            "systems",
-            "id, campaign_id, name, x, y, z",
-            &map.systems,
-        )?,
-        insert(
-            database,
-            "planets",
-            "id, campaign_id, system_id, controller_id, holding_team_id, name, kind, seed, x, y, z, radius",
-            &map.planets,
-        )?,
-        insert(
-            database,
-            "routes",
-            "campaign_id, system_a_id, system_b_id",
-            &map.routes,
+            &factions,
         )?,
     ];
     database.batch(batch).await?;
@@ -177,21 +163,4 @@ fn checked_description(description: &str) -> Result<String> {
         return Err(invalid("The description can have at most 1000 letters."));
     }
     Ok(description.to_owned())
-}
-
-/// The star map, in the order in which it was made: the app gives factions their emblems by it.
-/// Every member may see all of it.
-pub async fn map(database: &D1Database, member: &Member) -> Result<Response> {
-    let queries = ["factions", "systems", "planets", "routes"]
-        .map(|table| format!("SELECT * FROM {table} WHERE campaign_id = ?1 ORDER BY rowid"));
-    let statements = queries.map(|sql| member.query(database, &sql));
-    let statements = statements.into_iter().collect::<worker::Result<_>>()?;
-    let found = database.batch(statements).await?;
-    let map = CampaignMap {
-        factions: found[0].results()?,
-        systems: found[1].results()?,
-        planets: found[2].results()?,
-        routes: found[3].results()?,
-    };
-    Ok(Response::from_json(&map)?)
 }

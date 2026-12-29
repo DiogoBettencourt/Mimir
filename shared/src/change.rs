@@ -6,12 +6,11 @@ use serde::{Deserialize, Serialize};
 pub enum ChangeKind {
     Campaign,
     Faction,
-    System,
-    Planet,
-    Route,
     LoreEntry,
     NextGame,
     Battle,
+    /// Something in the galaxy, such as a game that counts, a journey or a change to a planet.
+    Deed,
     Team,
     Operative,
 }
@@ -26,7 +25,7 @@ pub struct Change {
     pub user_id: String,
     pub made_at: i64,
     pub kind: ChangeKind,
-    /// The ID of what was changed. For a route, the IDs of both systems with a dot between them.
+    /// The ID of what was changed.
     pub thing_id: String,
     /// The whole record before and after, as JSON.
     pub old: Option<String>,
@@ -53,7 +52,8 @@ pub struct ChangeSummary {
     pub made_at: i64,
     pub kind: ChangeKind,
     pub thing_id: String,
-    /// The name of what was changed. Routes and games have none.
+    /// The name of what was changed. Games and what players do in the galaxy have
+    /// none.
     pub name: Option<String>,
     pub action: ChangeAction,
     /// The names of the fields that an edit changed.

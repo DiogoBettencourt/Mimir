@@ -1,62 +1,80 @@
-//! The Kill Team game that a campaign plays next, and the reports of those that were played.
+//! The Kill Team games that players play next, and the reports of those that were played.
 
 use crate::access::Member;
 use crate::change::{self, Row, Step};
 use crate::error::{Result, conflict, invalid, not_found};
-use crate::team::OPERATIVES;
-use crate::{now, secret};
+use crate::team::{OPERATIVES, done};
+use crate::{galaxy, now, secret};
+use ::galaxy::place::Place;
+use ::galaxy::war::{Deed, Side};
 use serde_json::Value;
 use shared::{
-    Battle, BattleReport, ChangeKind, Deeds, Fighter, GamePlan, NextGame, Operative, Planet, Team,
+    Battle, BattleReport, ChangeKind, Deeds, Fighter, GamePlan, NextGame, Operative, Outcome, Team,
 };
-use worker::{D1Database, Request, Response, ResponseBuilder};
+use worker::{D1Database, Request, Response};
 
-/// Finds the next game of the campaign `?1`.
-pub const NEXT_GAME: &str = "SELECT * FROM next_games WHERE campaign_id = ?1";
+/// Finds the next games of the campaign `?1`, the one that was planned first comes first.
+pub const NEXT_GAMES: &str = "SELECT * FROM next_games WHERE campaign_id = ?1 ORDER BY rowid";
 
 /// Finds the reported games of the campaign `?1`, the latest first.
 pub const BATTLES: &str =
     "SELECT * FROM battles WHERE campaign_id = ?1 ORDER BY reported_at DESC, rowid DESC";
 
-async fn next(database: &D1Database, member: &Member) -> Result<Option<NextGame>> {
-    Ok(member.query(database, NEXT_GAME)?.first(None).await?)
+/// The next game of two players, if they planned one.
+async fn next(
+    database: &D1Database,
+    member: &Member,
+    players: [&str; 2],
+) -> Result<Option<NextGame>> {
+    let games = member.query(database, NEXT_GAMES)?.all().await?;
+    let games: Vec<NextGame> = games.results()?;
+    let mut games = games.into_iter();
+    Ok(games.find(|game| players.iter().all(|player| game.has_player(player))))
 }
 
-/// The factions of two different kill teams of the campaign, or nothing if they are not that.
-async fn factions(
+/// The players who lead two different kill teams of the campaign, or nothing if they are not that.
+async fn sides(
     database: &D1Database,
     member: &Member,
     one: &str,
     other: &str,
-) -> Result<Option<[String; 2]>> {
+) -> Result<Option<[Side; 2]>> {
     let teams: Vec<Team> = database
         .prepare("SELECT * FROM teams WHERE campaign_id = ? AND id IN (?, ?)")
         .bind(&[member.campaign_id().into(), one.into(), other.into()])?
         .all()
         .await?
         .results()?;
-    let faction = |id: &str| {
+    let side = |id: &str| {
         let team = teams.iter().find(|team| team.id == id)?;
-        Some(team.faction_id.clone())
+        Some(Side {
+            player: team.owner_id.clone(),
+            team: team.id.clone(),
+        })
     };
     // The same team twice is found once.
-    Ok(match (teams.len(), faction(one), faction(other)) {
+    Ok(match (teams.len(), side(one), side(other)) {
         (2, Some(one), Some(other)) => Some([one, other]),
         _ => None,
     })
 }
 
-/// The columns that say who fights.
-fn sides([one, other]: [String; 2], team_a: &str, team_b: &str) -> Row {
+fn players(sides: &[Side; 2]) -> [&str; 2] {
+    sides.each_ref().map(|side| side.player.as_str())
+}
+
+/// The columns that say where a game is and who fights.
+fn columns(place: Place, [one, other]: [Side; 2]) -> Row {
     let mut fields = Row::new();
-    fields.insert("side_a_id".to_owned(), one.into());
-    fields.insert("side_b_id".to_owned(), other.into());
-    fields.insert("team_a_id".to_owned(), team_a.into());
-    fields.insert("team_b_id".to_owned(), team_b.into());
+    fields.insert("place".to_owned(), place.to_string().into());
+    fields.insert("player_a_id".to_owned(), one.player.into());
+    fields.insert("team_a_id".to_owned(), one.team.into());
+    fields.insert("player_b_id".to_owned(), other.player.into());
+    fields.insert("team_b_id".to_owned(), other.team.into());
     fields
 }
 
-/// Plans the next game, or changes the plan.
+/// Plans the next game of two players, or changes their plan.
 pub async fn plan(
     request: &mut Request,
     database: &D1Database,
@@ -65,15 +83,17 @@ pub async fn plan(
     let unusable =
         || invalid("A game needs a planet and two different kill teams of this campaign.");
     let plan: GamePlan = request.json().await.map_err(|_| unusable())?;
-    change::row(database, member, ChangeKind::Planet, &plan.planet_id)
-        .await?
-        .ok_or_else(unusable)?;
-    let factions = factions(database, member, &plan.team_a_id, &plan.team_b_id).await?;
-    let factions = factions.ok_or_else(unusable)?;
+    let place: Place = plan.place.parse().map_err(|_| unusable())?;
+    let sides = sides(database, member, &plan.team_a_id, &plan.team_b_id).await?;
+    let mut sides = sides.ok_or_else(unusable)?;
+    let war = galaxy::war(database, member).await?;
+    war.can_plan(member.user_id(), place, players(&sides))
+        .map_err(invalid)?;
+    let before = next(database, member, players(&sides)).await?;
 
-    let mut fields = sides(factions, &plan.team_a_id, &plan.team_b_id);
-    fields.insert("planet_id".to_owned(), plan.planet_id.into());
-    match next(database, member).await? {
+    sides.sort_by(|one, other| one.player.cmp(&other.player));
+    let mut fields = columns(place, sides);
+    match before {
         Some(game) => {
             change::edit(database, member, ChangeKind::NextGame, &game.id, fields).await?;
         }
@@ -85,51 +105,52 @@ pub async fn plan(
             change::apply(database, member, vec![step]).await?;
         }
     }
-    Ok(ResponseBuilder::new().with_status(204).empty())
+    done()
 }
 
-/// Calls the next game off.
-pub async fn call_off(database: &D1Database, member: &Member) -> Result<Response> {
-    let game = next(database, member).await?.ok_or_else(not_found)?;
-    change::remove(database, member, ChangeKind::NextGame, &game.id).await?;
-    Ok(ResponseBuilder::new().with_status(204).empty())
+/// Calls a next game off. Any player can, as with everything else that they see.
+pub async fn call_off(database: &D1Database, member: &Member, id: &str) -> Result<Response> {
+    change::remove(database, member, ChangeKind::NextGame, id).await?;
+    done()
 }
 
 /// Reads a report from a request, and turns it into the columns that a player decides about. A
-/// correction comes with the fighters that the report has so far.
+/// correction comes with the report as it is.
 async fn reported(
     request: &mut Request,
     database: &D1Database,
     member: &Member,
-    before: &[Fighter],
-) -> Result<(BattleReport, Row)> {
+    before: Option<&Battle>,
+) -> Result<([Side; 2], Row)> {
     let unusable =
         || invalid("A result needs a planet, two kill teams of this campaign and a winner.");
     let report: BattleReport = request.json().await.map_err(|_| unusable())?;
     if let Some(problem) = report.problem() {
         return Err(invalid(problem));
     }
-    let factions = factions(database, member, &report.team_a_id, &report.team_b_id).await?;
-    let factions = factions.ok_or_else(unusable)?;
-    let planet = change::row(database, member, ChangeKind::Planet, &report.planet_id).await?;
-    let planet: Planet = record(planet.ok_or_else(unusable)?)?;
-
-    let new_holder = report.new_holder(planet.holding_team_id.as_deref());
-    let new_holder = new_holder.map(|team| match team == report.team_a_id {
-        true => factions[0].clone(),
-        false => factions[1].clone(),
+    let place: Place = report.place.parse().map_err(|_| unusable())?;
+    let sides = sides(database, member, &report.team_a_id, &report.team_b_id).await?;
+    let sides = sides.ok_or_else(unusable)?;
+    // Players may have travelled on since they reported their game, so a correction only needs to
+    // be right about what it corrects.
+    let same = before.is_some_and(|before| {
+        before.place == report.place
+            && [&before.player_a_id, &before.player_b_id] == sides.each_ref().map(|one| &one.player)
     });
-    let fighters = checked_fighters(database, member, &report, before).await?;
-    let mut fields = sides(factions, &report.team_a_id, &report.team_b_id);
+    if !same {
+        let war = galaxy::war(database, member).await?;
+        war.can_fight(place, players(&sides)).map_err(invalid)?;
+    }
+    let fighters = before.map_or(&[][..], |before| &before.fighters);
+    let fighters = checked_fighters(database, member, &report, fighters).await?;
+    let mut fields = columns(place, sides.clone());
     let mut set = |name: &str, value: Value| fields.insert(name.to_owned(), value);
-    set("planet_id", report.planet_id.clone().into());
     let outcome = serde_json::to_value(report.outcome).map_err(worker::Error::from)?;
     set("outcome", outcome);
-    set("new_holder_id", new_holder.into());
     set("story", report.story.trim().into());
     set("fighters", fighters);
     set("reported_by_id", member.user_id().into());
-    Ok((report, fields))
+    Ok((sides, fields))
 }
 
 /// The operatives in a report, as their column keeps them. They must belong to its teams, and those
@@ -195,14 +216,14 @@ fn only_unconfirmed(battle: &Battle) -> Result<()> {
     }
 }
 
-/// Reports a game that was played. It ends the plan for that game, but changes nothing else until
-/// another player confirms it.
+/// Reports a game that was played. It ends what the two players had planned, wherever that was, but
+/// changes nothing else until another player confirms it.
 pub async fn report(
     request: &mut Request,
     database: &D1Database,
     member: &Member,
 ) -> Result<Response> {
-    let (report, mut fields) = reported(request, database, member, &[]).await?;
+    let (sides, mut fields) = reported(request, database, member, None).await?;
     let id = secret::random()?;
     fields.insert("id".to_owned(), id.clone().into());
     fields.insert("campaign_id".to_owned(), member.campaign_id().into());
@@ -211,8 +232,7 @@ pub async fn report(
     fields.insert("confirmed_at".to_owned(), Value::Null);
     let battle: Battle = record(fields.clone())?;
     let mut steps = vec![Step::add(ChangeKind::Battle, &id, fields)];
-    if let Some(plan) = next(database, member).await?
-        && report.ends(&plan)
+    if let Some(plan) = next(database, member, players(&sides)).await?
         && let Some(row) = change::row(database, member, ChangeKind::NextGame, &plan.id).await?
     {
         steps.push(Step::remove(ChangeKind::NextGame, &plan.id, row));
@@ -231,11 +251,11 @@ pub async fn correct(
 ) -> Result<Response> {
     let (battle, row) = find(database, member, id).await?;
     only_unconfirmed(&battle)?;
-    let (_, fields) = reported(request, database, member, &battle.fighters).await?;
+    let (_, fields) = reported(request, database, member, Some(&battle)).await?;
     if let Some(step) = Step::edit(ChangeKind::Battle, id, row, fields) {
         change::apply(database, member, vec![step]).await?;
     }
-    Ok(ResponseBuilder::new().with_status(204).empty())
+    done()
 }
 
 /// Removes a report that nobody has confirmed.
@@ -244,10 +264,10 @@ pub async fn withdraw(database: &D1Database, member: &Member, id: &str) -> Resul
     only_unconfirmed(&battle)?;
     let step = Step::remove(ChangeKind::Battle, id, row);
     change::apply(database, member, vec![step]).await?;
-    Ok(ResponseBuilder::new().with_status(204).empty())
+    done()
 }
 
-/// Confirms a report, which gives the planet its new holder. The player sends the report as they
+/// Confirms a report, so that the game counts in the galaxy. The player sends the report as they
 /// saw it, so that nobody confirms something that was corrected in the meantime.
 pub async fn confirm(
     request: &mut Request,
@@ -256,7 +276,6 @@ pub async fn confirm(
     id: &str,
 ) -> Result<Response> {
     let (battle, row) = find(database, member, id).await?;
-    let done = || Ok(ResponseBuilder::new().with_status(204).empty());
     if battle.is_confirmed() {
         return done();
     }
@@ -278,24 +297,33 @@ pub async fn confirm(
     let mut steps: Vec<_> = Step::edit(ChangeKind::Battle, id, row, fields)
         .into_iter()
         .collect();
-    if let Some(holder) = &battle.new_holder_id {
-        let planet = change::row(database, member, ChangeKind::Planet, &battle.planet_id).await?;
-        let planet = planet.ok_or_else(not_found)?;
-        let mut fields = Row::new();
-        fields.insert("controller_id".to_owned(), holder.as_str().into());
-        fields.insert("holding_team_id".to_owned(), battle.winning_team().into());
-        steps.extend(Step::edit(
-            ChangeKind::Planet,
-            &battle.planet_id,
-            planet,
-            fields,
-        ));
-    }
+    let side = |player: &str, team: &str| Side {
+        player: player.to_owned(),
+        team: team.to_owned(),
+    };
+    let fight = Deed::Fight {
+        battle: battle.id.clone(),
+        place: battle.place.parse().map_err(|_| not_found())?,
+        sides: [
+            side(&battle.player_a_id, &battle.team_a_id),
+            side(&battle.player_b_id, &battle.team_b_id),
+        ],
+        winner: match battle.outcome {
+            Outcome::SideA => Some(0),
+            Outcome::SideB => Some(1),
+            Outcome::Draw => None,
+        },
+    };
+    let war = galaxy::war(database, member).await?;
+    // Another game may have given the planet to someone who was not in this one.
+    let fight = war.checked(member.user_id(), fight).map_err(conflict)?;
+    steps.push(galaxy::step(member, &war, &fight)?);
     change::apply(database, member, steps).await?;
     done()
 }
 
-/// Takes the confirmation of a result back, which gives the planet back to who held it before.
+/// Takes the confirmation of a result back. The game no longer counts in the galaxy then, and what
+/// came after it is worked out without it.
 pub async fn unconfirm(database: &D1Database, member: &Member, id: &str) -> Result<Response> {
     let (battle, _) = find(database, member, id).await?;
     if !battle.is_confirmed() {
@@ -311,5 +339,5 @@ pub async fn unconfirm(database: &D1Database, member: &Member, id: &str) -> Resu
         .first(Some("id"))
         .await?;
     change::undo(database, member, &latest.ok_or_else(not_found)?).await?;
-    Ok(ResponseBuilder::new().with_status(204).empty())
+    done()
 }

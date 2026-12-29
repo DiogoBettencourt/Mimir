@@ -73,10 +73,10 @@ fn campaign(id: &str) -> Campaign {
     }
 }
 
-fn membership() -> Membership {
+fn membership(user_id: &str) -> Membership {
     Membership {
         campaign_id: "campaign".into(),
-        user_id: "author".into(),
+        user_id: user_id.into(),
         joined_at: 1_798_000_000,
     }
 }
@@ -90,38 +90,6 @@ fn faction() -> Faction {
     }
 }
 
-fn system(id: &str, campaign_id: &str) -> System {
-    System {
-        id: id.into(),
-        campaign_id: campaign_id.into(),
-        name: "Cinder Gate".into(),
-        x: 2.1,
-        y: 0.0,
-        z: -3.3,
-    }
-}
-
-fn planet() -> Planet {
-    Planet {
-        id: "planet".into(),
-        campaign_id: "campaign".into(),
-        system_id: "system-1".into(),
-        controller_id: Some("faction".into()),
-        holding_team_id: Some("team".into()),
-        name: "Hoarfall".into(),
-        kind: PlanetKind::Ice,
-        seed: u32::MAX,
-        x: -1.5,
-        y: 0.1,
-        z: 7.7,
-        radius: 1.3,
-    }
-}
-
-fn route() -> Route {
-    Route::new("campaign".into(), "system-2".into(), "system-1".into()).unwrap()
-}
-
 fn entry() -> LoreEntry {
     LoreEntry {
         id: "entry".into(),
@@ -133,8 +101,8 @@ fn entry() -> LoreEntry {
         visibility: Visibility::Private,
         shared_with_id: Some("friend".into()),
         links: vec![LoreLink {
-            kind: LinkKind::Planet,
-            id: "planet".into(),
+            kind: LinkKind::Place,
+            id: "DBBJ-009P-P00E.2".into(),
         }],
         chronicle_at: Some(1_798_000_000),
         holders: vec![Holding {
@@ -181,11 +149,11 @@ fn next_game() -> NextGame {
     NextGame {
         id: "game".into(),
         campaign_id: "campaign".into(),
-        planet_id: "planet".into(),
-        side_a_id: "faction".into(),
-        side_b_id: "rival".into(),
-        team_a_id: Some("team".into()),
-        team_b_id: Some("rivals".into()),
+        place: "DBBJ-009P-P00E.2".into(),
+        player_a_id: "author".into(),
+        team_a_id: "team".into(),
+        player_b_id: "friend".into(),
+        team_b_id: "rivals".into(),
     }
 }
 
@@ -193,13 +161,12 @@ fn battle() -> Battle {
     Battle {
         id: "battle".into(),
         campaign_id: "campaign".into(),
-        planet_id: "planet".into(),
-        side_a_id: "faction".into(),
-        side_b_id: "rival".into(),
-        team_a_id: Some("team".into()),
-        team_b_id: Some("rivals".into()),
+        place: "DBBJ-009P-P00E.2".into(),
+        player_a_id: "author".into(),
+        team_a_id: "team".into(),
+        player_b_id: "friend".into(),
+        team_b_id: "rivals".into(),
         outcome: Outcome::SideB,
-        new_holder_id: Some("rival".into()),
         story: "The lamps went out.".into(),
         fighters: vec![Fighter {
             operative_id: "operative".into(),
@@ -301,7 +268,8 @@ fn filled() -> Script {
     script.insert("users", &user("friend"));
     script.insert("campaigns", &campaign("campaign"));
     script.insert("campaigns", &campaign("elsewhere"));
-    script.insert("memberships", &membership());
+    script.insert("memberships", &membership("author"));
+    script.insert("memberships", &membership("friend"));
     script.insert("factions", &faction());
     script.insert(
         "factions",
@@ -318,14 +286,10 @@ fn filled() -> Script {
         &Team {
             id: "rivals".into(),
             faction_id: "rival".into(),
+            owner_id: "friend".into(),
             ..team()
         },
     );
-    script.insert("systems", &system("system-1", "campaign"));
-    script.insert("systems", &system("system-2", "campaign"));
-    script.insert("systems", &system("system-3", "elsewhere"));
-    script.insert("planets", &planet());
-    script.insert("routes", &route());
     script.insert("lore_entries", &entry());
     script.insert("sessions", &session());
     script.insert("invites", &invite());
@@ -355,9 +319,6 @@ fn records_match_the_tables() {
         "campaigns",
         "memberships",
         "factions",
-        "systems",
-        "planets",
-        "routes",
         "lore_entries",
         "sessions",
         "invites",
@@ -384,22 +345,19 @@ fn records_match_the_tables() {
     let row = |index: usize| &results[inserts + index][0];
     assert_same(row(0), &user("author"));
     assert_same(row(1), &campaign("campaign"));
-    assert_same(row(2), &membership());
+    assert_same(row(2), &membership("author"));
     assert_same(row(3), &faction());
-    assert_same(row(4), &system("system-1", "campaign"));
-    assert_same(row(5), &planet());
-    assert_same(row(6), &route());
-    assert_same(row(7), &entry());
-    assert_same(row(8), &session());
-    assert_same(row(9), &invite());
-    assert_same(row(10), &guess());
-    assert_same(row(11), &change());
-    assert_same(row(12), &next_game());
-    assert_same(row(13), &battle());
-    assert_same(row(14), &team());
-    assert_same(row(15), &operative());
-    assert_same(row(16), &sheet());
-    assert_same(row(17), &sheet_version());
+    assert_same(row(4), &entry());
+    assert_same(row(5), &session());
+    assert_same(row(6), &invite());
+    assert_same(row(7), &guess());
+    assert_same(row(8), &change());
+    assert_same(row(9), &next_game());
+    assert_same(row(10), &battle());
+    assert_same(row(11), &team());
+    assert_same(row(12), &operative());
+    assert_same(row(13), &sheet());
+    assert_same(row(14), &sheet_version());
 
     // A new table needs a record here too.
     let existing: BTreeSet<_> = results
@@ -429,48 +387,6 @@ fn the_database_refuses_broken_records() {
             &User {
                 id: "copy".into(),
                 ..user("author")
-            },
-        );
-    });
-    refuse("UNIQUE", &|s| s.insert("routes", &route()));
-    refuse("CHECK", &|s| {
-        s.insert(
-            "routes",
-            &Route {
-                system_a_id: "system-2".into(),
-                system_b_id: "system-1".into(),
-                ..route()
-            },
-        );
-    });
-    // Rows of different campaigns cannot be joined.
-    refuse("FOREIGN KEY", &|s| {
-        s.insert(
-            "routes",
-            &Route {
-                system_b_id: "system-3".into(),
-                ..route()
-            },
-        );
-    });
-    refuse("FOREIGN KEY", &|s| {
-        s.insert(
-            "planets",
-            &Planet {
-                id: "lost".into(),
-                system_id: "system-3".into(),
-                ..planet()
-            },
-        );
-    });
-    refuse("FOREIGN KEY", &|s| {
-        s.insert(
-            "planets",
-            &Planet {
-                id: "lost".into(),
-                campaign_id: "elsewhere".into(),
-                system_id: "system-3".into(),
-                ..planet()
             },
         );
     });
@@ -507,7 +423,7 @@ fn the_database_refuses_broken_records() {
             },
         );
     });
-    // A campaign has one next game, between two sides.
+    // Two players have one next game, with the smaller ID first.
     refuse("UNIQUE", &|s| {
         s.insert(
             "next_games",
@@ -519,26 +435,13 @@ fn the_database_refuses_broken_records() {
     });
     refuse("CHECK", &|s| {
         s.add(
-            "UPDATE next_games SET side_b_id = side_a_id, team_b_id = team_a_id",
+            "UPDATE next_games SET player_a_id = player_b_id, player_b_id = player_a_id",
             vec![],
         );
     });
-    // Both sides have a team, or neither has one.
+    // Nobody fights against themselves.
     refuse("CHECK", &|s| {
-        s.add("UPDATE battles SET team_a_id = NULL", vec![]);
-    });
-    // A team fights for its own faction, and keeps it once it has a game.
-    refuse("FOREIGN KEY", &|s| {
-        s.add(
-            "UPDATE battles SET side_a_id = 'rival', team_a_id = 'team'",
-            vec![],
-        );
-    });
-    refuse("FOREIGN KEY", &|s| {
-        s.add(
-            "UPDATE teams SET faction_id = 'rival' WHERE id = 'team'",
-            vec![],
-        );
+        s.add("UPDATE battles SET player_a_id = player_b_id", vec![]);
     });
     refuse("FOREIGN KEY", &|s| {
         s.insert(
@@ -550,15 +453,12 @@ fn the_database_refuses_broken_records() {
             },
         );
     });
-    // Nobody confirms their own report, and a draw changes nothing.
+    // Nobody confirms their own report.
     refuse("CHECK", &|s| {
         s.add("UPDATE battles SET confirmed_by_id = 'author'", vec![]);
     });
     refuse("CHECK", &|s| {
         s.add("UPDATE battles SET confirmed_at = NULL", vec![]);
-    });
-    refuse("CHECK", &|s| {
-        s.add("UPDATE battles SET outcome = 'draw'", vec![]);
     });
     refuse("FOREIGN KEY", &|s| {
         s.insert(
@@ -575,8 +475,8 @@ fn the_database_refuses_broken_records() {
         s.insert(
             "teams",
             &Team {
-                id: "led-by-friend".into(),
-                owner_id: "friend".into(),
+                id: "led-by-stranger".into(),
+                owner_id: "stranger".into(),
                 ..team()
             },
         );
@@ -602,7 +502,6 @@ fn the_database_refuses_broken_records() {
     refuse("FOREIGN KEY", &|s| s.add("DELETE FROM teams", vec![]));
     refuse("FOREIGN KEY", &|s| s.add("DELETE FROM sheets", vec![]));
     refuse("FOREIGN KEY", &|s| s.add("DELETE FROM factions", vec![]));
-    refuse("FOREIGN KEY", &|s| s.add("DELETE FROM systems", vec![]));
 
     let results = script.run();
     assert!(results[..valid].iter().all(Result::is_ok));
