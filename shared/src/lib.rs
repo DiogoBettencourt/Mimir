@@ -3,6 +3,7 @@
 //! The records have the same fields as the database tables in `api/migrations`.
 
 mod access;
+mod as_json;
 mod as_text;
 mod campaign;
 mod change;
@@ -13,10 +14,12 @@ mod game;
 mod health;
 mod lore;
 mod map;
+mod mission;
 mod planet;
 mod sheet;
 mod starter;
 mod team;
+mod terrain;
 
 pub use access::{
     Invite, InviteGuess, JoinRequest, Joined, NewInvite, OpenInvite, Session, SignInProblem,
@@ -35,6 +38,11 @@ pub use lore::{
     LoreSummary, MOST_HOLDINGS, MOST_LINKS, Visibility, search_words,
 };
 pub use map::{CampaignMap, Faction, Route, System};
+pub use mission::{
+    LARGEST_BOARD, LONGEST_TERM, Layout, LibraryChange, MOST_OBJECTIVES, MOST_PLACED, MOST_TURNS,
+    MOST_ZONES, Mission, MissionChoice, MissionContent, MissionEdit, MissionKind, MissionSummary,
+    Placed, SMALLEST_BOARD, Terms, Zone, ZoneSide,
+};
 pub use planet::{Planet, PlanetKind};
 pub use sheet::{
     HIGHEST_STAT, LONGEST_COST, LONGEST_NOTE, LONGEST_RULE, NewSheet, Profile, Rule, RuleKind,
@@ -43,3 +51,7 @@ pub use sheet::{
 };
 pub use starter::starter_map;
 pub use team::{LONGEST_LINE, LONGEST_STORY, Operative, OperativeEdit, Team, TeamEdit};
+pub use terrain::{
+    INCH, LONGEST_SIDE, Length, MOST_CORNERS, MOST_PIECES, Point, Shape, Size, Terrain,
+    TerrainContent, TerrainEdit, turned,
+};

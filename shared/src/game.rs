@@ -13,6 +13,9 @@ pub struct NextGame {
     /// The kill teams, or none if the game was planned before there were teams.
     pub team_a_id: Option<String>,
     pub team_b_id: Option<String>,
+    /// The mission that it is played with, if the players chose one.
+    #[serde(default)]
+    pub mission_id: Option<String>,
 }
 
 /// What players decide about the next game.
@@ -256,6 +259,7 @@ mod tests {
             side_b_id: "third".into(),
             team_a_id: None,
             team_b_id: None,
+            mission_id: None,
         };
         assert!(report(Outcome::Draw).ends(&plan));
         let elsewhere = NextGame {
