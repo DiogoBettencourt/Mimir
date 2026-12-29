@@ -1,14 +1,47 @@
+use crate::as_text;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 /// What a lore entry is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LoreKind {
+    /// A story of its own, about nothing else on this list.
+    Story,
     Planet,
     Faction,
+    Team,
+    Operative,
     Character,
     Relic,
     Event,
+}
+
+impl LoreKind {
+    pub const ALL: [Self; 8] = [
+        Self::Story,
+        Self::Planet,
+        Self::Faction,
+        Self::Team,
+        Self::Operative,
+        Self::Character,
+        Self::Relic,
+        Self::Event,
+    ];
+
+    /// The name of the kind, for the player to read.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Story => "Story",
+            Self::Planet => "Planet",
+            Self::Faction => "Faction",
+            Self::Team => "Kill team",
+            Self::Operative => "Operative",
+            Self::Character => "Character",
+            Self::Relic => "Relic",
+            Self::Event => "Event",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -20,14 +53,38 @@ pub enum Visibility {
     Private,
 }
 
-/// A lore entry in a list, without its text.
+/// What a link in a lore entry leads to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkKind {
+    Planet,
+    Faction,
+    Team,
+    Operative,
+    /// Another lore entry.
+    Entry,
+}
+
+/// A link from a lore entry to something in the same campaign. It has no name, so that it gives
+/// nothing away to a player who may not see where it leads.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct LoreLink {
+    pub kind: LinkKind,
+    pub id: String,
+}
+
+/// A lore entry in a list, with only the beginning of its text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoreSummary {
     pub id: String,
     pub author_id: String,
     pub kind: LoreKind,
     pub title: String,
+    pub opening: String,
     pub visibility: Visibility,
+    /// Only those that the player may follow.
+    #[serde(default, with = "as_text")]
+    pub links: Vec<LoreLink>,
     pub updated_at: i64,
 }
 
@@ -42,6 +99,177 @@ pub struct LoreEntry {
     pub visibility: Visibility,
     /// Only a private entry can have one.
     pub shared_with_id: Option<String>,
+    #[serde(default, with = "as_text")]
+    pub links: Vec<LoreLink>,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+impl LoreEntry {
+    /// Everyone who sees an entry can edit it, but only its author decides who that is.
+    pub fn readers_can_be_changed_by(&self, user_id: &str) -> bool {
+        self.author_id == user_id
+    }
+}
+
+/// What players decide about a lore entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoreEdit {
+    pub kind: LoreKind,
+    pub title: String,
+    pub body: String,
+    pub visibility: Visibility,
+    #[serde(default)]
+    pub shared_with_id: Option<String>,
+    #[serde(default)]
+    pub links: Vec<LoreLink>,
+    /// The `updated_at` of the entry that the player changed, or nothing for a new entry.
+    #[serde(default)]
+    pub seen_at: Option<i64>,
+}
+
+/// How many letters the title of an entry can have.
+pub const LONGEST_TITLE: usize = 100;
+/// How many letters the text of an entry can have.
+pub const LONGEST_LORE: usize = 20_000;
+/// How many links an entry can have.
+pub const MOST_LINKS: usize = 30;
+
+impl LoreEdit {
+    /// The edit without spaces around its texts and without repeated links, or what is wrong with
+    /// it, for the player to read. Whether the links and the other player exist is for the server
+    /// to find out.
+    pub fn checked(self) -> Result<Self, &'static str> {
+        let title = self.title.trim().to_owned();
+        let body = self.body.trim().to_owned();
+        if title.is_empty() {
+            return Err("The title is missing.");
+        }
+        if title.chars().count() > LONGEST_TITLE {
+            return Err("The title can have at most 100 letters.");
+        }
+        if body.is_empty() {
+            return Err("The text is missing.");
+        }
+        if body.chars().count() > LONGEST_LORE {
+            return Err("The text can have at most 20000 letters.");
+        }
+        let shared_with_id = self.shared_with_id.filter(|id| !id.is_empty());
+        if shared_with_id.is_some() && self.visibility == Visibility::Public {
+            return Err("Only a private entry is shared with one player.");
+        }
+        let mut links = self.links;
+        let mut seen = HashSet::new();
+        links.retain(|link| seen.insert(link.clone()));
+        if links.len() > MOST_LINKS {
+            return Err("An entry can have at most 30 links.");
+        }
+        Ok(Self {
+            title,
+            body,
+            shared_with_id,
+            links,
+            ..self
+        })
+    }
+}
+
+/// How many letters and words of a search count.
+const LONGEST_SEARCH: usize = 100;
+const MOST_WORDS: usize = 8;
+
+/// The words that a player searches for, each in the ways to write it that a text can have once
+/// the database made its letters small. SQLite only does that to the letters from A to Z, so
+/// `água` has to find `Água` too.
+pub fn search_words(text: &str) -> Vec<Vec<String>> {
+    let text: String = text.chars().take(LONGEST_SEARCH).collect();
+    let words = text.split_whitespace().take(MOST_WORDS);
+    let ways = words.map(|word| {
+        let small = word.to_lowercase();
+        let mut letters = small.chars();
+        let first = letters.next().into_iter().flat_map(char::to_uppercase);
+        let name: String = first.chain(letters).collect();
+        let mut ways = vec![
+            small.clone(),
+            name.to_ascii_lowercase(),
+            small.to_uppercase().to_ascii_lowercase(),
+        ];
+        ways.dedup();
+        ways
+    });
+    ways.collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn edit() -> LoreEdit {
+        LoreEdit {
+            kind: LoreKind::Story,
+            title: " The Cold Lamp ".into(),
+            body: "\nIt burns\n\nwithout heat. ".into(),
+            visibility: Visibility::Public,
+            shared_with_id: None,
+            links: vec![],
+            seen_at: None,
+        }
+    }
+
+    fn link(id: &str) -> LoreLink {
+        LoreLink {
+            kind: LinkKind::Planet,
+            id: id.into(),
+        }
+    }
+
+    #[test]
+    fn an_entry_needs_a_title_and_a_text_of_a_sensible_length() {
+        let checked = edit().checked().unwrap();
+        assert_eq!(checked.title, "The Cold Lamp");
+        assert_eq!(checked.body, "It burns\n\nwithout heat.");
+        let titled = |title: String| LoreEdit { title, ..edit() }.checked();
+        assert!(titled("é".repeat(LONGEST_TITLE)).is_ok());
+        assert!(titled("é".repeat(LONGEST_TITLE + 1)).is_err());
+        assert!(titled(" ".into()).is_err());
+        let told = |body: String| LoreEdit { body, ..edit() }.checked();
+        assert!(told("é".repeat(LONGEST_LORE)).is_ok());
+        assert!(told("é".repeat(LONGEST_LORE + 1)).is_err());
+        assert!(told("\n".into()).is_err());
+    }
+
+    #[test]
+    fn only_a_private_entry_is_shared_with_someone() {
+        let shared = |visibility, with: &str| {
+            let shared_with_id = Some(with.to_owned());
+            LoreEdit {
+                visibility,
+                shared_with_id,
+                ..edit()
+            }
+            .checked()
+        };
+        assert!(shared(Visibility::Private, "bram").is_ok());
+        assert!(shared(Visibility::Public, "bram").is_err());
+        assert_eq!(shared(Visibility::Public, "").unwrap().shared_with_id, None);
+    }
+
+    #[test]
+    fn each_link_counts_once() {
+        let linked = |links| LoreEdit { links, ..edit() }.checked();
+        let twice = linked(vec![link("one"), link("two"), link("one")]).unwrap();
+        assert_eq!(twice.links, [link("one"), link("two")]);
+        let many = |count: usize| (0..count).map(|id| link(&id.to_string())).collect();
+        assert!(linked(many(MOST_LINKS)).is_ok());
+        assert!(linked(many(MOST_LINKS + 1)).is_err());
+    }
+
+    #[test]
+    fn a_search_finds_words_however_they_are_written() {
+        assert_eq!(search_words("  Cold LAMP "), [["cold"], ["lamp"]]);
+        assert_eq!(search_words("ÁGUA"), [["água", "Água"]]);
+        assert_eq!(search_words("órfã"), [["órfã", "Órfã", "ÓrfÃ"]]);
+        assert!(search_words(" \n ").is_empty());
+        assert_eq!(search_words(&"a ".repeat(60)).len(), MOST_WORDS);
+    }
 }

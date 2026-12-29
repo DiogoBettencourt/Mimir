@@ -12,6 +12,7 @@ mod discord;
 mod error;
 mod game;
 mod invite;
+mod lore;
 mod secret;
 mod session;
 mod sheet;
@@ -139,7 +140,16 @@ async fn for_member(
         }
         (Method::Delete, ["operatives", id]) => team::remove_operative(database, member, id).await,
         (Method::Get, ["map"]) => campaign::map(database, member).await,
-        (Method::Get, ["lore"]) => Ok(Response::from_json(&member.lore(database).await?)?),
+        (Method::Get, ["lore"]) => {
+            let url = request.url()?;
+            let mut words = url.query_pairs();
+            let search = words.find_map(|(key, value)| (key == "search").then_some(value));
+            let found = member.lore(database, &search.unwrap_or_default()).await?;
+            Ok(Response::from_json(&found)?)
+        }
+        (Method::Post, ["lore"]) => lore::add(request, database, member).await,
+        (Method::Put, ["lore", id]) => lore::edit(request, database, member, id).await,
+        (Method::Delete, ["lore", id]) => lore::remove(database, member, id).await,
         (Method::Get, ["lore", id]) => Ok(Response::from_json(
             &member.lore_entry(database, id).await?,
         )?),

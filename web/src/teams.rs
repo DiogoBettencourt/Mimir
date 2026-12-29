@@ -2,18 +2,19 @@
 
 use crate::api;
 use crate::campaign::Open;
-use crate::components::{Emblem, Load, Sending};
+use crate::components::{Emblem, Load, Remove, Sending};
 use crate::games;
 use crate::planets::{self, Missing, count};
 use crate::sheets;
+use crate::stories::StoriesAbout;
 use leptos::ev::SubmitEvent;
 use leptos::html;
 use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use shared::{
-    Battle, Deeds, LONGEST_LINE, LONGEST_STORY, Operative as Person, OperativeEdit, RuleKind,
-    SheetContent, SheetDetails, SheetSummary, TeamEdit, User,
+    Battle, Deeds, LONGEST_LINE, LONGEST_STORY, LinkKind, Operative as Person, OperativeEdit,
+    RuleKind, SheetContent, SheetDetails, SheetSummary, TeamEdit, User,
 };
 
 /// Who leads a team and for whom it fights, such as `Lamp keepers, led by Bram for Lantern Host`.
@@ -219,6 +220,7 @@ pub fn Team() -> impl IntoView {
                     <A href=open.address(&format!("/edit-team?team={}", team.id)) attr:class="button quiet">"Edit this team"</A>
                 </div>
                 {held}
+                <StoriesAbout kind=LinkKind::Team id=team.id.clone() />
                 {move || games::list(open, "Its games", plays)}
                 <h2>"Operatives"</h2>
                 <ul>{move || {
@@ -462,42 +464,6 @@ fn Recruit(team: String, sheet: Option<String>) -> impl IntoView {
     }
 }
 
-/// Removes something once the player has pressed twice.
-#[component]
-fn Remove(
-    #[prop(into)] what: String,
-    #[prop(into)] to: String,
-    request: impl Fn() -> std::pin::Pin<Box<dyn Future<Output = Result<(), api::Problem>>>> + 'static,
-) -> impl IntoView {
-    let open = expect_context::<Open>();
-    let sure = RwSignal::new(false);
-    let form = Sending::default();
-    let navigate = use_navigate();
-    let remove = move |_| {
-        if !sure.get_untracked() {
-            return sure.set(true);
-        }
-        let (request, navigate, to) = (request(), navigate.clone(), to.clone());
-        let done = async move {
-            request.await?;
-            open.load().await
-        };
-        form.send(done, move |loaded| {
-            // First, because this page has nothing to show afterwards.
-            navigate(&to, Default::default());
-            open.show(loaded);
-        });
-    };
-    view! {
-        <div class="doit">
-            <button type="button" class="quiet" on:click=remove disabled=form.busy>
-                {move || if sure.get() { "Yes, remove it".to_owned() } else { what.clone() }}
-            </button>
-        </div>
-        {form.problem()}
-    }
-}
-
 #[component]
 fn RemoveTeam(id: String) -> impl IntoView {
     let open = expect_context::<Open>();
@@ -704,6 +670,7 @@ pub fn Operative() -> impl IntoView {
                     <ul class="rows">{scars.into_iter().map(|scar| view! { <li>{scar}</li> }).collect_view()}</ul>
                 })}
                 {(!history.is_empty()).then(|| view! { <h2>"History"</h2><ul>{history}</ul> })}
+                <StoriesAbout kind=LinkKind::Operative id=one.id.clone() />
                 {(!named).then(|| view! { <Remove what="Remove this operative" to=home request /> })}
             </article>
         }

@@ -4,9 +4,9 @@ use gloo_net::http::{Request, Response};
 use serde::de::DeserializeOwned;
 use shared::{
     ApiError, Battle, BattleReport, Campaign, CampaignDetails, CampaignEdit, CampaignMap,
-    ErrorCode, GamePlan, JoinRequest, Joined, NewCampaign, NewInvite, NewSheet, OpenInvite,
-    Operative, OperativeEdit, Sheet, SheetChoice, SheetDetails, SheetEdit, SheetSummary, Team,
-    TeamEdit, User, VersionSummary,
+    ErrorCode, GamePlan, JoinRequest, Joined, LoreEdit, LoreEntry, LoreSummary, NewCampaign,
+    NewInvite, NewSheet, OpenInvite, Operative, OperativeEdit, Sheet, SheetChoice, SheetDetails,
+    SheetEdit, SheetSummary, Team, TeamEdit, User, VersionSummary,
 };
 
 /// Why a request has no result.
@@ -247,4 +247,34 @@ pub async fn sheet_versions(id: &str) -> Result<Vec<VersionSummary>, Problem> {
 pub async fn go_back(id: &str, revision: u32) -> Result<Sheet, Problem> {
     let address = format!("/api/sheets/{id}/versions/{revision}/restore");
     read(Request::post(&address).build()).await
+}
+
+/// The stories of a campaign that the player may read, without the whole texts.
+pub async fn lore(campaign: String) -> Result<Vec<LoreSummary>, Problem> {
+    get(&format!("campaigns/{campaign}/lore")).await
+}
+
+/// Those that have all of the words in the title or the text.
+pub async fn search_lore(campaign: String, words: String) -> Result<Vec<LoreSummary>, Problem> {
+    let words = js_sys::encode_uri_component(&words);
+    get(&format!("campaigns/{campaign}/lore?search={words}")).await
+}
+
+pub async fn lore_entry(campaign: &str, id: &str) -> Result<LoreEntry, Problem> {
+    get(&format!("campaigns/{campaign}/lore/{id}")).await
+}
+
+pub async fn add_lore(campaign: &str, entry: &LoreEdit) -> Result<LoreEntry, Problem> {
+    read(Request::post(&format!("/api/campaigns/{campaign}/lore")).json(entry)).await
+}
+
+/// Saves an entry, unless it was changed since the player opened it.
+pub async fn edit_lore(campaign: &str, id: &str, entry: &LoreEdit) -> Result<(), Problem> {
+    let address = format!("/api/campaigns/{campaign}/lore/{id}");
+    send(Request::put(&address).json(entry)).await.map(|_| ())
+}
+
+pub async fn remove_lore(campaign: &str, id: &str) -> Result<(), Problem> {
+    let address = format!("/api/campaigns/{campaign}/lore/{id}");
+    send(Request::delete(&address).build()).await.map(|_| ())
 }

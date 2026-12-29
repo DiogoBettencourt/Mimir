@@ -15,26 +15,32 @@ use leptos::task::spawn_local;
 use leptos_router::components::{A, Outlet};
 use leptos_router::hooks::{use_location, use_params_map};
 use shared::{
-    Battle, CampaignDetails, CampaignEdit, CampaignMap, Faction, NextGame, Operative, Planet, Team,
-    User,
+    Battle, CampaignDetails, CampaignEdit, CampaignMap, Faction, LoreSummary, NextGame, Operative,
+    Planet, Team, User,
 };
 
-// Drawings of the sections: a house, a star with an orbit, a list, a planet on its orbit, two people, and sliders.
+// Drawings of the sections: a house, a star with an orbit, a list, a planet on its orbit, two people and an open book.
 const HOME: &str = "M4 11 12 4l8 7v9h-5v-6H9v6H4z";
 const MAP: &str = "M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M18.4 4.2a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8";
 const GAMES: &str = "M5 6h14M5 12h14M5 18h9";
 const PLANETS: &str = "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM4 16c-2 4 5 2 11-3s8-9 5-10-6 1-9 3";
 const TEAMS: &str = "M9 4.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7M2.5 19.5c.3-3.5 2.8-5.5 6.5-5.5s6.2 2 6.5 5.5M15.5 4.9a3.5 3.5 0 0 1 0 6.2M18 14.6c2 .8 3.2 2.5 3.5 4.9";
-const SETTINGS: &str = "M3.5 7.5h9M18.5 7.5h2M15.5 4.7a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6M3.5 16.5h2M11.5 16.5h9M8.5 13.7a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6";
+const STORIES: &str =
+    "M12 7c-2-1.6-4.7-2-8-2v13c3.3 0 6 .4 8 2 2-1.6 4.7-2 8-2V5c-3.3 0-6 .4-8 2ZM12 7v13";
 
 /// The widest screen that counts as a phone, in CSS pixels.
 pub const PHONE: f64 = 760.0;
+
+/// What a campaign needs before it can open.
+type Loaded = (CampaignDetails, CampaignMap, Vec<LoreSummary>);
 
 /// The campaign that is open, for everything in it.
 #[derive(Clone, Copy)]
 pub struct Open {
     pub details: RwSignal<CampaignDetails>,
     pub map: RwSignal<CampaignMap>,
+    /// The stories that the player may read, the latest first, without the whole texts.
+    pub lore: RwSignal<Vec<LoreSummary>>,
     /// The planet whose page is open, or where the game on the page was, by its place in the list.
     pub planet: Memo<Option<usize>>,
     /// The star system of that planet, or else the first one.
@@ -67,19 +73,26 @@ impl Open {
     }
 
     /// Asks the server for how the campaign is now.
-    pub async fn load(self) -> Result<(CampaignDetails, CampaignMap), Problem> {
+    pub async fn load(self) -> Result<Loaded, Problem> {
         let id = self.id();
-        futures::try_join!(api::campaign(id.clone()), api::map(id))
+        futures::try_join!(
+            api::campaign(id.clone()),
+            api::map(id.clone()),
+            api::lore(id)
+        )
     }
 
     /// Shows the campaign as it was loaded.
-    pub fn show(self, (details, map): (CampaignDetails, CampaignMap)) {
+    pub fn show(self, (details, map, lore): Loaded) {
         // What did not change is not drawn again.
         if self.details.with_untracked(|before| before != &details) {
             self.details.set(details);
         }
         if self.map.with_untracked(|before| before != &map) {
             self.map.set(map);
+        }
+        if self.lore.with_untracked(|before| before != &lore) {
+            self.lore.set(lore);
         }
     }
 
@@ -145,14 +158,19 @@ pub fn Campaign() -> impl IntoView {
     }
 }
 
-async fn load(id: String) -> Result<(CampaignDetails, CampaignMap), Problem> {
+async fn load(id: String) -> Result<Loaded, Problem> {
     space::prepare();
-    futures::try_join!(api::campaign(id.clone()), api::map(id))
+    futures::try_join!(
+        api::campaign(id.clone()),
+        api::map(id.clone()),
+        api::lore(id)
+    )
 }
 
-fn open((details, map): (CampaignDetails, CampaignMap)) -> impl IntoView {
+fn open((details, map, lore): Loaded) -> impl IntoView {
     let map = RwSignal::new(map);
     let details = RwSignal::new(details);
+    let lore = RwSignal::new(lore);
     let next_game = Memo::new(move |_| details.with(|details| details.next_game.clone()));
     let battles = Memo::new(move |_| details.with(|details| details.battles.clone()));
     let teams = Memo::new(move |_| details.with(|details| details.teams.clone()));
@@ -184,6 +202,7 @@ fn open((details, map): (CampaignDetails, CampaignMap)) -> impl IntoView {
     let open = Open {
         details,
         map,
+        lore,
         planet,
         system,
         next_game,
@@ -242,8 +261,9 @@ fn open((details, map): (CampaignDetails, CampaignMap)) -> impl IntoView {
                     <A href=open.address("/games")><Icon path=GAMES />"Games"</A>
                     <A href=open.address("/planets")><Icon path=PLANETS />"Planets"</A>
                     <A href=open.address("/teams")><Icon path=TEAMS />"Teams"</A>
+                    <A href=open.address("/stories")><Icon path=STORIES />"Stories"</A>
                     <A href=open.address("/players") attr:class="wide">"Players"</A>
-                    <A href=open.address("/settings")><Icon path=SETTINGS />"Settings"</A>
+                    <A href=open.address("/settings") attr:class="wide">"Settings"</A>
                 </nav>
                 <ToAccount />
             </header>
@@ -360,6 +380,7 @@ pub fn Overview() -> impl IntoView {
             <p class="names-of">{players.join(", ")}</p>
             <div class="doit">
                 <A href=open.address("/players") attr:class="button quiet">"Invite a friend"</A>
+                <A href=open.address("/settings") attr:class="button quiet">"Campaign settings"</A>
             </div>
         </article>
     }

@@ -4,11 +4,12 @@ use crate::campaign::Open;
 use crate::components::Emblem;
 use crate::game::sides;
 use crate::games;
+use crate::stories::StoriesAbout;
 use crate::teams;
 use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::use_params_map;
-use shared::{Battle, CampaignMap, Planet as Place};
+use shared::{Battle, CampaignMap, LinkKind, Planet as Place};
 
 /// A number with its word, such as `1 planet` or `2 planets`.
 pub fn count(number: usize, word: &str) -> String {
@@ -152,6 +153,7 @@ pub fn Planet() -> impl IntoView {
                     <div><dt>"Kind"</dt><dd>{planet.kind.label()}</dd></div>
                     {system.map(|system| view! { <div><dt>"Star system"</dt><dd>{system.name.clone()}</dd></div> })}
                 </dl>
+                <StoriesAbout kind=LinkKind::Planet id=planet.id.clone() />
                 {fought}
                 {holder.filter(|_| !others.is_empty()).map(|(_, faction)| view! {
                     <h2>{format!("Also held by {}", faction.name)}</h2>
@@ -198,6 +200,7 @@ pub fn Faction() -> impl IntoView {
                 <h1>{faction.name.clone()}</h1>
                 <h2>{format!("Holds {}", count(rows.len(), "planet"))}</h2>
                 <ul>{rows}</ul>
+                <StoriesAbout kind=LinkKind::Faction id=faction.id.clone() />
                 {fighting}
                 {fought}
             </article>
@@ -213,18 +216,23 @@ pub fn Missing(
     /// Whether to lead to the kill teams instead of the planets.
     #[prop(optional)]
     teams: bool,
+    /// Whether to lead to the stories.
+    #[prop(optional)]
+    stories: bool,
 ) -> impl IntoView {
     let open = expect_context::<Open>();
     Effect::new(move |_| open.set_title("Not found"));
+    let (place, name) = match (teams, stories) {
+        (true, _) => ("teams", "kill teams"),
+        (_, true) => ("stories", "stories"),
+        _ => ("planets", "planets"),
+    };
     view! {
         <article>
             <h1>"Not found"</h1>
             <p class="lead">{format!("This campaign has no such {what}.")}</p>
             <div class="doit">
-                {match teams {
-                    true => view! { <A href=open.address("/teams") attr:class="button quiet">"Go to its kill teams"</A> },
-                    false => view! { <A href=open.address("/planets") attr:class="button quiet">"Go to its planets"</A> },
-                }}
+                <A href=open.address(&format!("/{place}")) attr:class="button quiet">{format!("Go to its {name}")}</A>
             </div>
         </article>
     }

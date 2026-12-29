@@ -1,9 +1,11 @@
 //! Parts that every screen uses.
 
 use crate::api::Problem;
+use crate::campaign::Open;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
+use leptos_router::hooks::use_navigate;
 use shared::User;
 
 /// Shows the title in the browser tab.
@@ -184,5 +186,41 @@ impl Sending {
             let text = self.problem.get()?;
             Some(view! { <p class="wrong" role="alert">{text}</p> })
         }
+    }
+}
+
+/// Removes something once the player has pressed twice.
+#[component]
+pub fn Remove(
+    #[prop(into)] what: String,
+    #[prop(into)] to: String,
+    request: impl Fn() -> std::pin::Pin<Box<dyn Future<Output = Result<(), Problem>>>> + 'static,
+) -> impl IntoView {
+    let open = expect_context::<Open>();
+    let sure = RwSignal::new(false);
+    let form = Sending::default();
+    let navigate = use_navigate();
+    let remove = move |_| {
+        if !sure.get_untracked() {
+            return sure.set(true);
+        }
+        let (request, navigate, to) = (request(), navigate.clone(), to.clone());
+        let done = async move {
+            request.await?;
+            open.load().await
+        };
+        form.send(done, move |loaded| {
+            // First, because this page has nothing to show afterwards.
+            navigate(&to, Default::default());
+            open.show(loaded);
+        });
+    };
+    view! {
+        <div class="doit">
+            <button type="button" class="quiet" on:click=remove disabled=form.busy>
+                {move || if sure.get() { "Yes, remove it".to_owned() } else { what.clone() }}
+            </button>
+        </div>
+        {form.problem()}
     }
 }

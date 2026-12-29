@@ -153,6 +153,7 @@ function serveCampaign(campaign = CAMPAIGN, next_game = null, battles = [], map 
   api["GET campaigns"] = (response) => send(response, 200, [campaign]);
   api["GET campaigns/war"] = (response) => send(response, 200, { campaign, players, teams, operatives, next_game, battles });
   api["GET campaigns/war/map"] = (response) => send(response, 200, map);
+  api["GET campaigns/war/lore"] ??= (response) => send(response, 200, []);
 }
 
 async function bodyOf(request) {
@@ -163,6 +164,12 @@ async function bodyOf(request) {
 
 const section = (name) => page.getByRole("navigation").getByRole("link", { name, exact: true });
 
+/** Goes to the settings as on a phone, where the overview leads there. */
+async function openSettings() {
+  await section("Overview").tap();
+  await page.getByRole("link", { name: "Campaign settings" }).tap();
+}
+
 test("the sections of a campaign", async () => {
   serveCampaign();
   api["GET campaigns/war/invites"] = (response) => send(response, 200, []);
@@ -171,21 +178,22 @@ test("the sections of a campaign", async () => {
   await page.getByRole("link", { name: "Ember war" }).tap();
   await heading("Ember war", 1).waitFor();
   await inspect("overview");
-  for (const [name, path] of [["Map", "/map"], ["Games", "/games"], ["Planets", "/planets"], ["Teams", "/teams"], ["Settings", "/settings"], ["Overview", ""]]) {
+  for (const [name, path] of [["Map", "/map"], ["Games", "/games"], ["Planets", "/planets"], ["Teams", "/teams"], ["Stories", "/stories"], ["Overview", ""]]) {
     await section(name).tap();
     await page.waitForFunction((title) => document.title === title, `${name} · Ember war · Mimir`);
     assert.equal(new URL(page.url()).pathname, `/campaigns/war${path}`);
     assert.equal(await page.locator("nav [aria-current=page]").textContent(), name);
   }
-  // On a phone, the players are one step further.
+  // On a phone, the players and the settings are one step further.
   assert.ok(await section("Players").isHidden());
+  assert.ok(await section("Settings").isHidden());
   await section("Teams").tap();
   await page.getByRole("link", { name: "Players and invitations" }).tap();
   await heading("Players", 1).waitFor();
   await page.setViewportSize(WIDE);
   assert.ok(await section("Players").isVisible());
   await page.setViewportSize(PHONE);
-  await section("Settings").tap();
+  await openSettings();
   await page.getByLabel("Name").waitFor();
   await page.getByRole("link", { name: "All campaigns" }).tap();
   await heading("Campaigns", 1).waitFor();
@@ -293,7 +301,7 @@ test("on a phone, the 3D map only runs where it can be seen", async () => {
   const { height } = await page.locator(".space").boundingBox();
   assert.equal(height, PHONE.height - 65);
   await mapMoves();
-  await section("Settings").tap();
+  await openSettings();
   await heading("Settings", 1).waitFor();
   assert.ok(await page.locator(".space").isHidden());
   assert.equal(await drawnMeanwhile(), 0, "the map runs while nobody sees it");
@@ -302,7 +310,7 @@ test("on a phone, the 3D map only runs where it can be seen", async () => {
   await mapMoves();
 
   // Next to every page on a wide screen, also when the window changes its size.
-  await section("Settings").tap();
+  await openSettings();
   await page.setViewportSize(WIDE);
   await label("Hoarfall").waitFor();
   assert.ok(await section("Map").isHidden());
@@ -1252,7 +1260,7 @@ test("the keyboard reaches everything, with a visible focus", async () => {
   serveCampaign();
   await page.goto(`${address}/campaigns/war`);
   await heading("Ember war", 1).waitFor();
-  const names = ["Skip to content", "All campaigns", "Ember war", "Overview", "Map", "Games", "Planets", "Teams", "Settings", "Account"];
+  const names = ["Skip to content", "All campaigns", "Ember war", "Overview", "Map", "Games", "Planets", "Teams", "Stories", "Account"];
   for (const name of names) {
     await page.keyboard.press("Tab");
     const focused = await page.evaluate(() => {
@@ -1455,4 +1463,141 @@ test("the page says so if the app cannot start", async () => {
   await page.route("**/*.wasm", (route) => route.abort());
   await page.goto(address);
   await page.getByText("Mimir could not start.").waitFor();
+});
+
+/** Puts stories into the stand-in, which saves them as the server does. */
+function serveLore(entries) {
+  const sent = [];
+  const text = (links) => (links.length ? JSON.stringify(links) : null);
+  const whole = (entry) => ({ ...entry, links: text(entry.links) });
+  const list = (found) => found.map(({ body, shared_with_id, campaign_id, created_at, ...entry }) => whole({ ...entry, opening: body.slice(0, 160) }));
+  const serve = (entry) => {
+    api[`GET campaigns/war/lore/${entry.id}`] = (response) => send(response, 200, whole(entry));
+    api[`PUT campaigns/war/lore/${entry.id}`] = async (response, request) => {
+      const { seen_at, ...edit } = await bodyOf(request);
+      sent.push({ seen_at, ...edit });
+      Object.assign(entry, edit, { updated_at: entry.updated_at + 1 });
+      response.writeHead(204).end();
+    };
+    api[`DELETE campaigns/war/lore/${entry.id}`] = (response) => {
+      entries.splice(entries.indexOf(entry), 1);
+      response.writeHead(204).end();
+    };
+  };
+  entries.forEach(serve);
+  api["GET campaigns/war/lore"] = (response, request) => {
+    const search = new URL(request.url, "http://localhost").searchParams.get("search") ?? "";
+    send(response, 200, list(entries.filter(({ title }) => title.toLowerCase().includes(search.toLowerCase()))));
+  };
+  api["POST campaigns/war/lore"] = async (response, request) => {
+    const { seen_at, ...edit } = await bodyOf(request);
+    sent.push({ seen_at, ...edit });
+    const entry = { id: "new", campaign_id: "war", author_id: "user", created_at: 1_798_000_000, updated_at: 1_798_000_000, ...edit };
+    entries.unshift(entry);
+    serve(entry);
+    send(response, 200, whole(entry));
+  };
+  return sent;
+}
+
+const LAMP = {
+  id: "lamp", campaign_id: "war", author_id: "user", kind: "relic", title: "The Cold Lamp", body: "It burns without heat.\n\nNobody knows who lit it.",
+  visibility: "public", shared_with_id: null, links: [{ kind: "planet", id: planetId("Hoarfall") }, { kind: "team", id: "lamps" }, { kind: "team", id: "gone" }],
+  created_at: 1_798_000_000, updated_at: 1_798_000_000,
+};
+const OATH = {
+  ...LAMP, id: "oath", author_id: "other", kind: "story", title: "Bram’s oath", body: "He swore it at the gate.",
+  visibility: "private", shared_with_id: "user", links: [{ kind: "entry", id: "lamp" }],
+};
+
+test("stories are read, found and lead to what they are about", async () => {
+  serveTeams([TEAM, RIVALS], [VESNA]);
+  serveLore([{ ...LAMP }, { ...OATH }]);
+  await page.goto(`${address}/campaigns/war`);
+  await section("Stories").tap();
+  await heading("Stories", 1).waitFor();
+  const read = page.locator("main");
+  await read.getByText("Story, by Bram, private").waitFor();
+  await inspect("stories");
+  await page.getByRole("searchbox").fill("cold");
+  await page.getByRole("button", { name: "Search" }).tap();
+  await page.getByText("1 story found").waitFor();
+  assert.equal(new URL(page.url()).search, "?search=cold");
+  assert.equal(await read.getByRole("link", { name: "Bram’s oath" }).count(), 0);
+  await read.getByRole("link", { name: "The Cold Lamp" }).tap();
+
+  await heading("The Cold Lamp", 1).waitFor();
+  await page.getByText("Everyone in the campaign").waitFor();
+  await heading("Stories that lead here", 2).waitFor();
+  await inspect("story");
+  await read.getByRole("link", { name: "Bram’s oath" }).tap();
+  await page.getByText("Only you and Bram").waitFor();
+  await read.getByRole("link", { name: "The Cold Lamp" }).tap();
+  await read.getByRole("link", { name: "Hoarfall" }).tap();
+  await heading("Hoarfall", 1).waitFor();
+  await read.getByRole("link", { name: "The Cold Lamp" }).waitFor();
+  await page.goto(`${address}/campaigns/war/teams/lamps`);
+  await read.getByRole("link", { name: "The Cold Lamp" }).waitFor();
+  api["GET campaigns/war/lore/secret"] = (response) => send(response, 404, { code: "not_found", message: "There is nothing at this address." });
+  await page.goto(`${address}/campaigns/war/stories/secret`);
+  await page.getByText("This campaign has no such story.").waitFor();
+  assert.deepEqual(problems, []);
+});
+
+test("a player writes a story about an operative, and changes and removes it", async () => {
+  serveTeams([TEAM, RIVALS], [VESNA]);
+  const sent = serveLore([{ ...LAMP }]);
+  await page.goto(`${address}/campaigns/war/operatives/vesna`);
+  await page.getByRole("link", { name: "Write a story" }).tap();
+  await heading("Write a story", 1).waitFor();
+  const kind = page.getByLabel("What kind of story is it?");
+  assert.equal(await kind.locator("option:checked").textContent(), "Operative");
+  await page.getByLabel("Title").fill("The long watch");
+  await page.getByLabel("Text", { exact: true }).fill('<img src=x onerror="window.broken = true"> <b>She</b> waits.\n\nStill.');
+  const link = page.getByLabel("What does it link to?");
+  await link.selectOption({ label: "The Cold Lamp" });
+  await page.getByRole("button", { name: "Add", exact: true }).tap();
+  await page.getByRole("button", { name: "Remove the link to The Cold Lamp" }).waitFor();
+  await link.selectOption({ label: "Hoarfall" });
+  await page.getByRole("button", { name: "Add", exact: true }).tap();
+  await page.getByRole("button", { name: "Remove the link to Hoarfall" }).tap();
+  await page.getByLabel("Only you and Bram").check();
+  await inspect("write");
+  await page.getByRole("button", { name: "Save this story" }).tap();
+  await heading("The long watch", 1).waitFor();
+  assert.deepEqual(sent[0], {
+    seen_at: null, kind: "operative", title: "The long watch", body: '<img src=x onerror="window.broken = true"> <b>She</b> waits.\n\nStill.',
+    visibility: "private", shared_with_id: "other", links: [{ kind: "operative", id: "vesna" }, { kind: "entry", id: "lamp" }],
+  });
+  // What a player types is only ever text.
+  await page.getByText('onerror="window.broken = true"> <b>She</b>').waitFor();
+  assert.equal(await page.locator("article img, article .story b").count(), 0);
+  assert.equal(await page.evaluate(() => window.broken), undefined);
+
+  await page.getByRole("link", { name: "Edit or write more" }).tap();
+  assert.ok(await page.getByLabel("Only you and Bram").isChecked());
+  await page.getByLabel("Everyone in the campaign").check();
+  await page.getByRole("button", { name: "Save", exact: true }).tap();
+  await page.getByRole("link", { name: "Edit or write more" }).waitFor();
+  assert.equal(sent[1].seen_at, 1_798_000_000);
+  assert.deepEqual([sent[1].visibility, sent[1].shared_with_id], ["public", null]);
+  await page.getByRole("button", { name: "Remove this story" }).tap();
+  await page.getByRole("button", { name: "Yes, remove it" }).tap();
+  await heading("Stories", 1).waitFor();
+  assert.equal(await page.getByRole("link", { name: "The long watch" }).count(), 0);
+  assert.deepEqual(problems, []);
+});
+
+test("a story of someone else can be edited, but not shown to others, and a refusal keeps the text", async () => {
+  serveCampaign();
+  serveLore([{ ...OATH, links: [] }]);
+  api["PUT campaigns/war/lore/oath"] = (response) => send(response, 409, { code: "conflict", message: "Someone else changed this." });
+  await page.goto(`${address}/campaigns/war/write?edit=oath`);
+  await page.getByText("Bram wrote this, and decides who can read it.").waitFor();
+  assert.equal(await page.getByRole("radio").count(), 0);
+  await page.getByLabel("Text", { exact: true }).fill("A long new text");
+  await page.getByRole("button", { name: "Save" }).tap();
+  await page.getByRole("alert").getByText("Someone else changed this.").waitFor();
+  assert.equal(await page.getByLabel("Text", { exact: true }).inputValue(), "A long new text");
+  assert.deepEqual(problems, []);
 });

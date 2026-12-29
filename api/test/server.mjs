@@ -1458,3 +1458,141 @@ test("only members see, create and cancel the codes of a campaign", async () => 
   assert.equal((await remove(path, cookies.ansel)).status, 204);
   assert.deepEqual(await read(path, cookies.ansel), []);
 });
+
+const write = (cookie, method, path, body) =>
+  post(`/api/campaigns/ours/lore${path}`, { method, headers: { cookie }, body: body && JSON.stringify(body) });
+
+const TALE = { kind: "story", title: "The Cold Lamp", body: "It burns\nwithout heat.", visibility: "public" };
+const parsed = ({ links, ...entry }) => ({ ...entry, links: links ? JSON.parse(links) : [] });
+const loreOf = async (cookie, id) => parsed(await read(`campaigns/ours/lore/${id}`, cookie));
+
+/** Writes an entry and returns its ID. */
+async function told(cookie, edit = {}) {
+  const response = await write(cookie, "POST", "", { ...TALE, ...edit });
+  assert.equal(response.status, 200);
+  return (await response.json()).id;
+}
+
+/** Saves an entry as a player sees it, with something changed. */
+async function retell(cookie, id, edit) {
+  const seen = await loreOf(cookie, id);
+  return write(cookie, "PUT", `/${id}`, { ...seen, seen_at: seen.updated_at, ...edit });
+}
+
+test("any player writes, edits, removes and restores public lore", async () => {
+  const { cookies, ids } = await campaigns();
+  const id = await told(cookies.ansel, { title: " The Cold Lamp ", links: [{ kind: "planet", id: "ours-planet" }] });
+  const entry = await loreOf(cookies.dara, id);
+  assert.equal(entry.title, "The Cold Lamp");
+  assert.equal(entry.body, TALE.body);
+  assert.equal(entry.author_id, ids.ansel);
+  assert.deepEqual(entry.links, [{ kind: "planet", id: "ours-planet" }]);
+  const listed = (await read("campaigns/ours/lore", cookies.dara)).find((one) => one.id === id);
+  assert.equal(listed.opening, TALE.body);
+  assert.deepEqual(parsed(listed).links, entry.links);
+
+  assert.equal((await retell(cookies.dara, id, { title: "The Warm Lamp", kind: "relic" })).status, 204);
+  assert.equal((await loreOf(cookies.bram, id)).title, "The Warm Lamp");
+  assert.equal((await loreOf(cookies.bram, id)).author_id, ids.ansel);
+  assert.equal((await write(cookies.bram, "DELETE", `/${id}`)).status, 204);
+  await assertError(await get(`campaigns/ours/lore/${id}`, cookies.ansel), 404, "not_found");
+  const [removal, edit] = await log(cookies.ansel);
+  assert.equal((await undo(removal.id, cookies.ansel)).status, 204);
+  assert.equal((await undo(edit.id, cookies.ansel)).status, 204);
+  assert.equal((await loreOf(cookies.bram, id)).title, "The Cold Lamp");
+});
+
+test("lore has to make sense", async () => {
+  const { cookies, ids } = await campaigns();
+  for (const wrong of [
+    { title: " " }, { title: "x".repeat(101) }, { body: "" }, { body: "x".repeat(20_001) }, { kind: "rumour" },
+    { visibility: "secret" }, { shared_with_id: ids.bram }, { visibility: "private", shared_with_id: ids.cato },
+    { visibility: "private", shared_with_id: ids.ansel }, { visibility: "private", shared_with_id: "nobody" },
+  ]) {
+    await assertError(await write(cookies.ansel, "POST", "", { ...TALE, ...wrong }), 400, "invalid");
+  }
+  await assertError(await write(cookies.cato, "POST", "", TALE), 404, "not_found");
+});
+
+test("an edit does not overwrite one that the player has not seen", async () => {
+  const { cookies } = await campaigns();
+  const id = await told(cookies.ansel);
+  await database.prepare("UPDATE lore_entries SET updated_at = 5 WHERE id = ?").bind(id).run();
+  const seen = await loreOf(cookies.bram, id);
+  assert.equal((await retell(cookies.ansel, id, { body: "First" })).status, 204);
+  const late = await write(cookies.bram, "PUT", `/${id}`, { ...seen, seen_at: seen.updated_at, body: "Second" });
+  await assertError(late, 409, "conflict");
+  assert.equal((await loreOf(cookies.bram, id)).body, "First");
+});
+
+test("only the author decides who reads an entry, also by an undo", async () => {
+  const { cookies, ids } = await campaigns();
+  const id = await told(cookies.ansel, { visibility: "private", shared_with_id: ids.bram });
+  for (const name of ["dara", "cato"]) {
+    await assertError(await get(`campaigns/ours/lore/${id}`, cookies[name]), 404, "not_found");
+    const edit = { ...TALE, seen_at: now() };
+    await assertError(await write(cookies[name], "PUT", `/${id}`, edit), 404, "not_found");
+    await assertError(await write(cookies[name], "DELETE", `/${id}`), 404, "not_found");
+  }
+  // The other player can write, but not pass it on.
+  assert.equal((await retell(cookies.bram, id, { body: "By Bram" })).status, 204);
+  for (const readers of [{ visibility: "public", shared_with_id: null }, { shared_with_id: null }, { shared_with_id: ids.dara }]) {
+    await assertError(await retell(cookies.bram, id, readers), 400, "invalid");
+  }
+  assert.equal((await retell(cookies.ansel, id, { visibility: "public", shared_with_id: null })).status, 204);
+  assert.equal((await loreOf(cookies.dara, id)).body, "By Bram");
+  assert.equal((await retell(cookies.ansel, id, { visibility: "private", shared_with_id: ids.bram })).status, 204);
+  const [hiding] = await log(cookies.bram);
+  assert.equal(hiding.thing_id, id);
+  await assertError(await undo(hiding.id, cookies.bram), 409, "conflict");
+  await assertError(await get(`campaigns/ours/lore/${id}`, cookies.dara), 404, "not_found");
+  assert.equal((await undo(hiding.id, cookies.ansel)).status, 204);
+  assert.equal((await loreOf(cookies.dara, id)).visibility, "public");
+});
+
+test("a link to a hidden entry gives nothing away, and survives an edit", async () => {
+  const { cookies } = await campaigns();
+  const secret = await told(cookies.ansel, { title: "Betrayal", visibility: "private" });
+  const open = await told(cookies.ansel);
+  const planet = { kind: "planet", id: "ours-planet" };
+  const hidden = { kind: "entry", id: secret };
+  const known = { kind: "entry", id: open };
+  const id = await told(cookies.ansel, { links: [hidden, planet, known, { kind: "team", id: "gone" }] });
+  assert.deepEqual((await loreOf(cookies.ansel, id)).links, [hidden, planet, known]);
+  assert.deepEqual((await loreOf(cookies.dara, id)).links, [planet, known]);
+  for (const path of ["lore", `lore/${id}`, "changes"]) {
+    const text = JSON.stringify(await read(`campaigns/ours/${path}`, cookies.dara));
+    assert.ok(!text.includes(secret) && !text.includes("Betrayal"), path);
+  }
+
+  // Dara takes one away, and the hidden one stays. Guessing it does not add it.
+  assert.equal((await retell(cookies.dara, id, { links: [known] })).status, 204);
+  assert.deepEqual((await loreOf(cookies.ansel, id)).links, [hidden, known]);
+  const guess = await write(cookies.dara, "POST", "", { ...TALE, links: [hidden, known] });
+  const answer = parsed(await guess.json());
+  assert.deepEqual(answer.links, [known]);
+
+  // The log does not say that a link changed that the player cannot see.
+  assert.equal((await retell(cookies.ansel, id, { links: [known] })).status, 204);
+  assert.deepEqual((await log(cookies.dara))[0].fields, []);
+
+  // An entry that becomes private takes the links to it along.
+  assert.equal((await retell(cookies.ansel, open, { visibility: "private" })).status, 204);
+  assert.deepEqual((await loreOf(cookies.dara, id)).links, []);
+});
+
+test("a search finds titles and texts, and never hidden ones", async () => {
+  const { cookies } = await campaigns();
+  const water = await told(cookies.ansel, { title: "Água negra", body: "100% of the Quarry_Deep drowned." });
+  const secret = await told(cookies.ansel, { title: "Quarry secret", visibility: "private" });
+  const search = async (cookie, words) =>
+    (await read(`campaigns/ours/lore?search=${encodeURIComponent(words)}`, cookie)).map(({ id }) => id);
+  for (const words of ["água", "ÁGUA", "drowned quarry", "100%", "quarry_d", "  negra  "]) {
+    assert.deepEqual(await search(cookies.dara, words), [water], words);
+  }
+  for (const words of ["quarry%deep", "quarry secret", "drowned lamp", "' OR 1=1 --"]) {
+    assert.deepEqual(await search(cookies.dara, words), [], words);
+  }
+  assert.deepEqual((await search(cookies.ansel, "quarry")).sort(), [secret, water].sort());
+  assert.deepEqual(await search(cookies.dara, ""), (await read("campaigns/ours/lore", cookies.dara)).map(({ id }) => id));
+});
