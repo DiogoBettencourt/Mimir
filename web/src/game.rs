@@ -5,7 +5,6 @@ use crate::campaign::Open;
 use crate::components::Sending;
 use crate::galaxy::{self, Flag, PlaceField};
 use crate::missions::MissionOf;
-use crate::play::mine_in;
 use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
 use leptos_router::components::A;
@@ -156,18 +155,14 @@ pub fn Next(
             </li>
         }
     });
-    // Before the game, playing it comes first.
-    let mine = mine_in(open, &game);
-    let play = mine.as_ref().map(|team| {
-        let address = open.address(&format!("/play?team={}", team.id));
-        view! { <A href=address attr:class="button main">"Play this game"</A> }
-    });
-    let record = if mine.is_some() {
-        "button quiet"
-    } else {
+    // Everyone can record a game, but it comes first for the two who play it.
+    let is_mine = game.has_player(&expect_context::<User>().id);
+    let record = if is_mine {
         "button main"
+    } else {
+        "button quiet"
     };
-    let change = mine.is_some().then(|| {
+    let change = is_mine.then(|| {
         let address = open.address(&format!("/next-game?next={}", game.id));
         view! { <A href=address attr:class="button quiet">"Change the plan"</A> }
     });
@@ -196,7 +191,6 @@ pub fn Next(
         <MissionOf game=game.id.clone() mission=game.mission_id.clone() />
         {form.problem()}
         <div class="doit">
-            {play}
             <A href=open.address(&format!("/record?next={}", game.id)) attr:class=record>"Record the result"</A>
             {change}
             <button type="button" class="quiet" on:click=call_off disabled=form.busy>"Call it off"</button>

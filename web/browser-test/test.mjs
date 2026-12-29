@@ -451,6 +451,7 @@ test("a player adds a kill team, which has a page", async () => {
   // The player who adds it, unless they say otherwise.
   assert.equal(await page.getByLabel("Led by").inputValue(), "user");
   await page.getByLabel("What is it on the tabletop?").fill("Lamp keepers");
+  await page.getByText("Link its roster in KTDash").tap();
   await page.getByLabel("Roster in KTDash").fill("example.org");
   await inspect("add-team");
   const button = page.getByRole("button", { name: "Add this team" });
@@ -832,63 +833,6 @@ test("a team uses a sheet, and its operatives have their stats", async () => {
   await page.getByRole("button", { name: "Use this" }).tap();
   await page.getByRole("link", { name: "Add stats and rules" }).waitFor();
   assert.ok(left);
-  assert.deepEqual(problems, []);
-});
-
-test("at the table, a player sees only their own team", async () => {
-  serveSheet();
-  const own = { ...TEAM, sheet_id: "sheet" };
-  const osk = { ...VESNA, id: "osk", name: "Osk", role: "Stoker" };
-  const other = { ...VESNA, id: "cog", team_id: "rust", name: "Cog" };
-  serveCampaign({ next_games: [PLAN], teams: [own, RIVALS], operatives: [VESNA, osk, other] });
-  await page.goto(`${address}/campaigns/war`);
-  await page.getByRole("link", { name: "Play this game" }).tap();
-  await heading("The Lamplighters", 1).waitFor();
-  const vesna = page.locator("summary", { hasText: "Vesna" });
-  await vesna.getByText("4+").waitFor();
-  assert.equal(await page.getByText("Cog", { exact: false }).count(), 0);
-  // Nothing to fill in or to change, and nothing of the campaign around it.
-  assert.equal(await page.locator("input, textarea, select, main form").count(), 0);
-  assert.equal(await page.getByRole("link", { name: /Edit|Add/ }).count(), 0);
-  assert.equal(await page.locator(".sky:visible, nav:visible").count(), 0);
-  await inspect("play");
-  await vesna.tap();
-  const lamp = page.locator(".person[open] .rule", { hasText: "Long lamp" });
-  await lamp.getByText("Whoever is hit looks away.").waitFor();
-  await page.getByText("Friends nearby see in the dark.").waitFor();
-  await inspect("play-open");
-  // Only one is open at a time.
-  await page.locator("summary", { hasText: "Osk" }).tap();
-  assert.equal(await page.locator(".person[open]").count(), 1);
-  const ploy = page.getByText("Light one lamp again.");
-  assert.ok(!(await ploy.isVisible()));
-  await page.getByRole("button", { name: "Ploys and equipment" }).tap();
-  await ploy.waitFor();
-  assert.ok(!(await vesna.isVisible()));
-  await inspect("play-ploys");
-  await page.getByRole("link", { name: "Stop playing" }).tap();
-  await page.getByRole("link", { name: "Record the result" }).waitFor();
-  assert.deepEqual(problems, []);
-});
-
-test("playing says what is missing, and asks which team when there are several", async () => {
-  serveSheet();
-  serveTeams([RIVALS]);
-  await page.goto(`${address}/campaigns/war/play`);
-  await page.getByText("You do not lead a kill team").waitFor();
-  await inspect("play-none");
-  const second = { ...TEAM, id: "wicks", name: "The Wicks", sheet_id: "sheet" };
-  serveTeams([TEAM, second, RIVALS]);
-  await page.reload();
-  await page.getByText("Which team do you play?").waitFor();
-  assert.equal(await page.getByRole("link", { name: "Ninth Cog" }).count(), 0);
-  await inspect("play-choose");
-  await page.getByRole("link", { name: "The Lamplighters" }).tap();
-  await page.getByRole("link", { name: "Add stats and rules" }).waitFor();
-  await page.goto(`${address}/campaigns/war/teams/wicks`);
-  await page.getByRole("link", { name: "Play with this team" }).tap();
-  await heading("The Wicks", 1).waitFor();
-  await page.getByText("This team has no operatives yet.").waitFor();
   assert.deepEqual(problems, []);
 });
 
@@ -1815,12 +1759,16 @@ test("shows which star a mouse points at, and lets a finger choose", async () =>
   await stars();
   const pointed = page.locator(".galaxy-names .pointed b");
   tries = 0;
-  while (!(await pointed.count())) {
+  let under;
+  while (!under) {
     assert.ok((tries += 1) < 40, "The mouse never pointed at a star.");
     await page.mouse.move(300 + tries * 11, 420 + tries * 5);
     await page.waitForTimeout(150);
+    if (!(await pointed.count())) continue;
+    // On a slow computer, this can still be the star at the place before.
+    await page.waitForTimeout(1500);
+    [under] = await pointed.allTextContents();
   }
-  const under = await pointed.textContent();
   await page.mouse.down();
   await page.mouse.up();
   await heading(under, 1).waitFor();

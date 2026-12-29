@@ -13,7 +13,6 @@ mod game;
 mod games;
 mod map3d;
 mod missions;
-mod play;
 mod players;
 mod sheet_form;
 mod sheets;
@@ -33,7 +32,6 @@ use leptos::prelude::*;
 use leptos_router::components::{A, ParentRoute, Redirect, Route, Router, Routes};
 use leptos_router::path;
 use missions::{EditBoard, EditMission, Mission, Missions, NewMission};
-use play::Play;
 use players::Players;
 use shared::User;
 use sheet_form::{EditProfile, EditRule};
@@ -99,7 +97,6 @@ fn enter(user: Option<User>) -> impl IntoView {
                 <Route path=path!("games/:game") view=Game />
                 <Route path=path!("record") view=Record />
                 <Route path=path!("next-game") view=Plan />
-                <Route path=path!("play") view=Play />
                 <Route path=path!("teams") view=Teams />
                 <Route path=path!("teams/:team") view=Team />
                 <Route path=path!("edit-team") view=EditTeam />
