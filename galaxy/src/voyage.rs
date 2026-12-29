@@ -30,7 +30,7 @@ const CLOSEST_MAP: f64 = 40.0;
 /// Pixels between the stars of such a view and its edges. Names need more room at the sides.
 const FRAME: Vec2 = Vec2::new(64.0, 44.0);
 /// The longest flight from one of them to the next, in seconds.
-const HOP: f64 = 1.6;
+const HOP: f64 = 1.9;
 
 /// The way between two views that looks equally fast all the time, at any scale.
 #[derive(Debug, Clone, Copy)]
@@ -108,6 +108,10 @@ pub struct Voyage {
     pub screen: Screen,
     /// Jumps instead of flying.
     pub calm: bool,
+    /// Lets the view float a little all the time, for the replay.
+    pub floats: bool,
+    /// For how long it has.
+    floated: f64,
     /// Turns the view steadily, to measure speed.
     pub spinning: bool,
     /// The star that the view stays with.
@@ -135,13 +139,7 @@ pub fn overview(screen: Screen) -> View {
 /// The closest view from above in which all of the places can be seen, turned like `view`. With a
 /// `middle`, the view is about that place, and otherwise about what is between them.
 pub fn around(places: &[DVec3], middle: Option<DVec3>, view: &View, screen: Screen) -> View {
-    let camera = Camera::new(
-        &View {
-            pitch: 0.85,
-            ..*view
-        },
-        screen,
-    );
+    let camera = Camera::new(view, screen);
     let axes = [camera.right, camera.up, camera.ahead].map(|axis| axis.as_dvec3());
     let [top, right, bottom, left] = screen.covered;
     let free = screen.size - Vec2::new(left + right, top + bottom);
@@ -177,8 +175,7 @@ pub fn around(places: &[DVec3], middle: Option<DVec3>, view: &View, screen: Scre
     View {
         focus,
         distance: distance.min(FURTHEST),
-        yaw: view.yaw,
-        pitch: 0.85,
+        ..*view
     }
 }
 
@@ -188,6 +185,8 @@ impl Voyage {
             view: overview(screen),
             screen,
             calm,
+            floats: false,
+            floated: 0.0,
             spinning: false,
             star: None,
             flight: None,
@@ -238,22 +237,41 @@ impl Voyage {
         self.fly(overview(self.screen));
     }
 
-    /// Shows several stars at once. With one `at` which something happens, flies there, and stays so
-    /// far away that the closest of the others can be seen too.
-    pub fn show(&mut self, all: &[Address], at: Option<Address>) {
+    /// Shows several stars at once, from the side where they fill the screen best. With one `at` which
+    /// something happens, flies there, and stays so far away that the closest of the others and
+    /// some space around it can be seen too. The flatter the stars lie, the lower the view can be.
+    pub fn show(&mut self, all: &[Address], at: Option<Address>, steep: f64) {
         let middle = at.map(position);
-        let places: Vec<_> = match middle {
-            None => all.iter().map(|one| position(*one)).collect(),
+        let turned = |yaw: f32, pitch: f32| View {
+            yaw,
+            pitch,
+            ..self.view
+        };
+        let level = (steep * 2.5).min(1.0) as f32;
+        let places: Vec<_> = all.iter().map(|one| position(*one)).collect();
+        let pitch = 0.95 + 0.45 * level;
+        let sides = (0..16).map(|side| turned(side as f32 * TAU / 16.0, pitch));
+        let views = sides.map(|view| around(&places, None, &view, self.screen));
+        let wide = views.min_by(|one, other| one.distance.total_cmp(&other.distance));
+        let wide = wide.unwrap_or(self.view);
+        let view = match middle {
+            None => wide,
             Some(middle) => {
                 let others = all.iter().filter(|one| Some(**one) != at);
                 let others = others.map(|one| position(*one));
                 let away = |place: &DVec3| place.distance_squared(middle);
                 let closest = others.min_by(|one, other| away(one).total_cmp(&away(other)));
-                closest.into_iter().collect()
+                let view = turned(self.view.yaw + 0.35, 0.62 + 0.75 * level);
+                let view = around(closest.as_slice(), Some(middle), &view, self.screen);
+                View {
+                    // Clearly closer than the view of all of them, even if it is far to the next.
+                    distance: (view.distance * 1.6).min(wide.distance * 0.6),
+                    ..view
+                }
             }
         };
         self.star = middle;
-        self.fly(around(&places, middle, &self.view, self.screen));
+        self.fly(view);
         if let Some(flight) = &mut self.flight {
             flight.duration = flight.duration.min(HOP);
         }
@@ -374,6 +392,21 @@ impl Voyage {
             };
             self.changed = true;
         }
+        if self.floats && !self.calm {
+            self.floated += seconds;
+            let (turn, closer) = (
+                0.016 * (self.floated * 0.14).cos() * seconds,
+                (-0.008 * seconds).exp(),
+            );
+            if let Some(flight) = &mut self.flight {
+                flight.from.yaw += turn as f32;
+                flight.to.yaw += turn as f32;
+            } else {
+                self.view.distance = (self.view.distance * closer).max(CLOSEST_MAP);
+            }
+            self.view.yaw += turn as f32;
+            self.changed = true;
+        }
         if self.spinning {
             self.view.yaw += 0.5 * seconds as f32;
             self.changed = true;
@@ -473,7 +506,7 @@ mod tests {
         ];
         let stars = stars.map(|place| nearest(&shape, place).unwrap());
         let mut voyage = Voyage::new(SCREEN, false);
-        voyage.show(&stars, Some(stars[0]));
+        voyage.show(&stars, Some(stars[0]), 0.0);
         for _ in 0..(HOP * 60.0) as usize + 2 {
             voyage.advance(1.0 / 60.0);
         }
@@ -486,9 +519,9 @@ mod tests {
         assert!(voyage.view.distance < 5_000.0, "{}", voyage.view.distance);
         assert!(!voyage.wants_star());
         // Nothing breaks when there is only one place, or none.
-        voyage.show(&stars[..1], Some(stars[0]));
-        voyage.show(&stars[..1], None);
-        voyage.show(&[], None);
+        voyage.show(&stars[..1], Some(stars[0]), 1.0);
+        voyage.show(&stars[..1], None, 0.0);
+        voyage.show(&[], None, 0.0);
         voyage.advance(9.0);
         assert!(voyage.view.focus.is_finite() && !voyage.wants_star());
     }

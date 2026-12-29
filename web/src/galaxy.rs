@@ -52,6 +52,11 @@ pub struct Galaxy {
     pub moment: RwSignal<Option<String>>,
     /// The number of that game, or 0.
     pub step: Memo<usize>,
+    /// Whether the replay goes on by itself, and whether it is past the last game.
+    playing: RwSignal<bool>,
+    ended: RwSignal<bool>,
+    /// Whether the view shows the galaxy or the planets by now.
+    ready: RwSignal<bool>,
     /// Whether the view is among the planets of the system, instead of among the stars.
     pub inside: RwSignal<bool>,
     /// The system as a player is changing it, and the planet that they work on.
@@ -87,6 +92,7 @@ impl Galaxy {
         let replaying = Memo::new(move |_| path.with(|path| path.ends_with("/galaxy/replay")));
         let moment = RwSignal::new(None::<String>);
         // By the report, so that the replay stays where it is when an earlier game is taken back.
+        let ended = RwSignal::new(false);
         let step = Memo::new(move |_| {
             let moment = moment.get();
             war.with(|war| {
@@ -100,7 +106,8 @@ impl Galaxy {
             war,
             place: Memo::new(move |_| {
                 if replaying.get() {
-                    return war.with(|war| only_system(war, step.get()));
+                    let step = if ended.get() { 0 } else { step.get() };
+                    return war.with(|war| only_system(war, step));
                 }
                 let param = |name| params.with(|params| params.get(name));
                 let fought = || {
@@ -118,6 +125,9 @@ impl Galaxy {
             replaying,
             moment,
             step,
+            playing: RwSignal::new(false),
+            ended,
+            ready: RwSignal::new(false),
             inside: RwSignal::new(false),
             draft: RwSignal::new(None),
             working_on: RwSignal::new(None),

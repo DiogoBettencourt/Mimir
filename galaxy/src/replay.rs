@@ -46,6 +46,11 @@ impl<'a> Moment<'a> {
         self.planets.get(&place).copied()
     }
 
+    /// Every planet that someone held, and who.
+    pub fn planets(&self) -> impl Iterator<Item = (Place, &'a Side)> {
+        self.planets.iter().map(|(place, side)| (*place, *side))
+    }
+
     /// The player who held a whole system.
     pub fn system(&self, system: Address) -> Option<&'a str> {
         self.systems.get(&system).copied()
@@ -57,6 +62,108 @@ impl<'a> Moment<'a> {
         let systems = self.systems.values().filter(|holder| **holder == player);
         (planets.count(), systems.count())
     }
+}
+
+/// Why a game was a turning point of the war.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Turn {
+    /// The first planet that anyone took.
+    First,
+    /// The winner got the whole system, from the player who held it, if anyone did.
+    Falls(Option<String>),
+    /// This player does not hold the whole system any more, and nobody else does.
+    Slips(String),
+    /// The winner has more planets than anyone else now, and somebody else had before.
+    Lead,
+    /// The winner has as many planets as the player who has led until now.
+    Level,
+    /// This player lost their last planet.
+    Out(String),
+    /// The winner took a planet back that they had lost.
+    Back,
+}
+
+/// With fewer planets than this, it means little to have as many as someone else.
+const LEVEL: usize = 3;
+
+/// For each game, whether it was a turning point.
+pub fn turns(games: &[Fought]) -> Vec<Option<Turn>> {
+    let mut past = Past::default();
+    games.iter().map(|game| past.turn(game)).collect()
+}
+
+/// What the games so far say about the next one.
+#[derive(Default)]
+struct Past<'a> {
+    /// How many planets each player holds.
+    held: BTreeMap<&'a str, usize>,
+    /// Everyone who took a planet so far.
+    rulers: BTreeMap<Place, Vec<&'a str>>,
+    /// The last player who had more planets than anyone else.
+    leader: Option<&'a str>,
+}
+
+impl<'a> Past<'a> {
+    fn turn(&mut self, game: &'a Fought) -> Option<Turn> {
+        let held = &mut self.held;
+        let winner = game.winner().filter(|_| game.taken)?.player.as_str();
+        let first = held.is_empty();
+        *held.entry(winner).or_default() += 1;
+        let mut out = None;
+        if let Some(loser) = &game.before {
+            let left = held.entry(&loser.player).or_default();
+            *left = left.saturating_sub(1);
+            out = (*left == 0).then(|| Turn::Out(loser.player.clone()));
+        }
+        let most = held.values().copied().max().unwrap_or_default();
+        let mut leaders = held.iter().filter(|(_, planets)| **planets == most);
+        let alone = leaders.next().filter(|_| leaders.next().is_none());
+        let old = self.leader;
+        self.leader = alone.map(|(player, _)| *player).or(old);
+        let leads = old.is_some() && old != self.leader;
+        let level = alone.is_none() && held.get(winner) == Some(&most) && most >= LEVEL;
+        let level = level && old != Some(winner);
+        let rulers = self.rulers.entry(game.place).or_default();
+        let back = rulers.contains(&winner);
+        rulers.push(winner);
+        match &game.system {
+            Some([from, Some(_)]) => return Some(Turn::Falls(from.clone())),
+            Some([Some(from), None]) => return Some(Turn::Slips(from.clone())),
+            _ => {}
+        }
+        let first = first.then_some(Turn::First);
+        let lead = leads.then_some(Turn::Lead);
+        first
+            .or(out)
+            .or(lead)
+            .or_else(|| level.then_some(Turn::Level))
+            .or_else(|| back.then_some(Turn::Back))
+    }
+}
+
+/// The planet that changed hands the most, and how often, if one did more than once.
+pub fn most_taken(games: &[Fought]) -> Option<(Place, usize)> {
+    most(
+        games
+            .iter()
+            .filter(|game| game.taken)
+            .map(|game| game.place),
+    )
+    .filter(|one| one.1 > 1)
+}
+
+/// The system with the most games, and how many it had.
+pub fn most_fought(games: &[Fought]) -> Option<(Address, usize)> {
+    most(games.iter().map(|game| game.place.system))
+}
+
+/// What comes up the most, and how often.
+fn most<T: Ord>(all: impl Iterator<Item = T>) -> Option<(T, usize)> {
+    let mut counts = BTreeMap::new();
+    for one in all {
+        *counts.entry(one).or_insert(0) += 1;
+    }
+    counts.into_iter().rev().max_by_key(|(_, count)| *count)
 }
 
 /// Every system where one of these games was, in the order of their first games.
@@ -177,6 +284,69 @@ mod tests {
                 .rfind(|one| matches!(one.deed, Deed::Fight { .. }));
             assert_eq!(war.games.last().unwrap().at, last.unwrap().at);
         }
+    }
+
+    #[test]
+    fn turning_points_are_found() {
+        let home = War::default().home();
+        let game = |planet, winner, loser| (planet, [winner, loser], Some(0));
+        let mut war = War::default();
+        let played = [
+            game(1, "ada", "bram"),
+            (2, ["ada", "bram"], None),
+            game(1, "bram", "ada"),
+            game(1, "bram", "ada"),
+            game(1, "ada", "bram"),
+            game(1, "ada", "bram"),
+            game(2, "ada", "bram"),
+            game(4, "bram", "ada"),
+            game(3, "ada", "bram"),
+            game(3, "bram", "ada"),
+            game(3, "bram", "ada"),
+        ];
+        for ((planet, sides, winner), number) in played.into_iter().zip(1..) {
+            let deed = Deed::Fight {
+                battle: number.to_string(),
+                place: Place {
+                    system: home,
+                    planet: Some(planet),
+                },
+                sides: sides.map(|player| Side {
+                    player: player.into(),
+                    team: String::new(),
+                }),
+                winner,
+            };
+            war.add(&Entry {
+                number,
+                player: String::new(),
+                at: 0,
+                deed,
+            });
+        }
+        assert_eq!(war.system(home).planets.len(), 5);
+        let (ada, bram) = ("ada".to_owned(), "bram".to_owned());
+        let expected = [
+            Some(Turn::First),
+            None,
+            None,
+            Some(Turn::Out(ada.clone())),
+            None,
+            Some(Turn::Out(bram)),
+            None,
+            None,
+            Some(Turn::Falls(None)),
+            None,
+            Some(Turn::Slips(ada)),
+        ];
+        assert_eq!(turns(&war.games), expected);
+        let first = Place {
+            system: home,
+            planet: Some(1),
+        };
+        assert_eq!(most_taken(&war.games), Some((first, 3)));
+        assert_eq!(most_fought(&war.games), Some((home, 11)));
+        assert!(turns(&[]).is_empty() && most_fought(&[]).is_none());
     }
 
     #[test]

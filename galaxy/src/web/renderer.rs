@@ -11,11 +11,14 @@ use web_sys::{
 use crate::{
     camera::{Camera, LENS},
     exact::mix,
+    front::GRID,
     kind::palette,
     pool::{BLOCK, Pool, ROW},
     shape::{MAP, Shape},
-    sight::Batch,
+    sight::{Batch, Sight},
 };
+
+use super::film::{APPROACH, Film};
 
 const FULL: &str = "The graphics chip is out of memory.";
 /// Numbers in a batch.
@@ -29,6 +32,8 @@ pub struct Renderer {
     haze: Program,
     copy: Program,
     star: Program,
+    /// What the replay adds, once it has been opened.
+    film: Option<Stage>,
     ready: bool,
     map: WebGlTexture,
     noise: WebGlTexture,
@@ -157,6 +162,7 @@ impl Renderer {
             haze,
             copy,
             star,
+            film: None,
             ready: false,
             map,
             noise: noise_texture,
@@ -243,12 +249,13 @@ impl Renderer {
     pub fn draw(
         &mut self,
         camera: &Camera,
-        batches: &[Batch],
-        reach: f32,
+        sight: &Sight,
         (width, height): (u32, u32),
         ratio: f32,
         steps: f32,
+        film: Option<&mut Film>,
     ) -> Result<(), String> {
+        let (batches, reach) = (&sight.batches[..], sight.reach);
         let size = camera.screen.size;
         let shift = (camera.screen.middle() / size - 0.5) * 2.0;
         let lens = [LENS * size.y / size.x, LENS, shift.x, -shift.y];
@@ -258,6 +265,8 @@ impl Renderer {
             ("side", Value::Three(camera.right)),
             ("above", Value::Three(camera.up)),
         ];
+        // In the replay, the galaxy is the dark stage for the colours.
+        let dim = if film.is_some() { 0.5 } else { 1.0 };
         let small = (width.div_ceil(3) as i32, height.div_ceil(3) as i32);
         self.paint_haze(camera, &view, small, steps)?;
 
@@ -270,20 +279,31 @@ impl Renderer {
         self.copy.choose(gl);
         self.copy.set(gl, &view);
         self.copy
-            .set(gl, &[("haze", Value::Whole(0)), ("dim", Value::One(1.0))]);
+            .set(gl, &[("haze", Value::Whole(0)), ("dim", Value::One(dim))]);
         gl.bind_vertex_array(Some(&self.empty));
         gl.draw_arrays(Gl::TRIANGLES, 0, 3);
 
         gl.enable(Gl::BLEND);
         // Where many stars are close together, they get closer to white, but never burn out.
         gl.blend_func(Gl::ONE, Gl::ONE_MINUS_SRC_COLOR);
+        if let Some(film) = &film {
+            // Nothing of it is needed before.
+            if self.film.is_none() {
+                self.film = Some(Stage::new(gl)?);
+            }
+            if let Some(stage) = &mut self.film
+                && stage.is_ready(gl, self.parallel)?
+            {
+                stage.land(gl, camera, &view, film, &self.noise);
+            }
+        }
         gl.bind_texture(Gl::TEXTURE_2D, Some(&self.stars));
         gl.active_texture(Gl::TEXTURE1);
         gl.bind_texture(Gl::TEXTURE_2D, Some(&self.palette));
         self.star.choose(gl);
         // From outside, the same number of stars shares a small part of the screen.
         let height = (camera.eye.y.abs() / 40_000.0).min(1.0) as f32;
-        let gain = 1.0 - 0.5 * height.sqrt();
+        let gain = (1.0 - 0.5 * height.sqrt()) * dim.sqrt();
         self.star.set(gl, &view);
         self.star.set(
             gl,
@@ -298,6 +318,7 @@ impl Renderer {
         );
         gl.bind_vertex_array(Some(&self.batches));
         gl.bind_buffer(Gl::ARRAY_BUFFER, Some(&self.buffer));
+        let pass = view;
         // Six numbers without gaps between them, so a list of batches is a list of numbers.
         #[expect(unsafe_code)]
         let view = unsafe {
@@ -305,6 +326,13 @@ impl Renderer {
         };
         gl.buffer_data_with_array_buffer_view(Gl::ARRAY_BUFFER, &view, Gl::STREAM_DRAW);
         gl.draw_arrays_instanced(Gl::POINTS, 0, BLOCK as i32, batches.len() as i32);
+        if let (Some(film), Some(stage)) = (film, &self.film)
+            && stage.ready
+        {
+            film.fresh = false;
+            gl.bind_vertex_array(Some(&self.empty));
+            stage.battle(gl, camera, &pass, film);
+        }
         gl.bind_vertex_array(None);
         Ok(())
     }
@@ -386,5 +414,146 @@ impl Renderer {
         let limit = self.gl.get_parameter(Gl::MAX_RENDERBUFFER_SIZE);
         let limit = limit.ok().and_then(|limit| limit.as_f64());
         Vec2::splat(limit.unwrap_or(4096.0) as f32)
+    }
+}
+
+/// The programs and pictures of the replay.
+struct Stage {
+    land: Program,
+    strike: Program,
+    trail: Program,
+    was: WebGlTexture,
+    now: WebGlTexture,
+    ready: bool,
+}
+
+impl Stage {
+    fn new(gl: &Gl) -> Result<Self, String> {
+        let whole = include_str!("../shaders/fill.vert");
+        let seen = include_str!("../shaders/view.glsl");
+        let picture = || texture(gl, Gl::LINEAR, Gl::CLAMP_TO_EDGE).ok_or(FULL);
+        Ok(Self {
+            land: Program::start(gl, &[whole], &[include_str!("../shaders/land.frag")])?,
+            strike: Program::start(
+                gl,
+                &[seen, include_str!("../shaders/strike.vert")],
+                &[include_str!("../shaders/strike.frag")],
+            )?,
+            trail: Program::start(
+                gl,
+                &[seen, include_str!("../shaders/trail.vert")],
+                &[include_str!("../shaders/trail.frag")],
+            )?,
+            was: picture()?,
+            now: picture()?,
+            ready: false,
+        })
+    }
+
+    fn is_ready(&mut self, gl: &Gl, parallel: bool) -> Result<bool, String> {
+        if !self.ready {
+            let programs = [&mut self.land, &mut self.strike, &mut self.trail];
+            if !programs.iter().all(|one| one.is_ready(gl, parallel)) {
+                return Ok(false);
+            }
+            for program in programs {
+                program.finish(gl)?;
+            }
+            self.ready = true;
+        }
+        Ok(true)
+    }
+
+    /// The land of the players, below the stars.
+    fn land(
+        &self,
+        gl: &Gl,
+        camera: &Camera,
+        view: &[(&str, Value)],
+        film: &Film,
+        noise: &WebGlTexture,
+    ) {
+        for (unit, one, picture) in [(0, &self.was, &film.was), (1, &self.now, &film.now)] {
+            gl.active_texture(Gl::TEXTURE0 + unit);
+            gl.bind_texture(Gl::TEXTURE_2D, Some(one));
+            if film.fresh {
+                fill(gl, (Gl::RGBA8, Gl::RGBA), (GRID, GRID), picture);
+            }
+        }
+        gl.active_texture(Gl::TEXTURE2);
+        gl.bind_texture(Gl::TEXTURE_2D, Some(noise));
+        let ground = &film.ground;
+        let eye = ground.spot(camera.eye).as_vec2();
+        let high = ((camera.eye.y - ground.height) / ground.width) as f32;
+        let centre = film
+            .battle
+            .as_ref()
+            .map(|one| ground.spot(one.place).as_vec2());
+        self.land.choose(gl);
+        self.land.set(gl, view);
+        self.land.set(
+            gl,
+            &[
+                ("was", Value::Whole(0)),
+                ("now", Value::Whole(1)),
+                ("noise", Value::Whole(2)),
+                ("eye", Value::Three(eye.extend(high))),
+                ("centre", Value::Two(centre.unwrap_or_default())),
+                ("wave", Value::One(film.wave())),
+                ("time", Value::One(film.clock as f32)),
+                ("strength", Value::One(1.0)),
+            ],
+        );
+        gl.draw_arrays(Gl::TRIANGLES, 0, 3);
+        gl.active_texture(Gl::TEXTURE0);
+    }
+
+    /// The ships of both sides, and then their battle, in front of the stars.
+    fn battle(&self, gl: &Gl, camera: &Camera, view: &[(&str, Value)], film: &Film) {
+        let Some(battle) = &film.battle else { return };
+        let age = (film.clock - battle.hit) as f32;
+        let place = (battle.place - camera.eye).as_vec3();
+        let size = camera.screen.size;
+        if age < 0.35 {
+            let head = 1.0 + age / APPROACH as f32;
+            self.trail.choose(gl);
+            self.trail.set(gl, view);
+            for (from, colour) in battle.from.iter().zip(battle.colours) {
+                let away = (*from - battle.place).length() as f32;
+                self.trail.set(
+                    gl,
+                    &[
+                        ("from", Value::Three((*from - camera.eye).as_vec3())),
+                        ("to", Value::Three(place)),
+                        ("lift", Value::One(away * 0.16)),
+                        ("head", Value::One(head.clamp(0.0, 1.0))),
+                        ("tail", Value::One(0.55 * (1.0 - age.max(0.0) / 0.35))),
+                        ("ratio", Value::One(size.x / size.y)),
+                        ("wide", Value::Two(Vec2::splat(9.0 / size.y))),
+                        ("colour", Value::Three(colour)),
+                        ("force", Value::One(0.6 + 0.4 * battle.force)),
+                    ],
+                );
+                gl.draw_arrays(Gl::TRIANGLE_STRIP, 0, 82);
+            }
+        }
+        if (0.0..3.4).contains(&age) {
+            let wide = size.min_element() * (0.22 + 0.28 * battle.force);
+            self.strike.choose(gl);
+            self.strike.set(gl, view);
+            self.strike.set(
+                gl,
+                &[
+                    ("place", Value::Three(place)),
+                    ("size", Value::Two(Vec2::splat(wide * 2.0) / size)),
+                    ("age", Value::One(age)),
+                    ("tilt", Value::One((-camera.ahead.y).clamp(0.2, 1.0))),
+                    ("force", Value::One(0.55 + 0.45 * battle.force)),
+                    ("winner", Value::Three(battle.colours[0])),
+                    ("loser", Value::Three(battle.colours[1])),
+                ],
+            );
+            gl.draw_arrays(Gl::TRIANGLE_STRIP, 0, 4);
+        }
     }
 }

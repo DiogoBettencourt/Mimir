@@ -65,6 +65,7 @@ pub struct Names {
     place: HtmlElement,
     marks: Vec<Mark>,
     chosen: Option<Address>,
+    only_marks: bool,
     pointed: Option<Address>,
     setting: Arc<Setting>,
     regions: Vec<Region>,
@@ -123,6 +124,7 @@ impl Names {
             place,
             marks: Vec::new(),
             chosen: None,
+            only_marks: false,
             pointed: None,
             setting: Arc::default(),
             regions: Vec::new(),
@@ -203,6 +205,12 @@ impl Names {
         self.forget();
     }
 
+    /// Whether only marked systems have names.
+    pub fn only_marks(&mut self, only: bool) {
+        self.only_marks = only;
+        self.given = None;
+    }
+
     pub fn choose(&mut self, address: Option<Address>) {
         self.chosen = address;
         self.given = None;
@@ -272,7 +280,7 @@ impl Names {
         let first = self.list.partition_point(|name| name.always);
         let (always, others) = self.list.split_at_mut(first);
         always.iter_mut().for_each(|name| put(name, &mut taken));
-        let outside = camera.eye.y.abs() > OUTSIDE;
+        let outside = camera.eye.y.abs() > OUTSIDE && !self.only_marks;
         for region in &mut self.regions {
             let spot = outside.then(|| camera.place((region.position - camera.eye).as_vec3()));
             let spot = spot.flatten().map(|middle| middle - region.size / 2.0);
@@ -292,11 +300,13 @@ impl Names {
         wanted.extend(self.chosen.map(|address| (address, true)));
         wanted.extend(self.pointed.map(|address| (address, true)));
         wanted.extend(self.marks.iter().map(|mark| (mark.address, true)));
-        // The systems that everyone knows come before those that are only bright.
-        let landmarks = self.setting.landmarks.iter();
-        wanted.extend(landmarks.filter_map(|one| Some((one.address?, false))));
-        let bright = sight.brightest(camera, shape, count, BRIGHT);
-        wanted.extend(bright.iter().map(|(address, _)| (*address, false)));
+        if !self.only_marks {
+            // The systems that everyone knows come before those that are only bright.
+            let landmarks = self.setting.landmarks.iter();
+            wanted.extend(landmarks.filter_map(|one| Some((one.address?, false))));
+            let bright = sight.brightest(camera, shape, count, BRIGHT);
+            wanted.extend(bright.iter().map(|(address, _)| (*address, false)));
+        }
 
         let mut before = std::mem::take(&mut self.list);
         for (address, always) in wanted {
