@@ -41,7 +41,7 @@ const page = await browser.newPage({
   hasTouch: true,
   reducedMotion: "reduce",
 });
-page.setDefaultTimeout(60_000);
+page.setDefaultTimeout(30_000);
 const problems = [];
 page.on("pageerror", (error) => problems.push(error.message));
 page.on("console", (message) => {

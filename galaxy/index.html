@@ -37,6 +37,7 @@ button, input {
 button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 header { position: fixed; top: 12px; left: 16px; right: 16px; display: flex; gap: 8px; justify-content: space-between; align-items: start; pointer-events: none; }
+header button { pointer-events: auto; }
 header p { margin: 0; color: var(--dim); font-size: 13px; text-align: right; text-shadow: 0 0 4px #000; font-variant-numeric: tabular-nums; }
 #scale { font-size: 20px; color: var(--ink); }
 footer { position: fixed; inset: auto 0 0; display: grid; gap: 10px; justify-items: center; padding: 0 16px calc(14px + env(safe-area-inset-bottom)); pointer-events: none; }

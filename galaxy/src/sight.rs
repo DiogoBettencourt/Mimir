@@ -49,6 +49,10 @@ pub struct Sight {
     pub reach: f32,
     /// How many stars to draw. The reach follows it.
     pub budget: u32,
+    /// How boldly the reach changes, up to 1. It halves whenever the reach turns around, because
+    /// far away a small step can bring in a whole new level of cubes, and the next one lose it.
+    boldness: f32,
+    grew: bool,
     pub batches: Vec<Batch>,
     /// The cubes in view.
     cells: Vec<Cell>,
@@ -62,6 +66,8 @@ impl Sight {
         Self {
             reach: 3.0,
             budget,
+            boldness: 1.0,
+            grew: true,
             batches: Vec::new(),
             cells: Vec::new(),
             here: Vec::new(),
@@ -138,8 +144,20 @@ impl Sight {
             return true;
         }
         let before = self.reach;
+        let grows = full < 1.0;
+        self.boldness = match grows == self.grew {
+            true => (self.boldness * 1.15).min(1.0),
+            false => self.boldness * 0.4,
+        };
+        self.grew = grows;
         let step = full.max(0.05).powf(-1.0 / 3.0).clamp(0.85, 1.08);
+        let step = 1.0 + (step - 1.0) * self.boldness;
         self.reach = (before * step).clamp(REACH.0, REACH.1);
+        if self.boldness < 0.02 && !grows {
+            // As close as it gets. The next change of the view starts over.
+            self.boldness = 1.0;
+            return true;
+        }
         (self.reach / before - 1.0).abs() < 1e-3
     }
 
@@ -362,6 +380,23 @@ mod tests {
                 assert!(sight.batches.len() < 8192);
                 distance /= 4.0;
             }
+        }
+    }
+
+    #[test]
+    fn it_comes_to_rest_with_little_room_too() {
+        let shape = Shape::new();
+        let mut pool = Pool::new(4096);
+        let mut sight = Sight::new(90_000);
+        let screen = Screen {
+            size: Vec2::new(412.0, 860.0),
+            covered: [20.0, 0.0, 60.0, 0.0],
+        };
+        let mut voyage = crate::voyage::Voyage::new(screen, true);
+        for _ in 0..120 {
+            settle(&mut sight, &voyage.camera(), &shape, &mut pool);
+            assert!(sight.batches.len() <= 4096);
+            voyage.zoom(0.9, Vec2::new(120.0, 400.0));
         }
     }
 
