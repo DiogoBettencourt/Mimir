@@ -2,12 +2,14 @@
 
 use ::galaxy::war::{Deed, Entry, NewEntry};
 use gloo_net::http::{Request, Response};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 use shared::{
     ApiError, Battle, BattleReport, Campaign, CampaignDetails, CampaignEdit, CampaignMap,
-    ErrorCode, GamePlan, JoinRequest, Joined, LoreEdit, LoreEntry, LoreSummary, NewCampaign,
-    NewInvite, NewSheet, OpenInvite, Operative, OperativeEdit, Sheet, SheetChoice, SheetDetails,
-    SheetEdit, SheetSummary, Team, TeamEdit, User, VersionSummary,
+    ErrorCode, GamePlan, JoinRequest, Joined, LibraryChange, LoreEdit, LoreEntry, LoreSummary,
+    Mission, MissionChoice, MissionSummary, NewCampaign, NewInvite, NewSheet, OpenInvite,
+    Operative, OperativeEdit, Sheet, SheetChoice, SheetDetails, SheetEdit, SheetSummary, Team,
+    TeamEdit, Terrain, User, VersionSummary,
 };
 
 /// Why a request has no result.
@@ -294,4 +296,72 @@ pub async fn edit_lore(campaign: &str, id: &str, entry: &LoreEdit) -> Result<(),
 pub async fn remove_lore(campaign: &str, id: &str) -> Result<(), Problem> {
     let address = format!("/api/campaigns/{campaign}/lore/{id}");
     send(Request::delete(&address).build()).await.map(|_| ())
+}
+
+/// The lists that belong to no campaign: what terrain the group owns, and the missions.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Library {
+    Terrain,
+    Missions,
+}
+
+impl Library {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Terrain => "terrain",
+            Self::Missions => "missions",
+        }
+    }
+}
+
+pub async fn terrain() -> Result<Vec<Terrain>, Problem> {
+    get("terrain").await
+}
+
+pub async fn missions() -> Result<Vec<MissionSummary>, Problem> {
+    get("missions").await
+}
+
+pub async fn mission(id: &str) -> Result<Mission, Problem> {
+    get(&format!("missions/{id}")).await
+}
+
+/// Adds something to a list, or saves it unless it was changed since the revision in the edit.
+pub async fn save_in<T: DeserializeOwned>(
+    library: Library,
+    id: Option<&str>,
+    edit: &impl Serialize,
+) -> Result<T, Problem> {
+    let list = library.name();
+    let request = match id {
+        Some(id) => Request::put(&format!("/api/{list}/{id}")),
+        None => Request::post(&format!("/api/{list}")),
+    };
+    read(request.json(edit)).await
+}
+
+pub async fn remove_from(library: Library, id: &str) -> Result<(), Problem> {
+    let address = format!("/api/{}/{id}", library.name());
+    send(Request::delete(&address).build()).await.map(|_| ())
+}
+
+/// The latest changes of a list.
+pub async fn changes_of(library: Library) -> Result<Vec<LibraryChange>, Problem> {
+    get(&format!("{}/changes", library.name())).await
+}
+
+pub async fn undo_in(library: Library, change: &str) -> Result<(), Problem> {
+    let address = format!("/api/{}/changes/{change}/undo", library.name());
+    send(Request::post(&address).build()).await.map(|_| ())
+}
+
+/// Chooses the mission of a next game, or takes it off.
+pub async fn choose_mission(
+    campaign: &str,
+    game: &str,
+    mission_id: Option<String>,
+) -> Result<(), Problem> {
+    let address = format!("/api/campaigns/{campaign}/next-game/{game}/mission");
+    let request = Request::put(&address).json(&MissionChoice { mission_id });
+    send(request).await.map(|_| ())
 }

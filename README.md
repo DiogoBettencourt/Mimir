@@ -4,7 +4,7 @@ Mimir is an invite-only web app for a group of friends who play Kill Team campai
 
 The games themselves are played on the tabletop. Afterwards, players record who won, which becomes part of the story and can change who holds a planet.
 
-> **Status: early prototype.** Only the 3D map in [`map3d`](map3d/README.md), the first [database tables](api/migrations), their types in [`shared`](shared/README.md), a [server](api/README.md) that handles sign-in and invite codes and can start campaigns, let players join them, edit their settings, add kill teams and operatives, fill in their stats and rules, plan the next game, record and confirm results, write and search stories, give them a place in the chronicle, and undo changes, and an [interface](web/README.md) with screens for those and a campaign's 3D map, planets, factions, kill teams, games, stories and chronicle exist so far. The other setup, deployment and backup steps below describe the planned layout. They start working as each crate lands, and should be corrected here if the code ends up different.
+> **Status: early prototype.** Only the 3D map in [`map3d`](map3d/README.md), the first [database tables](api/migrations), their types in [`shared`](shared/README.md), a [server](api/README.md) that handles sign-in and invite codes and can start campaigns, let players join them, edit their settings, add kill teams and operatives, fill in their stats and rules, list the terrain they own, build missions with it, plan the next game, record and confirm results, write and search stories, give them a place in the chronicle, and undo changes, and an [interface](web/README.md) with screens for those and a campaign's 3D map, planets, factions, kill teams, games, stories and chronicle exist so far. The other setup, deployment and backup steps below describe the planned layout. They start working as each crate lands, and should be corrected here if the code ends up different.
 
 ## What it does
 
@@ -14,7 +14,7 @@ The games themselves are played on the tabletop. Afterwards, players record who 
 - **Story:** a codex of planets, factions, characters, relics and events, plus a chronicle of battle reports and written entries. Entries can be public, or private to the author and one other player.
 - **Planet and system builder:** players design their own planets and put them together into a star system. The long-term goal is a [galaxy](galaxy/README.md) of full size, where players hold planets and systems with their kill teams.
 - **Campaign builder:** campaigns can be created without code.
-- **Mission builder:** missions for the tabletop can be created without code, with the terrain the group owns drawn as simple shapes.
+- **Mission builder:** players build missions for the tabletop without code, with the terrain the group owns drawn as simple shapes at real scale. It is for planning a game and setting up the table.
 
 Some features from the first plan, such as Renown, fog of war and the secret pool, are [to be decided](docs/spec.md#to-be-decided).
 
@@ -269,6 +269,9 @@ Mimir is open source, and everyone is welcome to suggest ideas and add features,
 | Players can choose a mission instead of the drawn one, if there is a pool | A group can play the mission it wants without restarting its campaign |
 | Only the author of a story decides who reads it, also by an undo | Otherwise the player it is shared with could show it to everyone |
 | Undo refuses if the same field was changed again | Undoing silently over someone's later edit would lose it. Undoing the later change first is always possible |
+| Terrain and missions belong to no campaign, and every player sees all of them | The same pieces are on the table in every campaign, and a good mission is worth playing again |
+| Terrain and missions have a change log of their own | The other log belongs to a campaign, and undoing a change there must not touch another one |
+| Pieces from the boxes start with made-up sizes, marked as not measured | No source gives the real sizes, and without any nobody could try a board before measuring everything |
 | Database IDs are random text | Numbers that count up would reveal how many hidden entries exist |
 | The database refuses to delete something that is still in use | Deleting related rows along with it would leave changes that the log cannot undo |
 | Wrangler manages Cloudflare | workers-rs uses it, and it can export D1 |

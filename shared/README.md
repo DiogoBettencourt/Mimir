@@ -2,7 +2,7 @@
 
 Types and rules used by [`web`](../web/README.md), [`map3d`](../map3d/README.md) and [`api`](../api/README.md).
 
-> **Status: started.** The API's error format, its health check, the reasons why signing in can fail, what the API gives about campaigns, maps, lore and changes, and the records for users, sessions, invites, guesses at invites, memberships, campaigns, factions, systems, planets, routes, lore entries, next games, battles, kill teams, operatives and their sheets exist so far, without the fields that later milestones need. The rest describes what the crate will hold.
+> **Status: started.** The API's error format, its health check, the reasons why signing in can fail, what the API gives about campaigns, maps, lore and changes, and the records for users, sessions, invites, guesses at invites, memberships, campaigns, factions, systems, planets, routes, lore entries, next games, battles, kill teams, operatives and their sheets, terrain and missions exist so far, without the fields that later milestones need. The rest describes what the crate will hold.
 
 ## What belongs here
 
@@ -24,12 +24,14 @@ Database access, network calls, interface code and rendering belong in the other
 | Team | Name, faction, the player who leads it, what it is on the tabletop, KTDash link, story, the sheet that it uses |
 | Operative | Team, name, nickname, role, story, its entry in the sheet of the team. The rest of the history follows from the battles |
 | Sheet, SheetVersion | The player who filled it in, name, revision, and its content: operatives with their stats and weapons, and the rules of the team, its operatives and its weapons |
+| Terrain | Name, count, where it is from, shape and size in hundredths of an inch, whether the size was measured |
+| Mission | Name, kind, its board with pieces, start zones and objectives, and what the players agree on |
 | System, Planet, Route | Position, seed, planet type, the faction that controls it and the kill team that took it, visibility |
-| NextGame | Planet, the two kill teams that fight, and their factions |
+| NextGame | Planet, the two kill teams that fight, and their factions, and the mission if there is one |
 | Battle | Planet, the two kill teams that fought, and their factions, which side won, story, the operatives who fought with their kills, scars and whether they fell, who reported and confirmed it, new holder of the planet |
 | LoreEntry, Event | Text, author, links, visibility, place in the chronicle, and for a relic who held it since when |
 
-Missions, pool entries and rewards such as Renown are [to be decided](../docs/spec.md#to-be-decided).
+Pool entries and rewards such as Renown are [to be decided](../docs/spec.md#to-be-decided).
 
 ## Starter map
 
@@ -52,6 +54,8 @@ Missions, pool entries and rewards such as Renown are [to be decided](../docs/sp
 - Everyone who may see a sheet can use and copy it, but only the player who filled it in changes it.
 - A rule is written once in a sheet, and all operatives or weapons that have it point to it.
 - An operative has the stats of the entry that it is linked to, or else of the one that is called like its role or its name. Its name, story and history stay its own, and no game keeps any stats.
+- A piece of terrain can only be on a board once it has a size, and a mission can use more pieces than the group owns, which gives a warning.
+- A mission keeps where its pieces are, but not their shapes. So a corrected size counts for every mission.
 - Every campaign change produces a log entry, with who made it, so any player can undo it and the map can be replayed.
 
 ## Test

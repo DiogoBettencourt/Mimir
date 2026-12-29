@@ -2,11 +2,11 @@
 
 Mimir's interface, written in Rust with [Leptos](https://leptos.dev/) and rendered in the browser. It covers everything except the 3D map, which comes from [`map3d`](../map3d/README.md).
 
-> **Status: started.** Players can sign in, start, join and edit campaigns, and invite others. A campaign shows its map in 3D, next to its pages or on a phone in a section of its own: an overview, its planets, its factions, its kill teams with their operatives, and its players. Outside a campaign, players fill in the stats and rules of their kill teams, which then show on the pages of the teams and operatives that use them. Players can plan the next game between two kill teams, which leads the overview and starts a fight on the map. Afterwards they record who won, and another player confirms it. They write stories, link them to planets, factions, kill teams, operatives and each other, choose who can read them, and search them. The chronicle tells the games and those stories that have a place in it as one history, and the page of a relic shows who held it.
+> **Status: started.** Players can sign in, start, join and edit campaigns, and invite others. A campaign shows its map in 3D, next to its pages or on a phone in a section of its own: an overview, its planets, its factions, its kill teams with their operatives, and its players. Outside a campaign, players fill in the stats and rules of their kill teams, which then show on the pages of the teams and operatives that use them. They list the terrain that the group owns and build missions with it on a board seen from above. Players can plan the next game between two kill teams, which leads the overview and starts a fight on the map. Afterwards they record who won, and another player confirms it. They write stories, link them to planets, factions, kill teams, operatives and each other, choose who can read them, and search them. The chronicle tells the games and those stories that have a place in it as one history, and the page of a relic shows who held it.
 
 ## Screens
 
-Sign-in, galaxy, map, system view, planet page, codex, chronicle, team, operative, stats and rules, battle report and campaign settings. A mission library and secret pool are [to be decided](../docs/spec.md#to-be-decided).
+Sign-in, galaxy, map, system view, planet page, codex, chronicle, team, operative, stats and rules, battle report, terrain, missions with their board, and campaign settings. A secret pool is [to be decided](../docs/spec.md#to-be-decided).
 
 ## How it is built up
 
@@ -23,6 +23,9 @@ Sign-in, galaxy, map, system view, planet page, codex, chronicle, team, operativ
 | `teams.rs` | The kill teams and their operatives: their pages, and adding and editing them |
 | `stories.rs` | The codex: the list of stories and the search, their pages, writing them, and the stories on the pages of what they are about |
 | `sheets.rs` | The sheets with the stats and rules of kill teams: the list, their pages, and earlier versions. Teams and operatives show parts of them too |
+| `terrain.rs` | The terrain that the group owns: the list, and the form for a piece with its outline. Also the latest changes of a list, with undo |
+| `missions.rs` | The missions: the list, their pages and their texts, and choosing one for the next game. `Way` keeps the way back to the campaign in the address, because these pages belong to no campaign |
+| `board.rs` | The board: drawing it to scale, and building it by touch, mouse and keyboard. Changes that are not saved stay on the device until the browser tab closes |
 | `play.rs` | The page to play from: only the own kill team of the player, to read and not to edit |
 | `sheet_form.rs` | Filling in a sheet: the forms for an operative with its weapons, and for a rule |
 | `space.rs` | The 3D map with the names on it. The page that is open decides which planet it shows |
@@ -83,7 +86,7 @@ On 29 December 2026, the app took 4,363 kB, of which 4,256 kB is WebAssembly (1,
 
 ## Test
 
-The browser test opens the [built app](#build) in Chrome, with a stand-in for the API. It checks, on a phone and a wide screen, the navigation, the map in 3D and flat, the pages of planets, factions, kill teams and operatives, planning, recording and confirming a game, the history of operatives, reading, writing and searching stories, the chronicle, who held a relic, taking and changing planets in the galaxy, finding systems and choosing stars there, importing a setting, filling in the stats and rules of a kill team, signing in and out, invite codes, campaigns, the loading, empty and error states, contrast and labels with [axe](https://github.com/dequelabs/axe-core), the keyboard focus, and that everything fits a small phone:
+The browser test opens the [built app](#build) in Chrome, with a stand-in for the API. It checks, on a phone and a wide screen, the navigation, the map in 3D and flat, the pages of planets, factions, kill teams and operatives, planning, recording and confirming a game, the history of operatives, reading, writing and searching stories, the chronicle, who held a relic, taking and changing planets in the galaxy, finding systems and choosing stars there, importing a setting, filling in the stats and rules of a kill team, listing terrain, building a board by touch, mouse and keyboard, choosing a mission, signing in and out, invite codes, campaigns, the loading, empty and error states, contrast and labels with [axe](https://github.com/dequelabs/axe-core), the keyboard focus, and that everything fits a small phone:
 
 ```sh
 cd web/browser-test

@@ -43,6 +43,7 @@ fn list(campaigns: Vec<Campaign>) -> impl IntoView {
             <A href="/new" attr:class="button main">"New campaign"</A>
             <A href="/join" attr:class="button quiet">"Join with a code"</A>
             <A href="/sheets" attr:class="button quiet">"Stats and rules"</A>
+            <A href="/missions" attr:class="button quiet">"Missions and terrain"</A>
         </div>
     }
 }

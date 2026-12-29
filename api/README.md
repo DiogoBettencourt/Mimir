@@ -53,6 +53,7 @@ Any player can do this with the codes that lead into no campaign, also with thos
 | `PATCH /api/campaigns/<id>` | Nothing. Changes the `name`, the `description` or both |
 | `PUT /api/campaigns/<id>/next-game` | Nothing. Plans the next game or changes the plan. Takes `{"planet_id":"…","team_a_id":"…","team_b_id":"…"}`, with two different kill teams |
 | `DELETE /api/campaigns/<id>/next-game` | Nothing. Calls the next game off |
+| `PUT /api/campaigns/<id>/next-game/<game>/mission` | Nothing. Chooses the mission of a next game. Takes `{"mission_id":"…"}`, or `null` for none |
 | `POST /api/campaigns/<id>/battles` | The battle. Reports a game that was played, and ends the plan for a game on that planet. Takes `{"planet_id":"…","team_a_id":"…","team_b_id":"…","outcome":"side_a","takes_planet":true,"story":"…","fighters":[{"operative_id":"…","kills":2,"fate":"taken_out","scar":"…"}]}`, where the outcome is `side_a`, `side_b` or `draw`, and a fate is `standing`, `taken_out` or `fallen`. The fighters can be left out |
 | `PUT /api/campaigns/<id>/battles/<battle>` | Nothing. Corrects a report that nobody confirmed, with the same fields |
 | `DELETE /api/campaigns/<id>/battles/<battle>` | Nothing. Removes a report that nobody confirmed |
@@ -96,6 +97,23 @@ A sheet has the stats and rules of a kind of kill team, in the words of the play
 - **Who changes it:** only its owner, because it can be in use in campaigns that others do not know about. The rule is `Sheet::can_be_changed_by` in [`shared`](../shared/src/sheet.rs). Others can use it and copy it.
 - **Where it is used:** only for teams in campaigns that its owner is in, because everyone there will see it.
 - **Undo:** the change log of a campaign has which sheet a team uses, but not what the sheet says. That has versions of its own.
+
+## Terrain and missions
+
+Both lists belong to no campaign, so every player sees and changes the same ones.
+
+| Request | What it gives |
+| --- | --- |
+| `GET /api/terrain` | Every piece that the group owns |
+| `GET /api/missions` | Every mission with its name, kind and number of pieces |
+| `GET` under `/api/terrain/<id>` and `/api/missions/<id>` | One of them, with everything it says |
+| `POST /api/terrain` and `/api/missions` | The new one. Takes `{"name":"…","content":{…}}`, with the content of a [piece](../shared/src/terrain.rs) or a [mission](../shared/src/mission.rs) |
+| `PUT` under the address of one | How it is now. Takes the same and the `revision` that the player changed. Gives the error `conflict` if there is a newer one |
+| `DELETE` under the address of one | Nothing. Refuses for a piece that a mission uses, and for a mission that a next game has |
+| `GET /api/terrain/changes` and `/api/missions/changes` | The latest 20 changes of the list, with who made them |
+| `POST` to `<change>/undo` under these | Nothing. Undoes the change, unless the same thing was changed again later. The undo is a change too |
+
+All of it is in [`library.rs`](src/library.rs), and every change goes through its `apply`, which logs it in `library_changes`. The log of a campaign only has which mission its next game has.
 
 ## Access
 

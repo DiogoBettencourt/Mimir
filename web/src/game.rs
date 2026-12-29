@@ -3,6 +3,7 @@
 use crate::api;
 use crate::campaign::Open;
 use crate::components::{Emblem, Sending};
+use crate::missions::MissionOf;
 use crate::play::mine_in;
 use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
@@ -155,6 +156,7 @@ pub fn Next(game: NextGame) -> impl IntoView {
         </p>
         <h1>{sides(open, &game)}</h1>
         <ul class="fighters">{rows.collect_view()}</ul>
+        <MissionOf game=game.id.clone() mission=game.mission_id.clone() />
         {form.problem()}
         <div class="doit">
             {plays.then(|| view! { <A href=open.address("/play") attr:class="button main">"Play this game"</A> })}
