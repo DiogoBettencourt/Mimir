@@ -3,7 +3,7 @@
 
 use web_sys::{WebGl2RenderingContext as Gl, WebGlFramebuffer, WebGlTexture};
 
-use super::gl::{Program, Value, compiles_in_parallel, cube, paint_side, write_to};
+use crate::gl::{Program, Value, compiles_in_parallel, cube, paint_side, write_to};
 use crate::{
     look::{Look, light},
     scene::Body,
