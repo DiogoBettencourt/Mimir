@@ -6,6 +6,7 @@ mod access;
 mod as_text;
 mod campaign;
 mod change;
+mod chronicle;
 mod deeds;
 mod error;
 mod game;
@@ -24,13 +25,14 @@ pub use campaign::{
     Campaign, CampaignDetails, CampaignEdit, Membership, NewCampaign, Player, Template, User,
 };
 pub use change::{Change, ChangeAction, ChangeKind, ChangeSummary};
+pub use chronicle::{Chapter, chronicle, last_game};
 pub use deeds::{Deeds, Fate, Fighter};
 pub use error::{ApiError, ErrorCode};
 pub use game::{Battle, BattleReport, GamePlan, NextGame, Outcome};
 pub use health::Health;
 pub use lore::{
-    LONGEST_LORE, LONGEST_TITLE, LinkKind, LoreEdit, LoreEntry, LoreKind, LoreLink, LoreSummary,
-    MOST_LINKS, Visibility, search_words,
+    Holding, LONGEST_LORE, LONGEST_TITLE, LinkKind, LoreEdit, LoreEntry, LoreKind, LoreLink,
+    LoreSummary, MOST_HOLDINGS, MOST_LINKS, Visibility, search_words,
 };
 pub use map::{CampaignMap, Faction, Route, System};
 pub use planet::{Planet, PlanetKind};

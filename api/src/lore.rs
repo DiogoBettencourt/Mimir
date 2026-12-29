@@ -6,7 +6,7 @@ use crate::change::{self, Step, columns};
 use crate::error::{Result, conflict, invalid};
 use crate::team::done;
 use crate::{now, secret};
-use shared::{ChangeKind, LinkKind, LoreEdit, LoreEntry, LoreLink};
+use shared::{ChangeKind, Holding, LinkKind, LoreEdit, LoreEntry, LoreLink};
 use worker::{D1Database, Request, Response};
 
 /// Reads what a player decided about an entry of `author`. Leaves out links to what is gone in the
@@ -33,6 +33,13 @@ async fn read(
         }
     }
     edit.links = member.known_links(database, &edit.links).await?;
+    let held_by = |one: &Holding| LoreLink {
+        kind: one.kind,
+        id: one.id.clone(),
+    };
+    let holders: Vec<_> = edit.holders.iter().map(held_by).collect();
+    let known = member.known_links(database, &holders).await?;
+    edit.holders.retain(|one| known.contains(&held_by(one)));
     Ok(edit)
 }
 
@@ -53,6 +60,8 @@ pub async fn add(
         visibility: edit.visibility,
         shared_with_id: edit.shared_with_id,
         links: edit.links,
+        chronicle_at: edit.chronicle_at,
+        holders: edit.holders,
         created_at: now,
         updated_at: now,
     };
@@ -90,6 +99,8 @@ pub async fn edit(
         visibility: edit.visibility,
         shared_with_id: edit.shared_with_id,
         links: merged(&whole.links, &old.links, edit.links, id),
+        chronicle_at: edit.chronicle_at,
+        holders: edit.holders,
         ..old
     };
     let step = Step::edit(ChangeKind::LoreEntry, id, row, columns(&new)?);

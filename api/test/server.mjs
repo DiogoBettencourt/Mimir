@@ -1463,7 +1463,9 @@ const write = (cookie, method, path, body) =>
   post(`/api/campaigns/ours/lore${path}`, { method, headers: { cookie }, body: body && JSON.stringify(body) });
 
 const TALE = { kind: "story", title: "The Cold Lamp", body: "It burns\nwithout heat.", visibility: "public" };
-const parsed = ({ links, ...entry }) => ({ ...entry, links: links ? JSON.parse(links) : [] });
+const parsed = ({ links, holders, ...entry }) => ({
+  ...entry, links: links ? JSON.parse(links) : [], holders: holders ? JSON.parse(holders) : [],
+});
 const loreOf = async (cookie, id) => parsed(await read(`campaigns/ours/lore/${id}`, cookie));
 
 /** Writes an entry and returns its ID. */
@@ -1579,6 +1581,38 @@ test("a link to a hidden entry gives nothing away, and survives an edit", async 
   // An entry that becomes private takes the links to it along.
   assert.equal((await retell(cookies.ansel, open, { visibility: "private" })).status, 204);
   assert.deepEqual((await loreOf(cookies.dara, id)).links, []);
+});
+
+test("an entry has a place in the chronicle, which gives nothing away about hidden ones", async () => {
+  const { cookies } = await campaigns();
+  const before = JSON.stringify(await read("campaigns/ours/lore", cookies.dara));
+  const secret = await told(cookies.ansel, { title: "Betrayal", visibility: "private", chronicle_at: 7 });
+  assert.equal(JSON.stringify(await read("campaigns/ours/lore", cookies.dara)), before);
+  const placeOf = async (cookie, id) => (await read("campaigns/ours/lore", cookie)).find((one) => one.id === id)?.chronicle_at;
+  assert.equal(await placeOf(cookies.ansel, secret), 7);
+  assert.equal(await placeOf(cookies.dara, secret), undefined);
+
+  const id = await told(cookies.ansel, { chronicle_at: 0 });
+  assert.equal(await placeOf(cookies.dara, id), 0);
+  assert.equal((await retell(cookies.dara, id, { chronicle_at: null })).status, 204);
+  assert.equal(await placeOf(cookies.ansel, id), null);
+  assert.equal((await undo((await log(cookies.ansel))[0].id, cookies.ansel)).status, 204);
+  assert.equal(await placeOf(cookies.dara, id), 0);
+  await assertError(await write(cookies.ansel, "POST", "", { ...TALE, chronicle_at: -1 }), 400, "invalid");
+});
+
+test("a relic remembers who held it", async () => {
+  const { cookies } = await campaigns();
+  const guard = (since, id = "ours-faction") => ({ kind: "faction", id, since });
+  const relic = { kind: "relic", holders: [guard(9), guard(0), guard(5, "theirs-faction"), guard(5, "gone")] };
+  const id = await told(cookies.ansel, relic);
+  assert.deepEqual((await loreOf(cookies.dara, id)).holders, [guard(0), guard(9)]);
+  assert.equal((await retell(cookies.dara, id, { holders: [guard(0)] })).status, 204);
+  assert.deepEqual((await loreOf(cookies.ansel, id)).holders, [guard(0)]);
+  assert.equal((await retell(cookies.dara, id, { kind: "story" })).status, 204);
+  assert.deepEqual((await loreOf(cookies.ansel, id)).holders, []);
+  const wrong = { ...TALE, ...relic, holders: [{ kind: "entry", id: "public", since: 0 }] };
+  await assertError(await write(cookies.ansel, "POST", "", wrong), 400, "invalid");
 });
 
 test("a search finds titles and texts, and never hidden ones", async () => {
