@@ -63,12 +63,22 @@ const PHONE: Limits = Limits {
 /// Closer to its star than this, in light years, the page shows the system itself.
 const DOORSTEP: f64 = 0.25;
 /// How far from a star a finger may be, in CSS pixels, and a mouse.
-const TOUCH: f32 = 26.0;
+const FINGER: f32 = 34.0;
+const MOUSE: f32 = 14.0;
+/// How many stars to offer when a finger could mean several, and how likely each of them has to
+/// be, compared to the most likely one.
+const OFFERED: usize = 5;
+const LIKELY: f32 = 0.6;
+/// The score of a system that everyone knows, right under the finger. The brightest others have
+/// about as much.
+const KNOWN: f32 = 9.0;
 
 enum Event {
     Ready,
     /// The player selected a system, or none.
     Selected,
+    /// A finger could mean any of these, the most likely one first. None takes the offer back.
+    Offered(Vec<Address>, Vec2),
     /// The view is so close to a star that its planets should show.
     Entered,
     /// Which star the view is at, or how far out it is, has changed.
@@ -85,6 +95,12 @@ struct App {
     voyage: Voyage,
     hand: Hand,
     names: Names,
+    /// Whether the last press came from a finger.
+    finger: bool,
+    /// Whether the page offers stars to choose from.
+    offers: bool,
+    /// Where the mouse is, until the star under it has been found.
+    mouse: Option<Vec2>,
     limits: &'static Limits,
     covered: [f32; 4],
     selected: Option<Address>,
@@ -159,6 +175,9 @@ pub fn open(place: &Element, calm: bool) -> Result<(), JsValue> {
         voyage: Voyage::new(screen, calm),
         hand: Hand::default(),
         names,
+        finger: false,
+        offers: false,
+        mouse: None,
         limits,
         covered: [0.0; 4],
         selected: None,
@@ -430,6 +449,7 @@ impl App {
             self.names.choose(address);
             self.entered = false;
             self.voyage.touch();
+            self.take_back();
             self.events.push(Event::Selected);
         }
     }
@@ -470,6 +490,9 @@ impl App {
         {
             self.voyage.settle(address);
             self.select(Some(address));
+        }
+        if !moved {
+            self.point();
         }
         let Some(renderer) = &mut self.renderer else {
             return Ok(());
@@ -549,16 +572,72 @@ impl App {
 
     fn follow(&mut self, gesture: Gesture) {
         if let Gesture::Tap(place) = gesture {
-            let camera = self.voyage.camera();
-            let marked = self.names.marked_at(&camera, place, TOUCH);
-            let picked = || self.sight.pick(&camera, &self.shape, place, TOUCH);
-            if let Some(address) = marked.or_else(picked) {
-                self.select(Some(address));
-                let distance = self.voyage.view.distance.min(ARRIVAL);
-                self.voyage.visit(address, distance);
+            let meant = self.meant(place, if self.finger { FINGER } else { MOUSE });
+            match meant[..] {
+                // A mouse has shown which one it is before.
+                [first, _, ..] if !self.finger => self.go(first),
+                [only] => self.go(only),
+                [] => {}
+                _ => {
+                    self.offers = true;
+                    self.events.push(Event::Offered(meant, place));
+                }
             }
         }
         self.voyage.follow(gesture);
+    }
+
+    fn go(&mut self, address: Address) {
+        self.select(Some(address));
+        let distance = self.voyage.view.distance.min(ARRIVAL);
+        self.voyage.visit(address, distance);
+    }
+
+    /// The systems that someone may mean who points at a place, the most likely one first.
+    fn meant(&self, place: Vec2, within: f32) -> Vec<Address> {
+        let camera = self.voyage.camera();
+        // Whoever points at a name means that system.
+        if let Some(address) = self.names.at(&camera, place) {
+            return vec![address];
+        }
+        let known = self.names.known().filter_map(|address| {
+            let offset = (position(address) - camera.eye).as_vec3();
+            let away = camera.place(offset)?.distance(place) / within;
+            (away < 1.0).then_some((address, (1.0 - away * away) * KNOWN))
+        });
+        let mut all: Vec<_> = known.collect();
+        all.extend(
+            self.sight
+                .pick(&camera, &self.shape, place, within, OFFERED),
+        );
+        all.sort_unstable_by(|one, other| other.1.total_cmp(&one.1));
+        let least = all.first().map_or(0.0, |(_, best)| best * LIKELY);
+        let mut meant = Vec::with_capacity(OFFERED);
+        for (address, score) in all {
+            if score > least && meant.len() < OFFERED && !meant.contains(&address) {
+                meant.push(address);
+            }
+        }
+        meant
+    }
+
+    /// Shows which system a click would choose.
+    fn point(&mut self) {
+        let Some(place) = self.mouse.take() else {
+            return;
+        };
+        let meant = self.meant(place, MOUSE).first().copied();
+        if self.names.point(meant) {
+            let shape = if meant.is_some() { "pointer" } else { "" };
+            let _ = self.canvas.style().set_property("cursor", shape);
+            self.voyage.touch();
+        }
+    }
+
+    fn take_back(&mut self) {
+        if std::mem::take(&mut self.offers) {
+            self.events.push(Event::Offered(Vec::new(), Vec2::ZERO));
+        }
     }
 
     fn stop_measuring(&mut self) {
@@ -578,12 +657,23 @@ impl App {
         self.on("pointerdown", move |app, event: PointerEvent| {
             // Without this, a finger that slides onto a button would get lost.
             let _ = app.canvas.set_pointer_capture(event.pointer_id());
+            app.finger = event.pointer_type() == "touch";
+            app.take_back();
             let turns = event.button() != 0 || event.shift_key() || event.ctrl_key();
             app.hand.press(id(&event), place(&event), turns);
         })?;
         self.on("pointermove", move |app, event: PointerEvent| {
             if let Some(gesture) = app.hand.slide(id(&event), place(&event)) {
                 app.follow(gesture);
+            }
+            if event.pointer_type() == "mouse" && !app.hand.is_down() {
+                app.mouse = Some(place(&event));
+            }
+        })?;
+        self.on("pointerleave", |app, _: PointerEvent| {
+            app.mouse = None;
+            if app.names.point(None) {
+                app.voyage.touch();
             }
         })?;
         self.on("pointerup", move |app, event: PointerEvent| {
@@ -599,6 +689,7 @@ impl App {
         })?;
         self.on("wheel", |app, event: WheelEvent| {
             event.prevent_default();
+            app.take_back();
             let lines = match event.delta_mode() {
                 WheelEvent::DOM_DELTA_PIXEL => event.delta_y() / 100.0,
                 _ => event.delta_y() / 3.0,
@@ -645,6 +736,19 @@ impl App {
         match event {
             Event::Ready => object([("type", "ready".into())]),
             Event::Selected => object([("type", "selected".into()), ("address", address())]),
+            Event::Offered(meant, place) => {
+                let meant: Array = meant
+                    .iter()
+                    .map(|one| one.to_string())
+                    .map(JsValue::from)
+                    .collect();
+                object([
+                    ("type", "offered".into()),
+                    ("addresses", meant.into()),
+                    ("x", place.x.into()),
+                    ("y", place.y.into()),
+                ])
+            }
             Event::Entered => object([("type", "entered".into()), ("address", address())]),
             Event::Measured(speeds) => {
                 let pass = |speed: &Speed| {

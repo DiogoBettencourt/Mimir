@@ -1922,3 +1922,41 @@ test("finds systems by name, by address and by what they are like", async () => 
   assert.equal(await page.getByLabel("Held by").inputValue(), "nobody");
   assert.deepEqual(problems, []);
 });
+
+test("shows which star a mouse points at, and lets a finger choose", async () => {
+  serveCampaign();
+  serveGalaxy();
+  await page.goto(`${address}/campaigns/war/galaxy/DBBJ-009P-P00E`);
+  await stars();
+  const sky = await page.locator(".sky.galaxy").boundingBox();
+  const offer = page.locator(".offer");
+  // Somewhere here, a finger could mean more than one star.
+  let tries = 0;
+  while (!(await offer.count())) {
+    assert.ok((tries += 1) < 40, "There was never a choice.");
+    await page.touchscreen.tap(sky.x + 40 + ((tries * 71) % 300), sky.y + 100 + ((tries * 37) % 200));
+    await page.waitForTimeout(200);
+  }
+  const link = offer.getByRole("link").nth(1);
+  const name = await link.locator("b").textContent();
+  await inspect("galaxy-offer");
+  await link.tap();
+  await heading(name, 1).waitFor();
+  assert.equal(await offer.count(), 0);
+
+  await page.setViewportSize(WIDE);
+  await page.goto(`${address}/campaigns/war/galaxy`);
+  await stars();
+  const pointed = page.locator(".galaxy-names .pointed b");
+  tries = 0;
+  while (!(await pointed.count())) {
+    assert.ok((tries += 1) < 40, "The mouse never pointed at a star.");
+    await page.mouse.move(300 + tries * 11, 420 + tries * 5);
+    await page.waitForTimeout(150);
+  }
+  const under = await pointed.textContent();
+  await page.mouse.down();
+  await page.mouse.up();
+  await heading(under, 1).waitFor();
+  assert.deepEqual(problems, []);
+});

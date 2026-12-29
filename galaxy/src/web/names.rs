@@ -17,6 +17,9 @@ const BRIGHT: f32 = 24.0;
 
 /// Pixels between two names.
 const APART: Vec2 = Vec2::new(6.0, 2.0);
+/// Pixels from a star to its name, and around a name that still belong to it.
+const BESIDE: f32 = 11.0;
+const ROOM: Vec2 = Vec2::new(4.0, 8.0);
 /// How far from the galaxy the view has to be for the names of zones, in light years.
 const OUTSIDE: f64 = 9_000.0;
 
@@ -50,6 +53,7 @@ pub struct Names {
     place: HtmlElement,
     marks: Vec<Mark>,
     chosen: Option<Address>,
+    pointed: Option<Address>,
     setting: Arc<Setting>,
     regions: Vec<Region>,
     list: Vec<Name>,
@@ -107,6 +111,7 @@ impl Names {
             place,
             marks: Vec::new(),
             chosen: None,
+            pointed: None,
             setting: Arc::default(),
             regions: Vec::new(),
             list: Vec::new(),
@@ -167,16 +172,34 @@ impl Names {
         self.given = None;
     }
 
-    /// The marked system under a finger.
-    pub fn marked_at(&self, camera: &Camera, place: Vec2, within: f32) -> Option<Address> {
-        let marks = self.marks.iter().filter_map(|mark| {
-            let offset = (position(mark.address) - camera.eye).as_vec3();
-            let away = camera.place(offset)?.distance(place);
-            (away < within).then_some((mark.address, away))
-        });
-        marks
-            .min_by(|one, other| one.1.total_cmp(&other.1))
-            .map(|(address, _)| address)
+    /// Shows the name of the system under the mouse. Returns whether it is another one than before.
+    pub fn point(&mut self, address: Option<Address>) -> bool {
+        let new = self.pointed != address;
+        if new {
+            self.pointed = address;
+            self.given = None;
+        }
+        new
+    }
+
+    /// The systems that players or everyone knows.
+    pub fn known(&self) -> impl Iterator<Item = Address> {
+        let marks = self.marks.iter().map(|mark| mark.address);
+        let landmarks = self.setting.landmarks.iter();
+        marks.chain(landmarks.filter_map(|one| one.address))
+    }
+
+    /// The system whose name is at a place.
+    pub fn at(&self, camera: &Camera, place: Vec2) -> Option<Address> {
+        let named = |name: &&Name| {
+            let offset = (name.position - camera.eye).as_vec3();
+            let spot = camera.place(offset).filter(|_| name.shown);
+            spot.is_some_and(|spot| {
+                let low = spot + Vec2::new(BESIDE, -name.size.y / 2.0) - ROOM;
+                place.cmpgt(low).all() && place.cmplt(low + name.size + 2.0 * ROOM).all()
+            })
+        };
+        self.list.iter().find(named).map(|name| name.address)
     }
 
     /// Moves the names to their stars.
@@ -190,8 +213,10 @@ impl Names {
             let offset = (name.position - camera.eye).as_vec3();
             let spot = camera.place(offset).filter(|spot| {
                 let inside = spot.cmpgt(Vec2::ZERO) & spot.cmplt(camera.screen.size);
-                let low = *spot + Vec2::new(11.0, -name.size.y / 2.0);
-                inside.all() && taken.take(low, name.size, name.always)
+                let low = *spot + Vec2::new(BESIDE, -name.size.y / 2.0);
+                // Half a name at the edge of a phone says nothing.
+                let whole = name.always || low.x + name.size.x < camera.screen.size.x;
+                inside.all() && whole && taken.take(low, name.size, name.always)
             });
             show(&name.element, spot, &mut name.shown);
         };
@@ -217,6 +242,7 @@ impl Names {
     fn give(&mut self, camera: &Camera, sight: &Sight, shape: &Shape, count: usize) {
         let mut wanted: Vec<(Address, bool)> = Vec::new();
         wanted.extend(self.chosen.map(|address| (address, true)));
+        wanted.extend(self.pointed.map(|address| (address, true)));
         wanted.extend(self.marks.iter().map(|mark| (mark.address, true)));
         // The systems that everyone knows come before those that are only bright.
         let landmarks = self.setting.landmarks.iter();
@@ -240,6 +266,11 @@ impl Names {
                 .element
                 .class_list()
                 .toggle_with_force("chosen", chosen);
+            let pointed = self.pointed == Some(address);
+            let _ = name
+                .element
+                .class_list()
+                .toggle_with_force("pointed", pointed);
             self.list.push(name);
         }
         for name in before {

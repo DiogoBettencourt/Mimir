@@ -196,32 +196,36 @@ impl Sight {
         }
     }
 
-    /// The star under a finger. Bright ones are easier to hit.
+    /// The stars under a finger, the most likely one first, each with a score. Bright ones are
+    /// easier to hit. `within` is how many CSS pixels away from it they may be.
     pub fn pick(
         &self,
         camera: &Camera,
         shape: &Shape,
         place: Vec2,
         within: f32,
-    ) -> Option<Address> {
+        count: usize,
+    ) -> Vec<(Address, f32)> {
         let ray = camera.ray(place).normalize();
         let slack = within / camera.scale();
         let near_ray = |middle: Vec3, half: f32| {
             let along = middle.dot(ray).max(0.0);
             (middle - ray * along).length() < half * 1.74 + along * slack
         };
-        let mut best = (0.0, None);
+        let mut found: Vec<(Address, f32)> = Vec::with_capacity(count + 1);
         self.visit(camera, shape, near_ray, |address, offset, strength| {
             let Some(spot) = camera.place(offset) else {
                 return;
             };
-            let away = spot.distance(place) / within;
-            let score = (1.0 - away) * (2.0 + strength.log2());
-            if away < 1.0 && score > best.0 {
-                best = (score, Some(address));
+            let score = score(spot.distance(place) / within, strength);
+            let least = found.get(count - 1).map_or(0.0, |(_, least)| *least);
+            if score > least {
+                let after = found.partition_point(|(_, one)| *one > score);
+                found.insert(after, (address, score));
+                found.truncate(count);
             }
         });
-        best.1
+        found
     }
 
     /// The brightest stars on the screen that are stronger than `least`, brightest first.
@@ -258,6 +262,12 @@ impl Sight {
         });
         found
     }
+}
+
+/// How likely it is that a finger means a star, by how far away it is, as a share of how far it may
+/// be, and by how strong it looks. 0 or less for one that is too far away.
+pub fn score(away: f32, strength: f32) -> f32 {
+    (1.0 - away * away) * (0.5 + strength.log2())
 }
 
 /// How much light a star gives for its level, up to 1.
@@ -463,7 +473,9 @@ mod tests {
             let (address, _) = brightest[0];
             let offset = (position(address) - camera.eye).as_vec3();
             let place = camera.place(offset).unwrap();
-            assert_eq!(sight.pick(&camera, &shape, place, 3.0), Some(address));
+            let picked = sight.pick(&camera, &shape, place, 3.0, 5);
+            assert_eq!(picked[0].0, address);
+            assert!(picked.is_sorted_by(|one, other| one.1 >= other.1));
         }
     }
 

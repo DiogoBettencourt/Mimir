@@ -358,7 +358,14 @@ button.all { padding: 0; border-radius: 0; }
 .galaxy-names .chosen b { transform: translate(23px, -50%); font-size: 17px; }
 .galaxy-names .zone b { transform: none; color: color-mix(in srgb, var(--by) 55%, #fff); font-size: 15px; letter-spacing: .14em; text-transform: uppercase; opacity: .9; }
 .galaxy-names .landmark b { font-weight: 700; }
+.galaxy-names .pointed:not(.chosen)::before { content: ""; position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; border: 1px solid var(--dim); border-radius: 50%; }
 .all.seek { right: var(--side); left: auto; }
+/* The stars that a finger could mean, next to it. */
+.offer { position: absolute; z-index: 3; width: 220px; border: 1px solid var(--line); background: rgb(23 21 19 / 97%); }
+.offer li + li { border-top: 1px solid var(--line); }
+.offer a { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 12px; color: inherit; text-decoration: none; }
+.offer b, .offer small { display: block; line-height: 1.3; }
+.offer small { color: var(--dim); font-size: 14px; }
 .seek-form { display: grid; gap: 14px; width: 100%; max-width: 560px; }
 .seek-form > * { width: 100%; }
 .seek-form input[type="search"] { width: 100%; }

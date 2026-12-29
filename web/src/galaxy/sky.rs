@@ -69,6 +69,9 @@ pub fn field(object: &JsValue, name: &str) -> JsValue {
 /// How long the planet designer waits before it draws a change, because each one needs new ground.
 const PAUSE: Duration = Duration::from_millis(120);
 
+/// How wide the list of stars to choose from is, in CSS pixels, as in style.css.
+const OFFER: f64 = 220.0;
+
 #[component]
 pub fn Sky(shown: Memo<bool>) -> impl IntoView {
     let open = expect_context::<Open>();
@@ -95,6 +98,8 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
         system
     });
 
+    // The stars that a finger could mean, and where it was.
+    let offered = RwSignal::new((Vec::<Address>::new(), [0.0; 2]));
     let navigate = use_navigate();
     let to = navigate.clone();
     let of_stars = window_event_listener(
@@ -116,6 +121,13 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
                         }
                         None => to(&open.address("/galaxy"), Default::default()),
                     }
+                }
+                Some("offered") => {
+                    let read = |one: JsValue| one.as_string()?.parse::<Address>().ok();
+                    let addresses = field(&detail, "addresses").unchecked_into::<js_sys::Array>();
+                    let place = ["x", "y"].map(|axis| field(&detail, axis).as_f64());
+                    let place = place.map(Option::unwrap_or_default);
+                    offered.set((addresses.iter().filter_map(read).collect(), place));
                 }
                 Some("entered") => galaxy.inside.set(true),
                 Some("failed") => problem.set(true),
@@ -447,6 +459,46 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
         request_animation_frame(measure_names);
         labels
     };
+    let offer = move || {
+        let (addresses, [x, y]) = offered.get();
+        let place = stars_place.get_untracked()?;
+        if addresses.is_empty() || inside.get() {
+            return None;
+        }
+        // On the side of the finger that has more room.
+        let (width, height) = (
+            f64::from(place.client_width()),
+            f64::from(place.client_height()),
+        );
+        let left = format!(
+            "{}px",
+            (x - OFFER / 2.0).clamp(8.0, (width - OFFER - 8.0).max(8.0))
+        );
+        let below = y < height / 2.0;
+        let top = below.then(|| format!("{}px", y + 30.0));
+        let bottom = (!below).then(|| format!("{}px", height - y + 30.0));
+        let rows = addresses.into_iter().map(|address| {
+            let about = stars.with_untracked(|stars| {
+                let about = stars.as_ref()?.describe(&address.to_string()).ok()?;
+                field(&about, "kind").as_string()
+            });
+            let holder = galaxy.war.with(|war| war.holder(address).map(str::to_owned));
+            view! {
+                <li>
+                    <leptos_router::components::A href=address_of(open, system_of(address))>
+                        <super::Flag of=holder />
+                        <span><b>{name_of(open, system_of(address))}</b><small>{about}</small></span>
+                    </leptos_router::components::A>
+                </li>
+            }
+        });
+        let rows = rows.collect_view();
+        Some(view! {
+            <div class="offer" role="group" aria-label="Which star?" style:left=left style:top=top style:bottom=bottom>
+                <ul>{rows}</ul>
+            </div>
+        })
+    };
     let leave = move |_| galaxy.inside.set(false);
     // On the page of a planet, the way back leads to the page of the system first.
     let whole =
@@ -461,6 +513,7 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
         <div class="sky galaxy" class:ready=move || stars_ready.get() && !inside.get() node_ref=stars_place></div>
         <div class="sky" class:ready=move || inside.get() && planets_ready.get() class:away=move || !inside.get() node_ref=planets_place></div>
         <div class="names" class:away=move || !inside.get() aria-hidden="true" node_ref=names>{labels}</div>
+        {offer}
         <Show when=move || !inside.get() && !galaxy.seeking.get()>
             <leptos_router::components::A href=open.address("/galaxy/search") attr:class="all seek"><Icon path=SEARCH />"Search"</leptos_router::components::A>
         </Show>
