@@ -745,9 +745,7 @@ mod tests {
             winner: Option<u8>,
         ) -> Result<(), &str> {
             // Players say so before their game, and it counts once it is confirmed.
-            if let Err(why) = self.war.can_fight(at(planet), players) {
-                return Err(why);
-            }
+            self.war.can_fight(at(planet), players)?;
             self.deed(players[0], fight(planet, players, winner))
         }
 

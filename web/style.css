@@ -342,7 +342,7 @@ button.all { padding: 0; border-radius: 0; }
 .seek-form + p { margin: 20px 0 10px; }
 .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
 .filters .choice { grid-column: 1 / -1; }
-.doit + .hint { margin-top: 14px; }
+.doit + .hint, .lead + .hint, article > ul + .hint { margin-top: 14px; }
 .zones { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 10px; }
 .zones li { display: flex; align-items: center; }
 label.button:focus-within { outline: 2px solid; outline-offset: 2px; }

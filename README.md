@@ -1,18 +1,18 @@
 # Mimir
 
-Mimir is an invite-only web app for a group of friends who play Kill Team campaigns. The games are the main focus: Mimir records them and gives them a story, with a 3D star map, a chronicle, a shared codex and the histories of the operatives who fought. It is designed to run on free hosting tiers.
+Mimir is an invite-only web app for a group of friends who play Kill Team campaigns. The games are the main focus: Mimir records them and gives them a story, with a galaxy in 3D, a chronicle, a shared codex and the histories of the operatives who fought. It is designed to run on free hosting tiers.
 
 The games themselves are played on the tabletop. Afterwards, players record who won, which becomes part of the story and can change who holds a planet.
 
-> **Status: early prototype.** Only the 3D map in [`map3d`](map3d/README.md), the first [database tables](api/migrations), their types in [`shared`](shared/README.md), a [server](api/README.md) that handles sign-in and invite codes and can start campaigns, let players join them, edit their settings, add kill teams and operatives, fill in their stats and rules, plan the next game, record and confirm results, write and search stories, give them a place in the chronicle, and undo changes, and an [interface](web/README.md) with screens for those and a campaign's 3D map, planets, factions, kill teams, games, stories and chronicle exist so far. The other setup, deployment and backup steps below describe the planned layout. They start working as each crate lands, and should be corrected here if the code ends up different.
+> **Status: early prototype.** Only the 3D views in [`galaxy`](galaxy/README.md) and [`map3d`](map3d/README.md), the first [database tables](api/migrations), their types in [`shared`](shared/README.md), a [server](api/README.md) that handles sign-in and invite codes and can start campaigns, let players join them, edit their settings, add kill teams and operatives, fill in their stats and rules, plan the next game, record and confirm results, write and search stories, give them a place in the chronicle, and undo changes, and an [interface](web/README.md) with screens for those and a campaign's galaxy in 3D, factions, kill teams, games, stories and chronicle exist so far. The other setup, deployment and backup steps below describe the planned layout. They start working as each crate lands, and should be corrected here if the code ends up different.
 
 ## What it does
 
 - **Battles:** after a game on the tabletop, one player reports what happened and another confirms it. The battle joins the chronicle, and the planet can change hands.
 - **Teams:** each operative has a history of battles, scars, kills, nicknames and rivalries, and the fallen have a memorial. Players fill in the stats and rules of their teams once, in their own words, and have them at hand in every campaign. Mimir ships none.
-- **Map:** a star system with many planets, coloured by the faction that holds them. Each planet opens its story, and a replay shows past borders.
+- **Map:** a [galaxy](galaxy/README.md) of full size, where players hold planets and star systems. Each planet opens its story, and a replay shows past borders.
 - **Story:** a codex of planets, factions, characters, relics and events, plus a chronicle of battle reports and written entries. Entries can be public, or private to the author and one other player.
-- **Planet and system builder:** players design their own planets and put them together into a star system. The long-term goal is a [galaxy](galaxy/README.md) of full size, where players hold planets and systems with their kill teams.
+- **Planet and system builder:** whoever holds a planet or a star system decides what it is like.
 - **Campaign builder:** campaigns can be created without code.
 - **Mission builder:** missions for the tabletop can be created without code, with the terrain the group owns drawn as simple shapes.
 
@@ -57,8 +57,8 @@ New accounts need an invite code, which any player can create. The very first ac
 | --- | --- | --- |
 | [`shared`](shared/README.md) | Types and rules used by the other crates | Rust |
 | [`web`](web/README.md) | Interface: every screen except the 3D view | Leptos, client-side rendered |
-| [`map3d`](map3d/README.md) | 3D star map, loaded only in a campaign | Rust and WebGL2, compiled to WebAssembly |
-| [`galaxy`](galaxy/README.md) | The galaxy, its rules and its view, loaded only when a player opens it. A proof of concept | Rust and WebGL2, compiled to WebAssembly |
+| [`map3d`](map3d/README.md) | The planets of a star system in 3D, loaded only when a player looks at them | Rust and WebGL2, compiled to WebAssembly |
+| [`galaxy`](galaxy/README.md) | The galaxy, its rules and its view, loaded only in a campaign | Rust and WebGL2, compiled to WebAssembly |
 | [`api`](api/README.md) | Sign-in, access checks, data and campaign changes | Cloudflare Workers with workers-rs |
 
 The [technical spec](docs/spec.md) describes every planned feature. Data lives in Cloudflare D1 (SQLite) and images in Cloudflare R2. One Worker serves both the API, under `/api/`, and the built web files.
@@ -232,7 +232,7 @@ Work on one milestone at a time, in order, and stop for review after each.
 | --- | --- | --- |
 | 0. 3D prototype | Three generated planets in one system can be clicked on a phone | In progress |
 | 1. Foundation | Invited users can sign in, explore the map and write lore | |
-| 2. Battles | A game played on the tabletop can be recorded, and its result changes the map and chronicle | |
+| 2. Battles | A game played on the tabletop can be recorded, and its result changes the galaxy and chronicle | |
 | 3. Operatives | Every operative has a history that their games add to | |
 | 4. Depth | Secrets, events, story arcs and recurring villains tie the games together | |
 | 5. Builders | A new campaign can be made without code | |
