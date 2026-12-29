@@ -189,19 +189,15 @@ fn open((details, lore, entries): Loaded) -> impl IntoView {
         }
     });
     // On a phone, the galaxy is only over its own pages, and over the page of a game.
-    // At the table, there is nothing on the screen but the player's own team.
-    let playing = Memo::new(move |_| path.get() == open.address("/play"));
     let in_galaxy = open.galaxy.shown;
     let shown = Memo::new(move |_| {
-        !playing.get()
-            && (!narrow.get()
-                || !open.galaxy.flat.get()
-                    && (in_galaxy.get() || open.galaxy.place.get().is_some()))
+        !narrow.get()
+            || !open.galaxy.flat.get() && (in_galaxy.get() || open.galaxy.place.get().is_some())
     });
     // Once it has started, it stays, so that it is there at once the next time.
     let started = Memo::new(move |before| before == Some(&true) || shown.get());
     view! {
-        <div class="app" class:playing=playing class:deep=in_galaxy class:seeking=open.galaxy.seeking>
+        <div class="app" class:deep=in_galaxy class:seeking=open.galaxy.seeking>
             <header class="top">
                 <A href="/" attr:class="tool" attr:aria-label="All campaigns"><Icon path=BACK /></A>
                 <A href=open.address("") exact=true attr:class="brand">

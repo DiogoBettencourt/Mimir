@@ -23,7 +23,6 @@ Sign-in, galaxy, system view, planet page, codex, chronicle, team, operative, st
 | `teams.rs` | The kill teams and their operatives: their pages, and adding and editing them |
 | `stories.rs` | The codex: the list of stories and the search, their pages, writing them, and the stories on the pages of what they are about |
 | `sheets.rs` | The sheets with the stats and rules of kill teams: the list, their pages, and earlier versions. Teams and operatives show parts of them too |
-| `play.rs` | The page to play from: only the own kill team of the player, to read and not to edit |
 | `sheet_form.rs` | Filling in a sheet: the forms for an operative with its weapons, and for a rule |
 | `map3d.rs` | What the app uses of `map3d` |
 | `galaxy.rs`, `galaxy/` | The galaxy: its pages, who holds what, what a game changes there, choosing the planet of a game, the views of the stars and of one system in `sky.rs`, the search in `search.rs`, and changing planets and systems in `build.rs`. The rules are in [`galaxy`](../galaxy/README.md) |
@@ -77,7 +76,7 @@ trunk build --release
 
 The result goes to `web/dist/`, which the API Worker serves. Each file must stay under Cloudflare's 25 MiB limit.
 
-On 29 December 2026, the app took 4,115 kB, of which 4,027 kB is WebAssembly (1,320 kB compressed with gzip). The pages of the galaxy are about 1,140 kB of that. The fonts add 94 kB and the picture 52 kB. The galaxy adds [360 kB](../galaxy/README.md#numbers), which the browser only loads in a campaign, on a phone only when a page shows it, and the planets [about 260 kB](../map3d/README.md#targets), which it only loads when a player looks at them.
+On 29 December 2026, the app took 4,011 kB, of which 3,925 kB is WebAssembly (1,286 kB compressed with gzip). The pages of the galaxy are about 1,140 kB of that. The fonts add 94 kB and the picture 52 kB. The galaxy adds [360 kB](../galaxy/README.md#numbers), which the browser only loads in a campaign, on a phone only when a page shows it, and the planets [about 260 kB](../map3d/README.md#targets), which it only loads when a player looks at them.
 
 ## Test
 
