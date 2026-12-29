@@ -21,6 +21,7 @@ Sign-in, galaxy map, system view, planet page, codex, chronicle, team, operative
 | `games.rs` | The games that were played: recording, confirming and correcting them, their pages, and the latest ones on the overview and under the map |
 | `teams.rs` | The kill teams and their operatives: their pages, and adding and editing them |
 | `sheets.rs` | The sheets with the stats and rules of kill teams: the list, their pages, and earlier versions. Teams and operatives show parts of them too |
+| `play.rs` | The page to play from: only the own kill team of the player, to read and not to edit |
 | `sheet_form.rs` | Filling in a sheet: the forms for an operative with its weapons, and for a rule |
 | `space.rs` | The 3D map with the names on it. The page that is open decides which planet it shows |
 | `chart.rs` | The flat map, for devices that cannot show the 3D map |
@@ -74,7 +75,7 @@ trunk build --release
 
 The result goes to `web/dist/`, which the API Worker serves. Each file must stay under Cloudflare's 25 MiB limit.
 
-On 28 December 2026, the app took 2,705 kB, of which 2,629 kB is WebAssembly (854 kB compressed with gzip). The fonts add 94 kB and the picture 52 kB. The 3D map adds [about 260 kB](../map3d/README.md#targets), which the browser only loads in a campaign.
+On 28 December 2026, the app took 2,831 kB, of which 2,753 kB is WebAssembly (895 kB compressed with gzip). The fonts add 94 kB and the picture 52 kB. The 3D map adds [about 260 kB](../map3d/README.md#targets), which the browser only loads in a campaign.
 
 ## Test
 
