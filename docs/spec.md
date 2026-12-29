@@ -10,7 +10,7 @@ An invite-only web app, open source under the [MIT licence](../LICENSE), for a g
 
 **The games are played on the tabletop, not in Mimir.** After a game, one player records who won and another confirms it. The result becomes part of the story and can change who holds a planet. When a new idea is a move, a choice or a cost that decides how the game goes, it does not belong here.
 
-**At the table, players use their cards and KTDash.** Mimir puts what makes it unique first: the story, the map and the histories around the games. Players can also keep the [stats and rules](#stats-and-rules) of their teams in Mimir and read them during a game. More help at the table is on hold.
+**Mimir is for before and after a game, not during it.** Players plan games, prepare missions, record results, write stories and look at the map. While they play, they should not have to look at their phones, so nothing in Mimir needs anyone to open it then.
 
 Some planned features sit between lore and gameplay. They are listed under [To be decided](#to-be-decided) and should not be built before that.
 
@@ -65,7 +65,7 @@ The most important come first.
 
 - A team belongs to a player and fights for a faction. Two teams can fight for the same one, also against each other.
 - A team that takes a planet holds it for its faction.
-- Each team can link to its KTDash roster. The link stays for now.
+- A player can add a link to the KTDash roster when adding or editing a team, as a cross-reference. It is optional, and Mimir copies nothing from KTDash.
 - Each operative has a history: battles, kills, scars, nicknames and rivalries. A battle report can say who fought and what became of them. The fallen appear on a memorial.
 
 ### Stats and rules
@@ -75,7 +75,6 @@ The most important come first.
 - Only names are needed, so a sheet can be filled in as games are played.
 - A sheet belongs to a player instead of a campaign. Teams in all of their campaigns can use it.
 - Everyone who shares a campaign with that player can read it, use it for a team there, and copy it. Only the player who filled it in changes it, because it can be in use in campaigns that the others do not know about. This is the one exception to the rule that players can edit everything they see.
-- For a game, a player opens a page to play from. It shows only their own team, to read and not to edit: the stats of each operative who is alive, the weapons, abilities and unique actions of the one they press, and the ploys and equipment. It is made for a phone at the table.
 - A sheet also opens to be read. The ways to change it show after its player chooses to edit it.
 - To save typing, a rule is written once for all operatives or weapons that have it, an operative or a weapon can start as a copy of another one, and a team can start a sheet from the roles of its operatives.
 - An operative of a team is linked to an entry of the sheet. Its name, story and history stay its own.
@@ -148,7 +147,7 @@ A [proof of concept](../galaxy/README.md) has all of this. Its [rules](../galaxy
 
 ## To be decided
 
-Most of these were planned when Mimir also ran the gameplay. Each could stay, change into something about the story, or go. The mission builder exists, and only the rest of its row is open. The last row is newer.
+Most of these were planned when Mimir also ran the gameplay. Each could stay, change into something about the story, or go. The mission builder exists, and only the rest of its row is open.
 
 | Feature | The plan so far |
 | --- | --- |
@@ -158,7 +157,6 @@ Most of these were planned when Mimir also ran the gameplay. Each could stay, ch
 | Winning | Victory conditions, standings and a winner. Campaign templates set them: Conquest, Narrative, Nemesis, Invasion, Relic crusade and Escalation |
 | Missions for the tabletop | A [secret pool](../README.md#secret-pool) of missions, twists, secret objectives and Nemesis plans that the app draws from, and a generator, next to the [mission builder](#mission-builder) |
 | Effects on tabletop games | Planets and events that change the rules of a game played there. This includes events that players write between games. [The proposal](https://github.com/DiogoBettencourt/Mimir/issues/110) is that the writer suggests an effect and another player approves it |
-| Live battle page | On hold. [An experiment](https://github.com/DiogoBettencourt/Mimir/issues/117) with a page that both players use at the table. It has the mission, both teams, wounds, the turn and the score, and only keeps what the players tell it |
 
 ## Data and rules
 
