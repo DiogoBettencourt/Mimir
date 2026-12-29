@@ -429,10 +429,7 @@ mod tests {
             name: "The Lamp".into(),
             at: Some(Vec2::new(30_000.0, -2_000.0)),
             address: None,
-            planets: vec![Known {
-                name: "Wick".into(),
-                kind: PlanetKind::Hive,
-            }],
+            planets: vec![setting_planet()],
         };
         Setting {
             name: "Test".into(),
@@ -449,6 +446,13 @@ mod tests {
                 },
             ],
             home: Some("The Lamp".into()),
+        }
+    }
+
+    fn setting_planet() -> Known {
+        Known {
+            name: "Wick".into(),
+            kind: PlanetKind::Hive,
         }
     }
 
@@ -490,6 +494,21 @@ mod tests {
             ("The Lamp", "Wick")
         );
         assert!(system.checked().is_ok());
+        for landmark in &Setting::standard().landmarks {
+            let mut setting = Setting::clone(&Setting::standard());
+            setting.landmarks = vec![Landmark {
+                planets: vec![setting_planet(); 7],
+                ..landmark.clone()
+            }];
+            let system = setting.system(landmark.address.unwrap());
+            assert_eq!(system.planets.len(), 7);
+            assert!(
+                system
+                    .planets
+                    .is_sorted_by_key(|one| (one.distance * 100.0) as i32)
+            );
+            assert!(system.checked().is_ok(), "{}", landmark.name);
+        }
     }
 
     #[test]

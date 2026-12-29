@@ -109,6 +109,13 @@ impl StarSystem {
                 *self = self.reshaped(address, self.name.clone(), &orbits);
             }
         }
+        // New planets take the free orbits, which can be further in. The names still count outwards.
+        let names: Vec<_> = self.planets.iter().map(|one| one.name.clone()).collect();
+        self.planets
+            .sort_by(|one, other| one.distance.total_cmp(&other.distance));
+        for (planet, name) in self.planets.iter_mut().zip(names) {
+            planet.name = name;
+        }
     }
 
     /// The system with another name and other orbits. With more orbits than planets, the rest gets
