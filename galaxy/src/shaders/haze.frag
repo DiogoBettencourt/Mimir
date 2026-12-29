@@ -63,9 +63,10 @@ void main() {
         clear *= exp(-size * dust * 1.9);
     }
     // Square roots keep faint light smooth in eight bits.
-    // Eyes get used to the bright middle: inside the disc, everything around them is light.
-    float inside = smoothstep(4.5, .5, abs(eye.y)) * smoothstep(45., 12., length(eye.xz));
-    vec3 seen = 1. - exp(-light * mix(.85, .3, inside));
+    // Eyes get used to the light: the closer to the disc, the more of it is around them.
+    light *= mix(1.1, .16, smoothstep(80., 1., abs(eye.y)) * smoothstep(50., 30., length(eye.xz)));
+    // Bright places level off long before they are white, and keep their colour.
+    vec3 seen = light / (1. + dot(light, vec3(.3, .5, .2)) / .2);
     // The zones of the setting lie flat in the middle of the disc, for a view from outside.
     float down = -eye.y / (abs(d.y) < 1e-4 ? 1e-4 : d.y);
     if (zoned > 0. && down > 0.) {
@@ -73,7 +74,7 @@ void main() {
         vec4 zone = texture(zones, p / 131.072 + .5);
         // A rift is stronger than anything else, and frayed.
         float torn = smoothstep(.62, 1., zone.a), frayed = texture(noise, p * .06).g + texture(noise, p * .17).r - .5;
-        float strength = min(zone.a, .6) * .3 + torn * max(frayed - .1, 0.) * .95;
+        float strength = pow(min(zone.a, .6), 1.5) * .25 + torn * max(frayed - .1, 0.) * .5;
         seen += zone.rgb * strength * zoned * smoothstep(57., 44., length(p));
     }
     o = vec4(sqrt(seen) + (shift - .5) / 255., 1.);

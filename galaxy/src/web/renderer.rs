@@ -275,11 +275,15 @@ impl Renderer {
         gl.draw_arrays(Gl::TRIANGLES, 0, 3);
 
         gl.enable(Gl::BLEND);
-        gl.blend_func(Gl::ONE, Gl::ONE);
+        // Where many stars are close together, they get closer to white, but never burn out.
+        gl.blend_func(Gl::ONE, Gl::ONE_MINUS_SRC_COLOR);
         gl.bind_texture(Gl::TEXTURE_2D, Some(&self.stars));
         gl.active_texture(Gl::TEXTURE1);
         gl.bind_texture(Gl::TEXTURE_2D, Some(&self.palette));
         self.star.choose(gl);
+        // From outside, the same number of stars shares a small part of the screen.
+        let height = (camera.eye.y.abs() / 40_000.0).min(1.0) as f32;
+        let gain = 1.0 - 0.5 * height.sqrt();
         self.star.set(gl, &view);
         self.star.set(
             gl,
@@ -288,6 +292,7 @@ impl Renderer {
                 ("palette", Value::Whole(1)),
                 ("reach", Value::One(reach)),
                 ("ratio", Value::One(ratio)),
+                ("gain", Value::One(gain)),
                 ("largest", Value::One(64.0 * ratio)),
             ],
         );

@@ -5,7 +5,7 @@ uniform highp usampler2D stars;
 uniform sampler2D palette;
 uniform vec4 lens;
 uniform vec3 ahead, side, above;
-uniform float reach, ratio, largest;
+uniform float reach, ratio, largest, gain;
 flat out vec3 colour;
 flat out float size;
 void main() {
@@ -27,7 +27,7 @@ void main() {
     float wide = 1.1 + .2 * bright + .06 * bright * bright + .0016 * bright * bright * bright * bright;
     size = min(max(wide * ratio, 1.), largest);
     float power = min(bright * .055 + bright * bright * .022, 1.2);
-    colour = texelFetch(palette, ivec2(star.g >> 24, int(block.y)), 0).rgb * power;
+    colour = texelFetch(palette, ivec2(star.g >> 24, int(block.y)), 0).rgb * power * gain;
     gl_PointSize = size;
     gl_Position = vec4((vec2(dot(p, side), dot(p, above)) * lens.xy + lens.zw * depth) / depth, 0., 1.);
 }
