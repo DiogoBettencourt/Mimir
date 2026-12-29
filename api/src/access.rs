@@ -3,8 +3,10 @@
 //! Whatever a player may not see is answered as if it did not exist, so that nobody learns that
 //! there is something to look for.
 
+use crate::change::{self, Row};
 use crate::error::{self, Result};
-use shared::{LoreEntry, LoreSummary, User};
+use shared::{ChangeKind, LoreEntry, LoreLink, LoreSummary, User, search_words};
+use worker::wasm_bindgen::JsValue;
 use worker::{D1Database, D1PreparedStatement};
 
 /// A player in a campaign. Only [`Member::find`] makes one, so code that has a `Member` can rely
@@ -14,10 +16,29 @@ pub struct Member {
     campaign_id: String,
 }
 
+/// How many letters of an entry a list shows.
+const OPENING: usize = 160;
+
 /// Which lore entries the player `?2` may see in the campaign `?1`. Every query for lore uses it,
 /// and adds its own conditions after it.
-const VISIBLE_LORE: &str = "campaign_id = ?1
-    AND (visibility = 'public' OR author_id = ?2 OR shared_with_id = ?2)";
+macro_rules! visible_lore {
+    () => {
+        "campaign_id = ?1 AND (visibility = 'public' OR author_id = ?2 OR shared_with_id = ?2)"
+    };
+}
+
+/// The links of a lore entry, without those to entries that the player may not see or that are
+/// gone. Not even their number tells that there is something hidden.
+const VISIBLE_LINKS: &str = concat!(
+    "(SELECT json_group_array(json(link.value)) FROM json_each(lore_entries.links) AS link
+      WHERE link.value ->> 'kind' <> 'entry' OR EXISTS (
+          SELECT 1 FROM lore_entries WHERE ",
+    visible_lore!(),
+    " AND lore_entries.id = link.value ->> 'id'
+      )) AS links"
+);
+
+const VISIBLE_LORE: &str = visible_lore!();
 
 impl Member {
     /// Gives the same error for a campaign of others as for one that does not exist.
@@ -46,13 +67,25 @@ impl Member {
         database.prepare(sql).bind(&[(&self.campaign_id).into()])
     }
 
-    /// The lore that the player may see, without the texts.
-    pub async fn lore(&self, database: &D1Database) -> Result<Vec<LoreSummary>> {
+    /// The lore that the player may see, without the whole texts. With a search, only entries that
+    /// have all of its words in the title or the text.
+    pub async fn lore(&self, database: &D1Database, search: &str) -> Result<Vec<LoreSummary>> {
+        let mut values: Vec<JsValue> = vec![(&self.campaign_id).into(), (&self.user_id).into()];
+        let mut found = String::new();
+        for ways in search_words(search) {
+            let ways = ways.into_iter().map(|way| {
+                values.push(way.into());
+                let way = values.len();
+                format!("instr(lower(title), ?{way}) OR instr(lower(body), ?{way})")
+            });
+            let ways: Vec<_> = ways.collect();
+            found += &format!(" AND ({})", ways.join(" OR "));
+        }
         let sql = format!(
-            "SELECT id, author_id, kind, title, visibility, updated_at FROM lore_entries
-             WHERE {VISIBLE_LORE} ORDER BY updated_at DESC, id"
+            "SELECT id, author_id, kind, title, substr(body, 1, {OPENING}) AS opening, visibility,
+                 {VISIBLE_LINKS}, updated_at
+             FROM lore_entries WHERE {VISIBLE_LORE}{found} ORDER BY updated_at DESC, id"
         );
-        let values = [(&self.campaign_id).into(), (&self.user_id).into()];
         let found = database.prepare(sql).bind(&values)?.all().await?;
         Ok(found.results()?)
     }
@@ -66,11 +99,66 @@ impl Member {
         ];
         database
             .prepare(format!(
-                "SELECT * FROM lore_entries WHERE {VISIBLE_LORE} AND id = ?3"
+                "SELECT id, campaign_id, author_id, kind, title, body, visibility, shared_with_id,
+                     {VISIBLE_LINKS}, created_at, updated_at
+                 FROM lore_entries WHERE {VISIBLE_LORE} AND id = ?3"
             ))
             .bind(&values)?
             .first(None)
             .await?
             .ok_or_else(error::not_found)
+    }
+
+    /// One lore entry as the player sees it, and its row. Only for saving it: never tell the player
+    /// about links that the row has and the entry does not.
+    pub async fn lore_entry_with_row(
+        &self,
+        database: &D1Database,
+        id: &str,
+    ) -> Result<(LoreEntry, Row)> {
+        let seen = self.lore_entry(database, id).await?;
+        let row = change::row(database, self, ChangeKind::LoreEntry, id).await?;
+        Ok((seen, row.ok_or_else(error::not_found)?))
+    }
+
+    /// Those of the links that lead to something that the player may see.
+    pub async fn known_links(
+        &self,
+        database: &D1Database,
+        links: &[LoreLink],
+    ) -> Result<Vec<LoreLink>> {
+        if links.is_empty() {
+            return Ok(Vec::new());
+        }
+        let there = |table: &str| {
+            format!(
+                "EXISTS (SELECT 1 FROM {table} WHERE campaign_id = ?1
+                     AND {table}.id = link.value ->> 'id')"
+            )
+        };
+        let sql = format!(
+            "SELECT link.value ->> 'kind' AS kind, link.value ->> 'id' AS id
+             FROM json_each(?3) AS link
+             WHERE CASE link.value ->> 'kind'
+                 WHEN 'planet' THEN {}
+                 WHEN 'faction' THEN {}
+                 WHEN 'team' THEN {}
+                 WHEN 'operative' THEN {}
+                 WHEN 'entry' THEN EXISTS (SELECT 1 FROM lore_entries
+                     WHERE {VISIBLE_LORE} AND lore_entries.id = link.value ->> 'id')
+             END ORDER BY link.key",
+            there("planets"),
+            there("factions"),
+            there("teams"),
+            there("operatives"),
+        );
+        let text = serde_json::to_string(links).map_err(worker::Error::from)?;
+        let values = [
+            (&self.campaign_id).into(),
+            (&self.user_id).into(),
+            text.into(),
+        ];
+        let found = database.prepare(sql).bind(&values)?.all().await?;
+        Ok(found.results()?)
     }
 }

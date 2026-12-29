@@ -399,12 +399,29 @@ pub async fn undo(database: &D1Database, member: &Member, id: &str) -> Result<()
         let undone = undone(entry.kind, old, new, current.clone()).ok_or_else(|| {
             error::conflict("This was changed again later. Undo the later change first.")
         })?;
+        if entry.kind == ChangeKind::LoreEntry
+            && changes_readers(member.user_id(), &current, &undone)
+        {
+            return Err(error::conflict(
+                "Only its author can undo who can read this.",
+            ));
+        }
         steps.push(Step {
             undoes: Some(entry.id),
             ..Step::new(entry.kind, &entry.thing_id, current, undone)
         });
     }
     apply(database, member, steps).await
+}
+
+/// Whether someone other than the author of a lore entry would change who can read it.
+fn changes_readers(user_id: &str, current: &Option<Row>, undone: &Option<Row>) -> bool {
+    let (Some(current), Some(undone)) = (current, undone) else {
+        return false;
+    };
+    let author = current.get("author_id").and_then(Value::as_str);
+    let changes = |name| !same(current.get(name), undone.get(name));
+    author != Some(user_id) && (changes("visibility") || changes("shared_with_id"))
 }
 
 /// What a row should become to undo the change from `old` to `new`, where no row means that it
@@ -516,7 +533,14 @@ impl Entry {
             name.as_str().map(str::to_owned)
         });
         let (action, fields) = match (&old, &new) {
-            (Some(old), Some(new)) => (ChangeAction::Edited, differences(old, new)),
+            (Some(old), Some(new)) => {
+                let mut fields = differences(old, new);
+                // Its links can lead to entries that the player may not know about.
+                if self.kind == ChangeKind::LoreEntry {
+                    fields.retain(|name| name != "links");
+                }
+                (ChangeAction::Edited, fields)
+            }
             (None, _) => (ChangeAction::Added, Vec::new()),
             (_, None) => (ChangeAction::Removed, Vec::new()),
         };
