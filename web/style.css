@@ -324,11 +324,34 @@ button.all { padding: 0; border-radius: 0; }
 .title p:last-child { margin-top: 12px; font: 500 22px/1.3 var(--serif); }
 .title a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; text-decoration-color: var(--edge); text-decoration-thickness: 1px; text-underline-offset: 6px; }
 /* The place of the battle is in the middle, so that the title of one stays above it. */
-.title.peak { margin: 3vh auto auto; animation: title .9s 1.7s cubic-bezier(.2, .7, .2, 1) both; }
-.title.peak h1 { color: color-mix(in srgb, var(--by) 35%, #fff); }
+.title.peak { margin: 3vh auto auto; animation: none; }
+/* It slams in when the ships collide. */
+.title.peak h1, .title.end h1 { animation: slam .5s 1.8s cubic-bezier(.2, .9, .3, 1) both, glow 1.6s 1.95s ease-out both; }
+.title.peak p { animation: title .6s 2.15s both; }
+.title.peak .kind { animation-delay: 1.9s; }
+.title.peak h1 { color: color-mix(in srgb, var(--by) 45%, #fff); font-weight: 600; }
+.title.end { --by: var(--ink); animation: none; }
+.title.end h1 { animation-delay: .5s, .65s; }
+.title.end > :not(h1) { animation: title .8s 1.1s both; }
+@keyframes slam { from { opacity: 0; scale: 2.6; filter: blur(14px); } 45% { opacity: 1; scale: .95; filter: none; } 70% { scale: 1.02; } }
+@keyframes glow { from { text-shadow: 0 0 18px var(--by), 0 0 70px var(--by), 0 0 140px var(--by); } }
+.film.playing .told:has(.peak) + .below { animation: thump .5s 1.8s linear both; }
+@keyframes thump { 0%, 100% { translate: 0; } 15% { translate: -5px 7px; } 35% { translate: 4px -5px; } 55% { translate: -3px 3px; } 78% { translate: 2px -1px; } }
 .film:not(.playing) .title { animation-delay: 0s; }
 @keyframes title { from { opacity: 0; letter-spacing: .06em; filter: blur(10px); translate: 0 14px; } }
 .title.end { display: flex; flex: 1; flex-direction: column; align-items: center; margin: 3vh auto 0; }
+/* Among planets: a flash in the middle of the view, where the planet is, and rings that run out. */
+.blast { --size: 70vmin; --hit: 1.5s; position: absolute; left: calc(50% - 30px); top: calc(50% - 54px); pointer-events: none; }
+.blast.big { --size: 150vmin; --hit: 1.8s; }
+.blast > * { position: absolute; left: calc(var(--size) / -2); top: calc(var(--size) / -2); width: var(--size); height: var(--size); border-radius: 50%; opacity: 0; mix-blend-mode: screen; }
+.blast b { background: radial-gradient(closest-side, #fff, color-mix(in srgb, var(--by) 70%, #fff) 18%, color-mix(in srgb, var(--by) 35%, transparent) 45%, transparent); animation: flash 1.1s var(--hit) ease-out; }
+.blast i { background: radial-gradient(closest-side, transparent 80%, color-mix(in srgb, var(--by) 55%, #fff) 92%, transparent); animation: run 1.3s var(--hit) cubic-bezier(.1, .7, .3, 1); }
+.blast i + i { animation-delay: calc(var(--hit) + .18s); }
+@keyframes flash { from { opacity: 1; scale: .25; } 12% { opacity: 1; scale: .8; } to { opacity: 0; scale: 1; } }
+@keyframes run { from { opacity: 1; transform: scaleY(.55) scale(.05); } to { opacity: 0; transform: scaleY(.55); } }
+.app:has(.blast.big) .sky { animation: thump .5s 1.8s linear; }
+.app:has(.blast.big.odd) .sky { animation-name: thump-again; }
+@keyframes thump-again { 0%, 100% { translate: 0; } 15% { translate: 5px 7px; } 35% { translate: -4px -5px; } 55% { translate: 3px 3px; } 78% { translate: -2px -1px; } }
 .end ul { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px 44px; margin-top: auto; }
 .end li { display: grid; }
 .end li b { font: 500 26px/1.2 var(--serif); }
@@ -388,6 +411,7 @@ input[type="range"] { padding: 0; accent-color: var(--ink); }
   .deep .space { height: calc(56dvh + 56px); }
   .app:has(.film) .space { height: calc(100dvh - var(--nav)); }
   .app:has(.film) .read { position: absolute; inset: 56px 0 var(--nav); }
+  .blast { left: calc(50% - 15px); top: calc(50% - 78px); }
   .title h1 { font-size: clamp(38px, 12vw, 60px); }
   .title p:last-child { font-size: 19px; }
   .line { font-size: 20px; }

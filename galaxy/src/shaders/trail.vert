@@ -1,9 +1,13 @@
-// Ships on their way to a battle: a ribbon along an arc above the disc.
-uniform vec3 from, to;
+// One ship on its way to a battle: a ribbon along an arc above the disc. The ships of a fleet fly
+// `aside` of each other, and close in at the end.
+uniform vec3 from, to, aside;
 uniform float lift, head, tail, ratio;
 uniform vec2 wide;
 out vec2 q;
-vec4 at(float s) { return seen(mix(from, to, s) + vec3(0., lift * 4. * s * (1. - s), 0.)); }
+vec4 at(float s) {
+    vec3 arc = mix(from, to, s) + vec3(0., lift * 4. * s * (1. - s), 0.);
+    return seen(arc + aside * (.12 + 3. * s * (1. - s)));
+}
 void main() {
     float share = float(gl_VertexID >> 1) / 40.;
     q = vec2(share, float(gl_VertexID & 1) * 2. - 1.);

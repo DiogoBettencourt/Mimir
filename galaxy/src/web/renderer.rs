@@ -18,7 +18,7 @@ use crate::{
     sight::{Batch, Sight},
 };
 
-use super::film::{APPROACH, Film};
+use super::film::{APPROACH, Battle, Film};
 
 const FULL: &str = "The graphics chip is out of memory.";
 /// Numbers in a batch.
@@ -266,7 +266,9 @@ impl Renderer {
             ("above", Value::Three(camera.up)),
         ];
         // In the replay, the galaxy is the dark stage for the colours.
-        let dim = if film.is_some() { 0.5 } else { 1.0 };
+        let dim = film
+            .as_ref()
+            .map_or(1.0, |film| 0.5 * (1.0 - film.shock().dark));
         let small = (width.div_ceil(3) as i32, height.div_ceil(3) as i32);
         self.paint_haze(camera, &view, small, steps)?;
 
@@ -331,7 +333,7 @@ impl Renderer {
         {
             film.fresh = false;
             gl.bind_vertex_array(Some(&self.empty));
-            stage.battle(gl, camera, &pass, film);
+            stage.battles(gl, camera, &pass, film, &self.noise);
         }
         gl.bind_vertex_array(None);
         Ok(())
@@ -485,10 +487,10 @@ impl Stage {
         let ground = &film.ground;
         let eye = ground.spot(camera.eye).as_vec2();
         let high = ((camera.eye.y - ground.height) / ground.width) as f32;
-        let centre = film
-            .battle
-            .as_ref()
-            .map(|one| ground.spot(one.place).as_vec2());
+        let battle = film.battle.as_ref();
+        let centre = battle.map(|one| ground.spot(one.place).as_vec2());
+        let colour = battle.map(|one| one.colours[0]);
+        let shock = film.shock();
         self.land.choose(gl);
         self.land.set(gl, view);
         self.land.set(
@@ -501,7 +503,11 @@ impl Stage {
                 ("centre", Value::Two(centre.unwrap_or_default())),
                 ("wave", Value::One(film.wave())),
                 ("time", Value::One(film.clock as f32)),
-                ("strength", Value::One(1.0)),
+                ("ring", Value::One(shock.ring)),
+                ("heat", Value::One(shock.heat)),
+                ("flash", Value::One(shock.flash)),
+                ("pulse", Value::One(film.pulse())),
+                ("colour", Value::Three(colour.unwrap_or_default())),
             ],
         );
         gl.draw_arrays(Gl::TRIANGLES, 0, 3);
@@ -509,51 +515,85 @@ impl Stage {
     }
 
     /// The ships of both sides, and then their battle, in front of the stars.
-    fn battle(&self, gl: &Gl, camera: &Camera, view: &[(&str, Value)], film: &Film) {
-        let Some(battle) = &film.battle else { return };
-        let age = (film.clock - battle.hit) as f32;
-        let place = (battle.place - camera.eye).as_vec3();
+    fn battles(
+        &self,
+        gl: &Gl,
+        camera: &Camera,
+        view: &[(&str, Value)],
+        film: &Film,
+        noise: &WebGlTexture,
+    ) {
         let size = camera.screen.size;
-        if age < 0.35 {
-            let head = 1.0 + age / APPROACH as f32;
+        let age = |battle: &Battle| (film.clock - battle.hit) as f32;
+        if let Some(battle) = &film.battle
+            && age(battle) < 0.35
+        {
             self.trail.choose(gl);
             self.trail.set(gl, view);
-            for (from, colour) in battle.from.iter().zip(battle.colours) {
-                let away = (*from - battle.place).length() as f32;
-                self.trail.set(
-                    gl,
-                    &[
-                        ("from", Value::Three((*from - camera.eye).as_vec3())),
-                        ("to", Value::Three(place)),
-                        ("lift", Value::One(away * 0.16)),
-                        ("head", Value::One(head.clamp(0.0, 1.0))),
-                        ("tail", Value::One(0.55 * (1.0 - age.max(0.0) / 0.35))),
-                        ("ratio", Value::One(size.x / size.y)),
-                        ("wide", Value::Two(Vec2::splat(9.0 / size.y))),
-                        ("colour", Value::Three(colour)),
-                        ("force", Value::One(0.6 + 0.4 * battle.force)),
-                    ],
-                );
-                gl.draw_arrays(Gl::TRIANGLE_STRIP, 0, 82);
-            }
+            self.fleets(gl, camera, battle, age(battle));
         }
-        if (0.0..3.4).contains(&age) {
-            let wide = size.min_element() * (0.22 + 0.28 * battle.force);
-            self.strike.choose(gl);
-            self.strike.set(gl, view);
+        self.strike.choose(gl);
+        self.strike.set(gl, view);
+        gl.active_texture(Gl::TEXTURE0);
+        gl.bind_texture(Gl::TEXTURE_2D, Some(noise));
+        self.strike.set(gl, &[("noise", Value::Whole(0))]);
+        let there = film.strikes().filter(|one| (-0.8..2.6).contains(&age(one)));
+        for battle in there {
+            let place = (battle.place - camera.eye).as_vec3();
+            // From where the winner comes, as it looks from here.
+            let from = (battle.from[0] - battle.place).as_vec3();
+            let way = -Vec2::new(from.dot(camera.right), from.dot(camera.up));
+            let wide = size.min_element() * (0.2 + 0.62 * battle.force * battle.force);
             self.strike.set(
                 gl,
                 &[
                     ("place", Value::Three(place)),
                     ("size", Value::Two(Vec2::splat(wide * 2.0) / size)),
-                    ("age", Value::One(age)),
+                    ("age", Value::One(age(battle))),
                     ("tilt", Value::One((-camera.ahead.y).clamp(0.2, 1.0))),
-                    ("force", Value::One(0.55 + 0.45 * battle.force)),
+                    ("force", Value::One(battle.force)),
+                    ("way", Value::Two(way.try_normalize().unwrap_or(Vec2::X))),
                     ("winner", Value::Three(battle.colours[0])),
                     ("loser", Value::Three(battle.colours[1])),
                 ],
             );
-            gl.draw_arrays(Gl::TRIANGLE_STRIP, 0, 4);
+            // In the finale, nobody shoots.
+            if age(battle) >= 0.0 || film.battle.is_some() {
+                gl.draw_arrays(Gl::TRIANGLE_STRIP, 0, 4);
+            }
+        }
+    }
+
+    fn fleets(&self, gl: &Gl, camera: &Camera, battle: &Battle, age: f32) {
+        let size = camera.screen.size;
+        let place = (battle.place - camera.eye).as_vec3();
+        let ships = 3 + (battle.force * 5.0) as usize;
+        for (from, colour) in battle.from.iter().zip(battle.colours) {
+            let way = (battle.place - *from).as_vec3();
+            let across = way.cross(Vec3::Y) * 0.11;
+            for ship in 0..ships {
+                // The first one is in the middle, and the others follow on both sides.
+                let row = ship.div_ceil(2) as f32;
+                let side = if ship % 2 == 0 { row } else { -row };
+                let head = 1.0 + (age + 0.12 - 0.04 * row) / APPROACH as f32;
+                let first = if ship == 0 { 1.0 } else { 0.6 };
+                self.trail.set(
+                    gl,
+                    &[
+                        ("from", Value::Three((*from - camera.eye).as_vec3())),
+                        ("to", Value::Three(place)),
+                        ("aside", Value::Three(across * side)),
+                        ("lift", Value::One(way.length() * (0.16 + 0.02 * side))),
+                        ("head", Value::One(head.clamp(0.0, 1.0))),
+                        ("tail", Value::One(0.5 * (1.0 - age.max(0.0) / 0.35))),
+                        ("ratio", Value::One(size.x / size.y)),
+                        ("wide", Value::Two(Vec2::splat(11.0 * first / size.y))),
+                        ("colour", Value::Three(colour)),
+                        ("force", Value::One((0.6 + 0.4 * battle.force) * first)),
+                    ],
+                );
+                gl.draw_arrays(Gl::TRIANGLE_STRIP, 0, 82);
+            }
         }
     }
 }

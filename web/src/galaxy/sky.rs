@@ -8,7 +8,7 @@ pub use crate::map3d::field;
 use crate::map3d::{Map3d, load_map, wants_calm};
 use ::galaxy::address::Address;
 use ::galaxy::place::Place;
-use ::galaxy::replay::{Moment, battlefields, turns};
+use ::galaxy::replay::{Moment, Turn, battlefields, turns};
 use ::galaxy::setting::Setting;
 use ::galaxy::war::{Deed, Fought};
 use js_sys::Reflect;
@@ -447,16 +447,18 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
                 return;
             };
             let fought = &war.games[game];
-            let turns = turning.with(|turning| turning[game].is_some());
-            let force = match (turns, fought.taken) {
-                (true, _) => 1.0,
-                (false, true) => 0.6,
-                (false, false) => 0.35,
+            let turn = turning.with(|turning| turning[game].clone());
+            let close = turn.is_some();
+            let force = match turn {
+                Some(Turn::Falls(_) | Turn::Out(_)) => 1.0,
+                Some(_) => 0.85,
+                _ if fought.taken => 0.5,
+                _ => 0.3,
             };
             let winner = usize::from(fought.winner.unwrap_or_default());
             let [winner, loser] = [winner, 1 - winner].map(|side| of(&fought.sides[side].player));
             let system = fought.place.system.to_string();
-            let _ = stars.act(&held.join(" "), &system, winner, loser, turns, force);
+            let _ = stars.act(&held.join(" "), &system, winner, loser, close, force);
         });
     });
     Effect::new(move |_| {

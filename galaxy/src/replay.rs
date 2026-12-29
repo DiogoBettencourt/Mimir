@@ -81,6 +81,8 @@ pub enum Turn {
     Out(String),
     /// The winner took a planet back that they had lost.
     Back,
+    /// Nothing of this, but it was the last game so far.
+    Latest,
 }
 
 /// With fewer planets than this, it means little to have as many as someone else.
@@ -89,7 +91,11 @@ const LEVEL: usize = 3;
 /// For each game, whether it was a turning point.
 pub fn turns(games: &[Fought]) -> Vec<Option<Turn>> {
     let mut past = Past::default();
-    games.iter().map(|game| past.turn(game)).collect()
+    let mut turns: Vec<_> = games.iter().map(|game| past.turn(game)).collect();
+    if let [_, .., last] = &mut turns[..] {
+        last.get_or_insert(Turn::Latest);
+    }
+    turns
 }
 
 /// What the games so far say about the next one.
@@ -346,6 +352,7 @@ mod tests {
         };
         assert_eq!(most_taken(&war.games), Some((first, 3)));
         assert_eq!(most_fought(&war.games), Some((home, 11)));
+        assert_eq!(turns(&war.games[..3])[2], Some(Turn::Latest));
         assert!(turns(&[]).is_empty() && most_fought(&[]).is_none());
     }
 

@@ -601,7 +601,13 @@ impl App {
             return Ok(());
         }
 
-        let camera = self.voyage.camera();
+        let mut camera = self.voyage.camera();
+        if let Some(film) = &self.film {
+            let shock = film.shock();
+            let distance = self.voyage.view.distance;
+            let thrown = (camera.right * shock.thrown.x + camera.up * shock.thrown.y).as_dvec3();
+            camera.eye += camera.ahead.as_dvec3() * distance * shock.closer + thrown * distance;
+        }
         // The first picture shows everything at once.
         let allowance = match self.drawn {
             true => self.limits.allowance,

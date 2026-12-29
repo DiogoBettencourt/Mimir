@@ -1,6 +1,6 @@
 //! What the replay adds to the galaxy: the land of the players, and the battle that shows.
 
-use glam::{DVec3, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 
 use crate::{
     address::Address,
@@ -13,6 +13,10 @@ use crate::{
 /// Seconds that the ships of both sides fly, and until nothing of a battle moves any more.
 pub const APPROACH: f64 = 0.9;
 const AFTER: f64 = 3.4;
+/// Seconds between two systems that light up at the end, and how many do. Never fast enough to
+/// flicker.
+const BETWEEN: f64 = 0.4;
+const SALUTES: usize = 7;
 
 /// Two sides who meet at a system.
 pub struct Battle {
@@ -26,6 +30,23 @@ pub struct Battle {
     pub force: f32,
 }
 
+/// What the moment of a battle does to the whole picture.
+#[derive(Default)]
+pub struct Shock {
+    /// How far the view is thrown aside and up, in heights of the screen, and how much closer it is.
+    pub thrown: Vec2,
+    pub closer: f64,
+    /// How dark the galaxy gets just before.
+    pub dark: f32,
+    pub flash: f32,
+    /// How far the ring across the galaxy is, in widths of the map, and how hot new land still is.
+    pub ring: f32,
+    pub heat: f32,
+}
+
+/// From this force on, a battle is a turning point and shakes everything.
+const TURNS: f32 = 0.7;
+
 pub struct Film {
     pub systems: Vec<Address>,
     pub ground: Ground,
@@ -38,6 +59,9 @@ pub struct Film {
     pub now: Vec<u8>,
     pub fresh: bool,
     pub battle: Option<Battle>,
+    /// The last picture of the war: the land of everyone lights up once more, one system after the
+    /// other.
+    pub finale: Vec<Battle>,
     pub clock: f64,
     /// Where the view is, to leave it alone while that stays the same.
     pub shot: Option<Option<Address>>,
@@ -68,6 +92,7 @@ impl Film {
             now: empty,
             fresh: true,
             battle: None,
+            finale: Vec::new(),
             clock: 0.0,
             shot: None,
         })
@@ -114,7 +139,75 @@ impl Film {
                 force,
             }
         });
+        self.finale.clear();
+        if self.battle.is_none() {
+            for land in &lands {
+                if self.finale.iter().all(|one| one.place != land.place) {
+                    let hit = self.clock + 1.2 + BETWEEN * self.finale.len() as f64;
+                    self.finale.push(Battle {
+                        place: land.place,
+                        from: [land.place; 2],
+                        colours: [self.colours[land.player % COLOURS]; 2],
+                        hit,
+                        force: 0.4,
+                    });
+                }
+            }
+            self.finale.truncate(SALUTES);
+        }
         self.lands = lands;
+    }
+
+    /// Everything that explodes, or is about to.
+    pub fn strikes(&self) -> impl Iterator<Item = &Battle> {
+        self.battle.iter().chain(&self.finale)
+    }
+
+    pub fn shock(&self) -> Shock {
+        let Some(battle) = &self.battle else {
+            return Shock::default();
+        };
+        let age = (self.clock - battle.hit) as f32;
+        let force = battle.force;
+        let turns = force > TURNS;
+        if age < 0.0 {
+            // The view leans in, and the galaxy holds its breath.
+            let near = (1.0 + age / 0.7).clamp(0.0, 1.0);
+            return Shock {
+                closer: f64::from(0.13 * force * near * near),
+                dark: if turns { 0.75 * near } else { 0.0 },
+                ..Shock::default()
+            };
+        }
+        let shakes = 0.03 * force * force * (-age * 4.2).exp();
+        let swing = |fast: f32, slow: f32| (age * fast).sin() * 0.65 + (age * slow).sin() * 0.35;
+        Shock {
+            thrown: Vec2::new(swing(83.0, 47.0), swing(71.0, 101.0)) * shakes,
+            closer: f64::from(0.13 * force * (-age * 1.5).exp()),
+            dark: if turns {
+                0.75 * (-age * 5.0).exp()
+            } else {
+                0.0
+            },
+            flash: if turns {
+                0.34 * force * (-age * 6.0).exp()
+            } else {
+                0.0
+            },
+            ring: age * 0.5,
+            heat: force * (-age * 0.9).exp(),
+        }
+    }
+
+    /// How brightly all land glows at the end.
+    pub fn pulse(&self) -> f32 {
+        let last = self.finale.last().map_or(f64::MAX, |one| one.hit);
+        let age = (self.clock - last) as f32;
+        if age < 0.0 {
+            0.0
+        } else {
+            (-age * 0.8).exp() * (age * 5.0).min(1.0)
+        }
     }
 
     /// Where a player comes from to fight at a place: the closest land that they held until then,
@@ -140,9 +233,7 @@ impl Film {
 
     /// Whether something still moves.
     pub fn is_busy(&self) -> bool {
-        self.battle
-            .as_ref()
-            .is_some_and(|one| self.clock < one.hit + AFTER)
+        self.strikes().any(|one| self.clock < one.hit + AFTER)
     }
 
     /// How far the new colours have come, in widths of the map.

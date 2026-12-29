@@ -2202,6 +2202,7 @@ test("the war plays back game by game, and shows who held what then", async () =
   await heading("You are driven out", 1).waitFor();
   assert.equal(await slider().inputValue(), "4");
   await slider().press("ArrowRight");
+  await heading("The latest battle", 1).waitFor();
   await event().getByText("A draw over").waitFor();
   await page.getByRole("button", { name: "One game on" }).tap();
   await heading("Bram leads the war", 1).waitFor();

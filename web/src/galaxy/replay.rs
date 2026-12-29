@@ -186,14 +186,30 @@ fn Player() -> impl IntoView {
         });
         marks.collect_view()
     };
+    // Everything is new for each game, because what stays would not move again.
+    let shown = move || [now.with(|now| format!("{} {} {now:?}", step.get(), ended.get()))];
+    // The view of the planets does not know which game shows, so the blast lies over it.
+    let blast = move || {
+        let among_planets = open.galaxy.place.with(Option::is_some);
+        let (fought, turn) = now.get().filter(|_| among_planets)?;
+        let by = fought
+            .winner()
+            .map_or("var(--ink)", |winner| colour(open, &winner.player));
+        // The view only shakes again when the name of its movement changes.
+        let odd = step.get() % 2 == 1;
+        Some(view! {
+            <div class="blast" class:big=turn.is_some() class:odd=odd style:--by=by aria-hidden="true"><b></b><i></i><i></i></div>
+        })
+    };
     view! {
         <div class="film" class:playing=playing>
+            <For each=shown key=|shown| shown.clone() children=move |_| untrack(blast) />
             <div class="told" aria-live=move || if playing.get() { "off" } else { "polite" }>
-                {move || match now.get() {
+                <For each=shown key=|shown| shown.clone() children=move |_| match now.get_untracked() {
                     Some((fought, turn)) => told(open, &fought, turn).into_any(),
-                    None if ended.get() => view! { <Ending /> }.into_any(),
+                    None if ended.get_untracked() => view! { <Ending /> }.into_any(),
                     None => view! { <Opening /> }.into_any(),
-                }}
+                } />
             </div>
             <div class="below">
                 <Power />
@@ -365,14 +381,20 @@ fn told(open: Open, fought: &Fought, turn: Option<Turn>) -> impl IntoView + use<
             let is = does(open, old, "are", "is");
             (format!("{is} driven out"), taken)
         }
+        Turn::Latest => ("The latest battle".to_owned(), own.clone()),
         Turn::Back => {
             let place = name_of(open, fought.place);
             let returns = does(open, &by, "return", "returns");
             (format!("{returns} to {place}"), taken)
         }
     };
+    // Nobody wins a draw.
+    let by = match by.is_empty() {
+        true => "var(--ink)",
+        false => colour(open, &by),
+    };
     view! {
-        <div class="title peak" style:--by=colour(open, &by)>
+        <div class="title peak" style:--by=by>
             <p class="kind">{day}</p>
             <h1>{title}</h1>
             <p><A href=href>{about}</A></p>
