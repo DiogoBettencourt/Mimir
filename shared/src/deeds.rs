@@ -80,27 +80,6 @@ impl<'a> Deeds<'a> {
     }
 }
 
-/// Keeps a list as text in one column, and an empty one as nothing.
-pub(crate) mod as_text {
-    use super::Fighter;
-    use serde::{Deserialize, Deserializer, Serialize, Serializer, de, ser};
-
-    pub fn serialize<S: Serializer>(fighters: &[Fighter], to: S) -> Result<S::Ok, S::Error> {
-        let text = match fighters.is_empty() {
-            true => None,
-            false => Some(serde_json::to_string(fighters).map_err(ser::Error::custom)?),
-        };
-        text.serialize(to)
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<Fighter>, D::Error> {
-        match Option::<String>::deserialize(from)? {
-            None => Ok(Vec::new()),
-            Some(text) => serde_json::from_str(&text).map_err(de::Error::custom),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

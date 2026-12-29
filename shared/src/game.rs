@@ -51,7 +51,7 @@ pub struct Battle {
     pub new_holder_id: Option<String>,
     pub story: String,
     /// The operatives who fought. Empty if nobody wrote it down.
-    #[serde(default, with = "deeds::as_text")]
+    #[serde(default, with = "crate::as_text")]
     pub fighters: Vec<Fighter>,
     /// Who reported it, or corrected the report last.
     pub reported_by_id: String,

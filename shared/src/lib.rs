@@ -3,6 +3,7 @@
 //! The records have the same fields as the database tables in `api/migrations`.
 
 mod access;
+mod as_text;
 mod campaign;
 mod change;
 mod deeds;
@@ -27,7 +28,10 @@ pub use deeds::{Deeds, Fate, Fighter};
 pub use error::{ApiError, ErrorCode};
 pub use game::{Battle, BattleReport, GamePlan, NextGame, Outcome};
 pub use health::Health;
-pub use lore::{LoreEntry, LoreKind, LoreSummary, Visibility};
+pub use lore::{
+    LONGEST_LORE, LONGEST_TITLE, LinkKind, LoreEdit, LoreEntry, LoreKind, LoreLink, LoreSummary,
+    MOST_LINKS, Visibility, search_words,
+};
 pub use map::{CampaignMap, Faction, Route, System};
 pub use planet::{Planet, PlanetKind};
 pub use sheet::{

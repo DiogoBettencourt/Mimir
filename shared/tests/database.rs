@@ -132,6 +132,10 @@ fn entry() -> LoreEntry {
         body: "It burns without heat.".into(),
         visibility: Visibility::Private,
         shared_with_id: Some("friend".into()),
+        links: vec![LoreLink {
+            kind: LinkKind::Planet,
+            id: "planet".into(),
+        }],
         created_at: 1_798_000_000,
         updated_at: 1_798_000_001,
     }
