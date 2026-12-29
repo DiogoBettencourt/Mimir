@@ -29,9 +29,11 @@ pub struct Battle {
 pub struct Film {
     pub systems: Vec<Address>,
     pub ground: Ground,
+    places: Vec<DVec3>,
     colours: [Vec3; COLOURS],
     lands: Vec<Land>,
-    /// The pictures of the land before and after the battle, until the renderer has taken them.
+    /// The pictures of the land before and after the battle, until the renderer has taken them,
+    /// which has to wait for its programs the first time.
     pub was: Vec<u8>,
     pub now: Vec<u8>,
     pub fresh: bool,
@@ -55,10 +57,11 @@ impl Film {
         for (one, text) in list.iter_mut().zip(colours.split(' ')) {
             *one = Vec3::from_array(colour(text)?.map(|part| f32::from(part) / 255.0));
         }
-        let empty = ground.paint(&[], &list);
+        let empty = ground.paint(&[], &places, &list);
         Some(Self {
             systems,
             ground,
+            places,
             colours: list,
             lands: Vec::new(),
             was: empty.clone(),
@@ -71,7 +74,7 @@ impl Film {
     }
 
     /// Goes on with who holds what now, as a list of planets with the numbers of their holders,
-    /// such as `DBBJ-009P-P00E.1=0`, and with the battle that led to it: its system, and the
+    /// such as `DBBJ-009P-P00E.1=0`, and of whole systems, such as `DBBJ-009P-P00E=0`, and with the battle that led to it: its system, and the
     /// numbers of the winner and the other side.
     pub fn go(&mut self, held: &str, battle: Option<(Address, [usize; 2], f32)>, wait: f64) {
         let mut lands: Vec<Land> = Vec::new();
@@ -82,18 +85,23 @@ impl Film {
             let (Ok(place), Ok(player)) = (place.parse::<Place>(), player.parse()) else {
                 continue;
             };
+            // The system itself stands for all of it.
+            let (whole, count) = (place.planet.is_none(), f32::from(place.planet.is_some()));
             let place = position(place.system);
             let same = |land: &&mut Land| land.place == place && land.player == player;
             match lands.iter_mut().find(same) {
-                Some(land) => land.planets += 1.0,
+                Some(land) => {
+                    (land.whole, land.planets) = (land.whole || whole, land.planets + count)
+                }
                 None => lands.push(Land {
                     place,
                     player,
-                    planets: 1.0,
+                    planets: count,
+                    whole,
                 }),
             }
         }
-        let now = self.ground.paint(&lands, &self.colours);
+        let now = self.ground.paint(&lands, &self.places, &self.colours);
         self.was = std::mem::replace(&mut self.now, now);
         self.fresh = true;
         self.battle = battle.map(|(system, sides, force)| {
@@ -119,7 +127,7 @@ impl Film {
         closest.map_or_else(
             || {
                 let turn = player as f64 * 2.4 + place.x;
-                place + DVec3::new(turn.cos(), 0.0, turn.sin()) * self.ground.reach * 2.5
+                place + DVec3::new(turn.cos(), 0.0, turn.sin()) * self.ground.reach * 9.0
             },
             |land| land.place,
         )
@@ -141,6 +149,6 @@ impl Film {
     pub fn wave(&self) -> f32 {
         let hit = self.battle.as_ref().map_or(f64::MIN, |one| one.hit);
         let age = (self.clock - hit).clamp(0.0, 3.0);
-        (0.1 * age + 0.13 * age * age + 0.2 * age.powi(4)) as f32
+        (0.05 * age + 0.05 * age * age + 0.02 * age.powi(4)) as f32
     }
 }

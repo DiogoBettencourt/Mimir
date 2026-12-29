@@ -14,6 +14,8 @@ use crate::{
 /// The closest and the furthest view, in light years.
 const CLOSEST: f64 = 0.004;
 const FURTHEST: f64 = 170_000.0;
+/// The same for a war across the whole galaxy, on a narrow screen.
+const FURTHEST_WAR: f64 = 260_000.0;
 /// Without a star to go to, the view gets this close.
 const CLOSEST_FREE: f64 = 14.0;
 /// How far from a star a flight ends.
@@ -174,7 +176,7 @@ pub fn around(places: &[DVec3], middle: Option<DVec3>, view: &View, screen: Scre
     }
     View {
         focus,
-        distance: distance.min(FURTHEST),
+        distance,
         ..*view
     }
 }
@@ -253,7 +255,8 @@ impl Voyage {
         let sides = (0..16).map(|side| turned(side as f32 * TAU / 16.0, pitch));
         let views = sides.map(|view| around(&places, None, &view, self.screen));
         let wide = views.min_by(|one, other| one.distance.total_cmp(&other.distance));
-        let wide = wide.unwrap_or(self.view);
+        let mut wide = wide.unwrap_or(self.view);
+        wide.distance = wide.distance.min(FURTHEST_WAR);
         let view = match middle {
             None => wide,
             Some(middle) => {

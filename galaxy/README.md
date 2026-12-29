@@ -30,7 +30,7 @@ Mimir's galaxy, written in Rust and compiled to WebAssembly: about 400 billion s
 
 **A campaign only keeps what happened.** That is one list: games, changes to planets and systems, jumps, and the choice of a setting. [`war.rs`](src/war.rs) goes through the list and works out who holds what, with the same rules in the app and on the server. A game is in the list once another player has confirmed it. Taking something back removes its entry and counts the rest again. A campaign with 200 games is a few kilobytes, however large the galaxy is.
 
-**The war can be played back.** Counting a campaign also notes what each game changed. [`replay.rs`](src/replay.rs) adds those changes up to a game, which gives who held what then without keeping a second history. A result that is corrected or removed is not in the list any more, so it is not in the replay either. The view frames every system that was fought over, and for each game flies to its system, just far enough away to see the closest other one too. So it works for a war around one star and for one across the galaxy.
+**The war can be played back.** Counting a campaign also notes what each game changed. [`replay.rs`](src/replay.rs) adds those changes up to a game, which gives who held what then without keeping a second history. A result that is corrected or removed is not in the list any more, so it is not in the replay either. It also finds the turning points, such as a system that falls or a new leader. The view frames every system that was fought over, and flies closer for a turning point. [`front.rs`](src/front.rs) paints the land of each player on a small picture that the view lays over the galaxy. One planet is a small patch around its system, which grows with every other one there. Only whole systems reach further and join, so an early war is a few footholds, and large fronts come late. Ships and strikes show each battle.
 
 **A setting lies on top.** It is a file with zones, a rift and systems that have a fixed place and name. See [below](#settings).
 
@@ -46,7 +46,8 @@ Players keep addresses, so the galaxy must not change once campaigns use it. A t
 | `search.rs`, `search.js` | Finding systems by what they are like |
 | `place.rs`, `planets.rs` | The address of a system or a planet, and the planets of each system |
 | `war.rs` | Who holds what, who may do what, and the numbers behind it in `RULES` |
-| `replay.rs` | Who held what after each game |
+| `replay.rs` | Who held what after each game, and which games were turning points |
+| `front.rs` | The land of each player around the systems that they hold |
 | `setting.rs`, [`settings/`](settings) | Zones, rifts and famous systems |
 | `sight.rs`, `pool.rs` | What can be seen, and where its stars are kept |
 | `camera.rs`, `voyage.rs`, `gesture.rs` | Where the view is, and how fingers and flights move it |
@@ -110,9 +111,9 @@ Measured on 29 December 2026 on a cloud machine with 4 virtual processors and **
 | Finding 30 systems by their zone, planets or number of planets | 1 to 21 ms |
 | Tapping 16 pixels next to one of the 60 brightest stars on a phone | Used to choose the right one 4 to 8 times. Now it opens, or is on the list that the page offers, 58 to 60 times |
 | Going back to an earlier game in the replay | 0.4 µs in a campaign with 20 games, 3 µs with 200 and 12 µs with 2,000. Counting such a campaign again takes 0.1, 0.5 and 2.7 ms |
-| Playing the replay, 22 games in 7 systems | 7.4 ms for all code in a frame, on a processor slowed down four times and with the stars of a phone. A flight to one star took 10.9 ms there. With those of a computer and at full speed, 3.3 and 3.8 ms |
+| Playing the replay, 22 games in 7 systems | 5.5 ms for all code in a frame, on a processor slowed down four times and with the stars of a phone. A flight to one star took 10.6 ms there. With those of a computer and at full speed, 2.9 and 4.6 ms. This leaves out what the graphics card does |
 | Start | 50 ms for the map of the galaxy |
-| Download | 370 kB, or 158 kB compressed with gzip |
+| Download | 396 kB, or 168 kB compressed with gzip |
 
 ## Build
 

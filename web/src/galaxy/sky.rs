@@ -436,7 +436,11 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
             let held = moment
                 .planets()
                 .map(|(place, side)| format!("{place}={}", of(&side.player)));
-            let held: Vec<_> = held.collect();
+            let whole = battlefields(&war.games).into_iter().filter_map(|system| {
+                let holder = moment.system(system)?;
+                Some(format!("{system}={}", of(holder)))
+            });
+            let held: Vec<_> = held.chain(whole).collect();
             let game = step.checked_sub(1).filter(|_| !galaxy.ended.get());
             let Some(game) = game else {
                 let _ = stars.act(&held.join(" "), "", 0, 0, false, 0.0);
@@ -743,7 +747,7 @@ fn covered(open: Open) -> [f32; 4] {
     let width = window().inner_width().ok().and_then(|width| width.as_f64());
     let replaying = open.galaxy.replaying.get_untracked();
     match width.unwrap_or_default() {
-        _ if replaying && open.narrow.get_untracked() => [120.0, 84.0, 220.0, 6.0],
+        _ if replaying && open.narrow.get_untracked() => [120.0, 30.0, 220.0, 0.0],
         _ if replaying => [130.0, 90.0, 170.0, 30.0],
         _ if open.narrow.get_untracked() => [56.0, 0.0, 16.0, 0.0],
         0.0..=PHONE => [56.0, 0.0, 16.0, 0.0],

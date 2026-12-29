@@ -109,7 +109,7 @@ jobs:
       - name: Check the size of the galaxy
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
-          LARGEST_GALAXY: 370000
+          LARGEST_GALAXY: 400000
         run: |
           cd galaxy
           total=$(cat load.js search.js pkg/galaxy.js pkg/galaxy_bg.wasm | wc --bytes)

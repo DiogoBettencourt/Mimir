@@ -570,7 +570,7 @@ impl App {
         // Longer steps, such as after the page was hidden, would make the view jump.
         let seconds = (gap / 1000.0).min(0.1);
         if let Some(film) = &mut self.film
-            && (film.is_busy() || self.voyage.floats)
+            && (film.is_busy() || film.fresh || self.voyage.floats)
         {
             film.clock += seconds;
             self.voyage.touch();

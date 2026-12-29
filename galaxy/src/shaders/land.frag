@@ -17,15 +17,15 @@ void main() {
     vec2 q = abs(p - .5);
     if (max(q.x, q.y) > .5) return;
     vec2 wind = vec2(time * .004, -time * .003);
-    vec2 slow = texture(noise, p * 1.3 + wind).rg, fast = texture(noise, p * 4.7 - wind * 2.).rg;
+    vec2 slow = texture(noise, p * 3.5 + wind).rg, fast = texture(noise, p * 9. - wind * 2.).rg;
     // Ragged like a cloud, not like a drawing.
-    vec2 at = p + (slow - .5) * .055 + (fast - .5) * .016;
+    vec2 at = p + (slow - .5) * .02 + (fast - .5) * .009;
     vec4 old = texture(was, at), new = texture(now, at);
     float r = distance(p, centre) + (fast.r - .5) * .03;
     vec4 land = mix(old, new, smoothstep(wave, wave - .03, r));
     float inside = smoothstep(.5, .58, land.a), safe = smoothstep(.52, .95, land.a);
     float cloud = slow.g * .55 + fast.r * .45;
-    float lit = inside * (.09 + .5 * cloud * cloud + .12 * safe) + bump((land.a - .515) / .03) * .42;
+    float lit = inside * (.2 + .5 * cloud * cloud + .12 * safe) + bump((land.a - .515) / .03) * .42;
     vec3 light = land.rgb * land.rgb * lit;
     // The edge of the wave burns where it changes something.
     vec3 change = abs(old.rgb * smoothstep(.45, .55, old.a) - new.rgb * smoothstep(.45, .55, new.a));

@@ -85,7 +85,7 @@ The most important come first.
 - The place where the games happen: choosing a planet opens its battles and its story.
 - The map of a campaign is the [galaxy](#galaxy). Every player has a colour, which marks the planets and systems that they hold.
 - Each planet has lore and the history of its battles and rulers.
-- A replay shows the war so far, game by game: who took what, who held what then, and the way to each report. The view shows everywhere that someone fought, and goes to where each game was. It is worked out from the games that count, so corrected and removed results are not in it, and it tells nothing about stories.
+- A replay plays the war so far as a short film over the whole view: who took what, who held what then, and the way to each report. The colour of each player spreads over the space that they hold. Most games pass quickly. Turning points, such as a system that falls or a new leader, get a title and a closer look. It ends with who is ahead. A slider and buttons go to any game. It is worked out from the games that count, so corrected and removed results are not in it, and it tells nothing about stories.
 
 ### Story
 

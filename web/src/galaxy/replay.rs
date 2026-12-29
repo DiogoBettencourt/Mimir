@@ -362,8 +362,8 @@ fn told(open: Open, fought: &Fought, turn: Option<Turn>) -> impl IntoView + use<
             (format!("{draws} level"), taken)
         }
         Turn::Out(old) => {
-            let loses = does(open, old, "lose", "loses");
-            (format!("{loses} the last planet"), taken)
+            let is = does(open, old, "are", "is");
+            (format!("{is} driven out"), taken)
         }
         Turn::Back => {
             let place = name_of(open, fought.place);
