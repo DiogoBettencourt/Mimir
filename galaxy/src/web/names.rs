@@ -124,9 +124,8 @@ impl Names {
         let mut wanted: Vec<(Address, bool)> = Vec::new();
         wanted.extend(self.chosen.map(|address| (address, true)));
         wanted.extend(self.marks.iter().map(|mark| (mark.address, true)));
-        let bright = sight.brightest(camera, shape, count);
-        let bright = bright.iter().filter(|(_, strength)| *strength > BRIGHT);
-        wanted.extend(bright.map(|(address, _)| (*address, false)));
+        let bright = sight.brightest(camera, shape, count, BRIGHT);
+        wanted.extend(bright.iter().map(|(address, _)| (*address, false)));
 
         let mut before = std::mem::take(&mut self.list);
         for (address, always) in wanted {

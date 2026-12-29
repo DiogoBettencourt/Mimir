@@ -99,11 +99,13 @@ impl Sight {
                 cost.looked += 1;
                 let side = cell.side() as f32;
                 let corner = (cell.corner() - camera.eye).as_vec3();
-                if !window.shows(corner, side, self.reach) || shape.most(cell) <= 0.0 {
+                if !window.shows(corner, side, self.reach) {
                     continue;
                 }
                 let entry = match pool.known(cell) {
                     Some(entry) => Some(entry),
+                    // Asked last, because it takes the longest.
+                    None if shape.most(cell) <= 0.0 => continue,
                     // Large cubes come first, so the brightest stars are never missing for long.
                     None if pool.total >= end => None,
                     None => {
@@ -222,31 +224,38 @@ impl Sight {
         best.1
     }
 
-    /// The brightest stars on the screen, brightest first.
-    pub fn brightest(&self, camera: &Camera, shape: &Shape, count: usize) -> Vec<(Address, f32)> {
+    /// The brightest stars on the screen that are stronger than `least`, brightest first.
+    pub fn brightest(
+        &self,
+        camera: &Camera,
+        shape: &Shape,
+        count: usize,
+        least: f32,
+    ) -> Vec<(Address, f32)> {
         let mut found: Vec<(Address, f32)> = Vec::with_capacity(count + 1);
-        let mut least = 1.0;
-        self.visit(
-            camera,
-            shape,
-            |_, _| true,
-            |address, offset, strength| {
-                if strength <= least {
-                    return;
+        let least = std::cell::Cell::new(least.max(1.0));
+        // Nearly all cubes are too far away for any of their stars, however bright, so those stars
+        // are not made.
+        let strong = |middle: Vec3, half: f32| {
+            let closest = (middle.abs() - half).max(Vec3::ZERO).length_squared();
+            self.strength(u8::MAX, half * 2.0, closest) > least.get()
+        };
+        self.visit(camera, shape, strong, |address, offset, strength| {
+            if strength <= least.get() {
+                return;
+            }
+            let inside = camera.place(offset).is_some_and(|spot| {
+                spot.cmpgt(Vec2::splat(8.0)).all() && spot.cmplt(camera.screen.size - 8.0).all()
+            });
+            if inside {
+                let after = found.partition_point(|(_, one)| *one > strength);
+                found.insert(after, (address, strength));
+                found.truncate(count);
+                if found.len() == count {
+                    least.set(found[count - 1].1);
                 }
-                let inside = camera.place(offset).is_some_and(|spot| {
-                    spot.cmpgt(Vec2::splat(8.0)).all() && spot.cmplt(camera.screen.size - 8.0).all()
-                });
-                if inside {
-                    let after = found.partition_point(|(_, one)| *one > strength);
-                    found.insert(after, (address, strength));
-                    found.truncate(count);
-                    if found.len() == count {
-                        least = found[count - 1].1;
-                    }
-                }
-            },
-        );
+            }
+        });
         found
     }
 }
@@ -430,9 +439,27 @@ mod tests {
         for distance in [50_000.0, 900.0, 20.0] {
             let camera = camera(DVec3::new(-20_000.0, 0.0, 9_000.0), distance);
             settle(&mut sight, &camera, &shape, &mut pool);
-            let brightest = sight.brightest(&camera, &shape, 5);
+            let brightest = sight.brightest(&camera, &shape, 5, 0.0);
             assert_eq!(brightest.len(), 5);
             assert!(brightest.windows(2).all(|two| two[0].1 >= two[1].1));
+            // Leaving out cubes that are too far away leaves out no star.
+            let least = brightest[2].1;
+            let strong = sight.brightest(&camera, &shape, 5, least);
+            assert_eq!(strong, brightest[..2]);
+            let mut all = Vec::new();
+            sight.visit(
+                &camera,
+                &shape,
+                |_, _| true,
+                |address, offset, strength| {
+                    let spot = camera.place(offset).unwrap_or(Vec2::ZERO);
+                    let inside = spot.cmpgt(Vec2::splat(8.0)) & spot.cmplt(SCREEN.size - 8.0);
+                    if inside.all() && strength >= least {
+                        all.push(address);
+                    }
+                },
+            );
+            assert_eq!(all.len(), 3);
             let (address, _) = brightest[0];
             let offset = (position(address) - camera.eye).as_vec3();
             let place = camera.place(offset).unwrap();
