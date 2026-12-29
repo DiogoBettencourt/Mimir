@@ -1098,9 +1098,9 @@ test("a report can be corrected and removed", async () => {
   };
   await page.getByRole("button", { name: "Remove it" }).tap();
   await page.getByRole("button", { name: "Yes, remove it" }).tap();
-  await heading("Games", 1).waitFor();
-  await page.getByText("No game is recorded yet.").waitFor();
-  await inspect("games-empty");
+  await heading("Chronicle", 1).waitFor();
+  await page.getByText("Nothing has happened yet.").waitFor();
+  await inspect("chronicle-empty");
   await page.goto(`${address}/campaigns/war/games/battle`);
   await page.getByText("This campaign has no such game.").waitFor();
   assert.deepEqual(problems, []);
@@ -1213,8 +1213,8 @@ test("the war so far is under the map, and on a phone on the overview", async ()
 
 test("what others did shows when a player comes back to the page", async () => {
   serveCampaign();
-  await page.goto(`${address}/campaigns/war/games`);
-  await page.getByText("No game is recorded yet.").waitFor();
+  await page.goto(`${address}/campaigns/war/chronicle`);
+  await page.getByText("Nothing has happened yet.").waitFor();
   serveCampaign(CAMPAIGN, null, [battle()]);
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
   await heading("Waiting to be confirmed", 2).waitFor();
