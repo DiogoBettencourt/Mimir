@@ -1774,3 +1774,317 @@ test("shows which star a mouse points at, and lets a finger choose", async () =>
   await heading(under, 1).waitFor();
   assert.deepEqual(problems, []);
 });
+
+const RECTANGLE = { kind: "rectangle" };
+const terrainOf = (id, name, count, shape, width, depth, more = {}) => ({
+  id, name, revision: 1, created_at: 0, updated_at: 0,
+  content: JSON.stringify({ origin: "Kill Team: Armageddon", count, shape, size: { width, depth, height: 200 }, is_measured: false, ...more }),
+});
+const EMPTY_BOARD = { width: 3000, depth: 2200, pieces: [], zones: [], objectives: [] };
+
+/** Keeps terrain and missions, as the server does. Returns them, and what was sent. */
+function serveMissions(layout = EMPTY_BOARD) {
+  const kept = {
+    terrain: [
+      terrainOf("bunker", "Bunker", 2, RECTANGLE, 600, 400),
+      terrainOf("ruin", "Large ruin", 1, { kind: "l_shape", wall: 100 }, 800, 600),
+      terrainOf("debris", "Light debris", 4, { kind: "circle" }, 200, 200),
+      terrainOf("kiln", "Old kiln", 1, RECTANGLE, 0, 0, { origin: "", size: null }),
+    ],
+    missions: [{
+      id: "lamp", name: "The last lamp", revision: 1, created_at: 0, updated_at: 0,
+      content: JSON.stringify({ kind: "rescue", layout, terms: { killzone: "A flooded market", turns: 4, briefing: "One lamp still burns.", scoring: "", twists: "The water rises\nNobody can see far", events: "", consequences: "" } }),
+    }],
+    sent: [], undone: [],
+  };
+  const pieces = (one) => JSON.parse(one.content).layout.pieces.length;
+  const summary = (one) => ({ id: one.id, name: one.name, kind: JSON.parse(one.content).kind, pieces: pieces(one) });
+  const serve = (list) => {
+    api[`GET ${list}`] = (response) => send(response, 200, list === "missions" ? kept.missions.map(summary) : kept.terrain);
+    api[`GET ${list}/changes`] = (response) => send(response, 200, [
+      { id: "last", player: "Bram", made_at: 1_798_000_000, name: "Bunker", action: "edited", is_undo: false },
+    ]);
+    api[`POST ${list}/changes/last/undo`] = (response) => {
+      kept.undone.push(list);
+      response.writeHead(204).end();
+    };
+    const about = (one) => {
+      api[`GET ${list}/${one.id}`] = (response) => send(response, 200, one);
+      api[`PUT ${list}/${one.id}`] = async (response, request) => {
+        const edit = await bodyOf(request);
+        if (edit.revision !== one.revision) return send(response, 409, { code: "conflict", message: "Someone else changed this." });
+        kept.sent.push(edit);
+        Object.assign(one, { name: edit.name, content: JSON.stringify(edit.content), revision: one.revision + 1 });
+        return send(response, 200, one);
+      };
+      api[`DELETE ${list}/${one.id}`] = (response) => {
+        kept[list] = kept[list].filter((other) => other !== one);
+        response.writeHead(204).end();
+      };
+    };
+    kept[list].forEach(about);
+    api[`POST ${list}`] = async (response, request) => {
+      const edit = await bodyOf(request);
+      kept.sent.push(edit);
+      const one = { id: `new-${kept.sent.length}`, name: edit.name, content: JSON.stringify(edit.content), revision: 1, created_at: 0, updated_at: 0 };
+      kept[list].push(one);
+      about(one);
+      return send(response, 200, one);
+    };
+  };
+  serve("terrain");
+  serve("missions");
+  return kept;
+}
+
+/** Moves a finger in steps, as a hand does. Unlike a mouse, it can also scroll the page. */
+async function slide(from, to) {
+  const client = await page.context().newCDPSession(page);
+  const touch = (type, points) => client.send("Input.dispatchTouchEvent", { type, touchPoints: points });
+  await touch("touchStart", [from]);
+  for (let step = 1; step <= 8; step += 1) {
+    const at = (name) => from[name] + ((to[name] - from[name]) * step) / 8;
+    await touch("touchMove", [{ x: at("x"), y: at("y") }]);
+  }
+  await touch("touchEnd", []);
+  await client.detach();
+}
+
+/** Where a place on the board is on the screen, from inches. */
+async function onBoard(x, y) {
+  const box = await page.locator(".board").boundingBox();
+  return { x: box.x + (x / 30) * box.width, y: box.y + (y / 22) * box.height };
+}
+
+const inTray = (name) => page.locator(".to-add button", { hasText: name });
+const button = (name) => page.getByRole("button", { name, exact: true });
+
+test("the group keeps a list of its terrain", async () => {
+  const kept = serveMissions();
+  await page.goto(address);
+  await page.getByRole("link", { name: "Missions and terrain" }).tap();
+  await page.getByRole("link", { name: "Your terrain" }).tap();
+  await page.getByText("Not measured, drawn as 6 × 4″, 2″ high").waitFor();
+  await inspect("terrain");
+
+  // Measured with a ruler in centimetres, and with a comma.
+  await page.getByRole("link", { name: "Bunker" }).tap();
+  await heading("Change a piece", 1).waitFor();
+  assert.equal(await page.getByLabel("Width").inputValue(), "6");
+  await page.getByLabel("Measured in").selectOption("cm");
+  assert.equal(await page.getByLabel("Width").inputValue(), "15.24");
+  await page.getByLabel("Width").fill("12,7");
+  await page.getByLabel("Depth").fill("ten");
+  await button("Save").tap();
+  await page.getByText("The depth is not a number.").waitFor();
+  await page.getByLabel("Depth").fill("10.16");
+  await page.getByLabel("This is the measured size").check();
+  await page.getByText("From above: 5 × 4″, 2″ high").waitFor();
+  await inspect("terrain-piece");
+  await button("Save").tap();
+  await page.getByText("5 × 4″, 2″ high", { exact: true }).waitFor();
+  assert.deepEqual(kept.sent.pop().content.size, { width: 500, depth: 400, height: 200 });
+
+  // An outline, corner by corner.
+  await page.getByRole("link", { name: "Add a piece" }).tap();
+  await page.getByLabel("Name").fill("Broken wall");
+  await page.getByLabel("Shape from above").selectOption({ label: "Outline with straight sides" });
+  await button("Add this piece").tap();
+  await page.getByText("An outline needs at least 3 corners").waitFor();
+  const field = page.locator(".outline");
+  await field.scrollIntoViewIfNeeded();
+  const box = await field.boundingBox();
+  const corner = (x, y) => ({ x: box.x + (x / 12) * box.width, y: box.y + (y / 12) * box.height });
+  for (const [x, y] of [[1, 1], [6, 1], [6, 3], [1, 4]]) await page.touchscreen.tap(corner(x, y).x, corner(x, y).y);
+  assert.equal(await page.locator(".knob").count(), 4);
+  await slide(corner(6, 3), corner(8, 4));
+  await inspect("terrain-outline");
+  await button("Add this piece").tap();
+  await page.getByRole("link", { name: "Broken wall" }).waitFor();
+  const { content } = kept.sent.pop();
+  assert.deepEqual(content.shape.corners, [{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 700, y: 300 }, { x: 0, y: 300 }]);
+  assert.deepEqual(content.size, { width: 700, depth: 300, height: 0 });
+
+  await page.getByRole("link", { name: "Broken wall" }).tap();
+  await page.getByText("Type the corners instead").tap();
+  await page.getByLabel("Corner 3, from the left").fill("5");
+  await page.getByLabel("Corner 3, from the left").blur();
+  await page.getByText("From above: 5 × 3″").waitFor();
+  await button("Remove this piece").tap();
+  await button("Yes, remove it").tap();
+  await page.getByRole("link", { name: "Bunker" }).waitFor();
+  assert.equal(await page.getByText("Broken wall").count(), 0);
+
+  await page.getByText("Latest changes").tap();
+  const undo = page.getByRole("button", { name: "Undo: Bram changed this, Bunker" });
+  await undo.waitFor();
+  const again = page.waitForResponse((response) => response.url().endsWith("/api/terrain"));
+  await undo.tap();
+  await again;
+  await undo.waitFor();
+  assert.deepEqual(kept.undone, ["terrain"]);
+  assert.deepEqual(problems, []);
+});
+
+test("a finger builds the board of a mission", async () => {
+  const kept = serveMissions();
+  await page.goto(`${address}/missions`);
+  await inspect("missions");
+  await page.getByRole("link", { name: "New mission" }).tap();
+  await page.getByLabel("Name").fill("Night on the bridge");
+  await page.getByLabel("Kind of mission").selectOption({ label: "Defence" });
+  await button("Build the board").tap();
+  await heading("Build the board", 1).waitFor();
+  assert.equal(kept.sent.pop().content.kind, "defence");
+
+  await inTray("Bunker").tap();
+  await inTray("1 of 2 left").waitFor();
+  assert.ok(await inTray("Old kiln").isDisabled());
+  const pieces = page.locator(".board g[transform]");
+  const placed = async (index) => (await pieces.nth(index).getAttribute("transform")).match(/[\d.]+/g).map(Number);
+  assert.deepEqual(await placed(0), [1500, 1100, 0]);
+  const scrolled = () => page.evaluate(() => scrollY);
+  const before = await scrolled();
+  await slide(await onBoard(15, 11), await onBoard(8, 5));
+  assert.deepEqual(await placed(0), [800, 500, 0]);
+  assert.equal(await scrolled(), before);
+  // Off the board, it stays at the edge.
+  await slide(await onBoard(8, 5), await onBoard(-1, 5));
+  assert.deepEqual(await placed(0), [300, 500, 0]);
+  await slide(await onBoard(3, 5), await onBoard(10, 11));
+
+  // The handle turns it in steps.
+  await page.screenshot({ path: fileURLToPath(new URL("board-turn.png", PICTURES)) });
+  const handle = await page.locator(".turn").boundingBox();
+  assert.ok(handle.width >= 44 && handle.height >= 44);
+  await slide({ x: handle.x + 24, y: handle.y + 24 }, await onBoard(18, 11));
+  assert.deepEqual(await placed(0), [1000, 1100, 90]);
+  await button("Turn").tap();
+  assert.deepEqual(await placed(0), [1000, 1100, 135]);
+  await button("Undo").tap();
+  assert.deepEqual(await placed(0), [1000, 1100, 90]);
+
+  // A finger next to a small piece still means it, and one on an empty place scrolls.
+  await inTray("Light debris").tap();
+  const [x, y] = await placed(1);
+  await slide(await onBoard(x / 100 + 1.8, y / 100), await onBoard(26, 18));
+  assert.ok((await placed(1))[0] > 2400);
+  await slide(await onBoard(22, 14), { x: 300, y: 10 });
+  assert.ok((await scrolled()) > before);
+  assert.ok((await page.locator(".board").boundingBox()).y >= 0, "The board stays in sight.");
+
+  await inTray("Bunker").tap();
+  await button("Copy").tap();
+  await inTray("1 too many").waitFor();
+  await page.getByText("This board needs more than you own: 3 × Bunker, but you own 2.").waitFor();
+  await inTray("Large ruin").tap();
+  await button("Zone for side A").tap();
+  await button("Zone for side B").tap();
+  const corner = await page.locator(".stretch").boundingBox();
+  await slide({ x: corner.x + 24, y: corner.y + 20 }, await onBoard(30, 11));
+  await page.getByText("Side B, 4 × 11″").waitFor();
+  await button("Objective").tap();
+  await inspect("board");
+
+  // Leaving the page before saving loses nothing.
+  await page.reload();
+  await page.getByText("These are your changes from before").waitFor();
+  assert.equal(await pieces.count(), 5);
+  // Someone else changes the text meanwhile, which does not stand in the way.
+  const mission = kept.missions[1];
+  mission.revision += 1;
+  mission.name = "Night at the bridge";
+  await button("Save the board").tap();
+  await heading("Night at the bridge", 1).waitFor();
+  const { layout } = JSON.parse(mission.content);
+  assert.deepEqual([layout.pieces.length, layout.zones.length, layout.objectives.length], [5, 2, 1]);
+  assert.deepEqual(layout.zones[1], { side: "b", x: 2800, y: 550, width: 400, depth: 1100 });
+  await inspect("mission");
+  await page.getByRole("link", { name: "Change the board" }).tap();
+  await button("Save the board").waitFor();
+  assert.equal(await page.getByText("These are your changes from before").count(), 0);
+  assert.deepEqual(problems, []);
+});
+
+test("a mouse and the keyboard build a board too", async () => {
+  await page.setViewportSize(WIDE);
+  const kept = serveMissions({ ...EMPTY_BOARD, pieces: [{ terrain_id: "bunker", x: 1000, y: 1000, turn: 0 }] });
+  await page.goto(`${address}/missions/lamp/board`);
+  const pieces = page.locator(".board g[transform]");
+  const placed = async (index) => (await pieces.nth(index).getAttribute("transform")).match(/[\d.]+/g).map(Number);
+  await pieces.first().waitFor();
+  // From the list right onto the board.
+  const from = await inTray("Light debris").boundingBox();
+  await page.mouse.move(from.x + 60, from.y + 20);
+  await page.mouse.down();
+  const to = await onBoard(20, 15);
+  await page.mouse.move(to.x + 200, to.y, { steps: 4 });
+  await page.mouse.move(to.x, to.y, { steps: 4 });
+  await page.mouse.up();
+  assert.deepEqual(await placed(1), [2000, 1500, 0]);
+  assert.equal(await pieces.count(), 2);
+  await page.keyboard.press("Shift+ArrowLeft");
+  await page.keyboard.press("ArrowUp");
+  assert.deepEqual(await placed(1), [1900, 1475, 0]);
+  await page.keyboard.press("Delete");
+  assert.equal(await pieces.count(), 1);
+  await page.getByRole("button", { name: /^Bunker, 10″ from the left/ }).focus();
+  await page.keyboard.press("r");
+  await page.keyboard.press("ArrowDown");
+  await page.getByRole("button", { name: "Bunker, 10″ from the left, 10.25″ from the top, turned by 15°" }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByText("Tap a piece in the list to add it.").waitFor();
+
+  // A smaller board keeps everything on it.
+  await page.getByText("Size of the board").click();
+  await page.getByLabel("Width in inches").fill("12");
+  await page.getByLabel("Width in inches").blur();
+  assert.ok((await placed(0))[0] < 900);
+  await button("Undo").click();
+  assert.deepEqual(await placed(0), [1000, 1025, 15]);
+  await button("Save the board").click();
+  await heading("The last lamp", 1).waitFor();
+  assert.deepEqual(kept.sent.pop().content.layout.pieces, [{ terrain_id: "bunker", x: 1000, y: 1025, turn: 15 }]);
+  await page.getByText("Rescue · A flooded market · 30 × 22″ · 4 turns").waitFor();
+  await page.getByRole("link", { name: "Change the text" }).click();
+  await page.getByLabel("Scoring").fill("One point for each lamp.");
+  await inspect("mission-text");
+  await button("Save").click();
+  await heading("Scoring", 2).waitFor();
+  assert.equal(kept.sent.pop().content.layout.pieces.length, 1);
+  assert.deepEqual(problems, []);
+});
+
+test("the next game can have a mission", async () => {
+  serveMissions();
+  const game = { ...PLAN, mission_id: null };
+  serveCampaign({ next_games: [game] });
+  api["PUT campaigns/war/next-games/game/mission"] = async (response, request) => {
+    game.mission_id = (await bodyOf(request)).mission_id;
+    response.writeHead(204).end();
+  };
+  await page.goto(`${address}/campaigns/war`);
+  await page.getByRole("link", { name: "Choose a mission" }).tap();
+  await page.getByRole("link", { name: "The last lamp" }).tap();
+  await button("Play this in the next game").tap();
+  await page.getByRole("link", { name: "The last lamp" }).waitFor();
+  assert.equal(game.mission_id, "lamp");
+  await inspect("overview-mission");
+  await page.getByRole("link", { name: "The last lamp" }).tap();
+  await page.getByText("This is the mission of your next game.").waitFor();
+  await button("Play without it").tap();
+  await page.getByRole("link", { name: "Choose a mission" }).waitFor();
+  assert.equal(game.mission_id, null);
+  // Without a next game, the overview leads to the missions too.
+  serveCampaign();
+  await page.goto(`${address}/campaigns/war`);
+  await page.getByRole("link", { name: "Missions and terrain" }).tap();
+  await heading("Missions", 1).waitFor();
+  await page.getByRole("link", { name: "The last lamp" }).tap();
+  await heading("The last lamp", 1).waitFor();
+  assert.equal(await button("Play this in the next game").count(), 0);
+  await page.getByRole("link", { name: "Missions" }).tap();
+  await page.getByRole("link", { name: "Campaign" }).tap();
+  await heading("Ember war", 1).waitFor();
+  assert.deepEqual(problems, []);
+});

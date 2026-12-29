@@ -332,3 +332,86 @@ input[type="range"] { padding: 0; accent-color: var(--ink); }
   .deep.seeking .sky .galaxy-names { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* The mission builder. The board and its pieces have their real proportions. */
+.row .times { flex: none; align-self: center; font: 500 20px/1.2 var(--serif); }
+.mini { display: grid; place-items: center; flex: none; width: 44px; height: 44px; color: var(--dim); }
+.piece { fill: #8f867a; stroke: #d9d1c4; stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.piece.guessed { stroke-dasharray: 4 3; }
+/* More than the rows, whose words share the room. */
+.row .mini { flex: none; }
+.numbers + .hint { margin-top: 10px; }
+.from-above { display: flex; align-items: center; gap: 14px; }
+.from-above .mini { width: 88px; height: 88px; }
+.latest { margin-top: 34px; }
+.latest .row { align-items: center; }
+.latest .row button { flex: none; }
+.board { position: relative; width: 100%; background: #171513; box-shadow: 0 0 0 1px var(--edge); }
+.board > svg, .outline > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.inch, .half-foot { fill: none; stroke: #262220; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.half-foot { stroke: #3a3531; }
+.on-page { margin-top: 22px; }
+.on-page ~ .wrong, .on-page ~ .hint { margin-top: 12px; }
+.zone rect { fill: rgb(243 238 230 / 7%); stroke: var(--dim); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.zone.other rect { stroke-dasharray: 9 5; }
+.objective circle { fill: var(--ink); stroke: var(--on-ink); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.chosen .piece, .chosen.zone rect, .chosen.objective circle { stroke: #fff; stroke-width: 2.5; }
+.chosen .piece { fill: #b3a898; }
+.board g:focus { outline: none; }
+.board g:focus-visible > * { stroke: #fff; stroke-width: 3.5; }
+.board-names { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.board-names > * { position: absolute; width: max-content; max-width: 76px; translate: -50% -50%; text-align: center; font: 600 12px/1.05 Figtree, sans-serif; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 6px #000; }
+.board-names .of-zone { max-width: none; color: var(--dim); font-weight: 500; }
+.board-names .upright { writing-mode: vertical-rl; rotate: 180deg; }
+.board-names b { z-index: 1; min-width: 17px; border-radius: 9px; background: var(--ink); color: var(--on-ink); line-height: 17px; text-shadow: none; }
+
+/* A finger on an empty place still scrolls the page. */
+.building { touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: default; }
+.building:focus { outline: none; }
+.building svg g { cursor: grab; }
+/* The frame of the chosen thing, with the handle that turns or stretches it. */
+.around { position: absolute; z-index: 2; border: 1px dashed rgb(243 238 230 / 55%); pointer-events: none; }
+.turn, .stretch { position: absolute; display: grid; place-items: center; width: 48px; height: 48px; pointer-events: auto; touch-action: none; cursor: grab; }
+.turn { bottom: 100%; left: calc(50% - 24px); }
+.turn.below { top: 100%; bottom: auto; }
+.stretch { right: -24px; bottom: -24px; cursor: nwse-resize; }
+.turn::after, .stretch::after { content: ""; width: 20px; height: 20px; border: 3px solid var(--on-ink); border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.stretch::after { border-radius: 4px; }
+.turn::before { content: ""; position: absolute; left: 50%; bottom: 0; width: 1px; height: 14px; background: var(--ink); }
+.turn.below::before { top: 0; bottom: auto; }
+
+.page:has(.builder) { max-width: 1320px; padding-top: 12px; padding-bottom: 0; }
+.page:has(.builder) h1 { font-size: 34px; }
+.builder { display: grid; grid-template-columns: minmax(0, 1fr) 380px; align-items: start; gap: 0 40px; margin-top: 16px; }
+.stage { position: sticky; top: 12px; }
+/* All of the board fits into the window, whatever its shape. */
+.stage .board { max-width: calc((100dvh - 230px) * var(--ratio)); margin: 0 auto; }
+.tools { display: flex; align-items: center; gap: 8px; min-height: 68px; padding: 10px 0; }
+.tools b { flex: 1; font: 500 20px/1.1 var(--serif); }
+.tools button { padding: 0 16px; }
+.tray h2:first-child { margin-top: 0; }
+.tray .doit { margin-top: 10px; }
+.to-add { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+.to-add li { border-top: 1px solid var(--line); }
+.to-add button { justify-content: flex-start; gap: 10px; width: 100%; min-height: 62px; padding: 6px 0; border-radius: 0; text-align: left; font-weight: 400; }
+.to-add button:hover:enabled b { text-decoration: underline; text-underline-offset: 4px; }
+.to-add b { display: block; font: 500 17px/1.15 var(--serif); }
+.to-add small { display: block; color: var(--dim); font-size: 14px; }
+.to-add .over small { color: var(--problem); }
+.tray > .hint { margin-top: 10px; }
+.tray > .hint a { color: inherit; display: inline-flex; align-items: center; min-height: 44px; text-underline-offset: 4px; }
+.finish { position: sticky; bottom: 0; z-index: 2; grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; margin-top: 18px; padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); background: var(--ground); border-top: 1px solid var(--line); }
+.finish .wrong { flex-basis: 100%; }
+
+.outline { position: relative; width: 100%; max-width: 420px; aspect-ratio: 1; margin-top: 10px; background: #171513; box-shadow: 0 0 0 1px var(--edge); touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+.knob { position: absolute; width: 18px; height: 18px; translate: -50% -50%; border: 3px solid var(--on-ink); border-radius: 50%; background: var(--ink); pointer-events: none; }
+.corners { display: grid; gap: 8px; margin: 10px 0; }
+@media (max-width: 900px) {
+  .builder { display: block; margin-top: 10px; }
+  /* The board stays in sight while the list scrolls under it. */
+  .stage { top: 0; z-index: 2; margin: 0 calc(-1 * var(--side)); padding: 6px 6px 0; background: var(--ground); border-bottom: 1px solid var(--line); }
+  .stage .board { max-width: calc(52dvh * var(--ratio)); }
+  .tools { padding: 8px 10px; }
+  .tray { padding-top: 18px; }
+  .board-names > * { font-size: 11px; max-width: 62px; }
+}

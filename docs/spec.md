@@ -130,8 +130,14 @@ The [rules](../galaxy/README.md#rules) are a first version to play with.
 
 - Players create missions for their tabletop games without code, and build the battlefield from the terrain the group owns.
 - Each piece is drawn on the killzone board as a simple shape with its real size, not as a 3D model.
-- A library lists the pieces the group owns, with their shapes and sizes, so that a mission uses terrain they can put on the table.
-- When it is built, and how missions reach a battle, is [to be decided](#to-be-decided).
+- A list has the terrain the group owns, the same in all campaigns. Any player can add, change and remove pieces, each with a name, a count, where it is from, a height and a shape: a rectangle, a circle, an L-shape or an outline with straight sides.
+- A piece is marked as not measured until someone types its real size, and is then drawn with a dashed line. The pieces from the boxes start with made-up sizes. A piece without any size cannot be placed.
+- The board is 30 by 22 inches unless a mission says otherwise. Players place, move and turn pieces by touch, mouse or keyboard, and add start zones and objectives. The builder shows how many of each piece are left, and warns when a mission needs more than the group owns.
+- A mission can also say its kind, killzone, turn limit, scoring, twists, event cards and consequences, in the players' own words. Mimir applies none of it.
+- Every player sees and can change every mission. A mission is shared by all campaigns, and any of them can choose it for its next game.
+- It is for planning a game and setting up the table, not for use during play.
+- Changes to terrain and missions are logged and can be undone, apart from the log of a campaign. A piece that a mission uses cannot be removed.
+- Later, a battle keeps the mission it was played with as it was then.
 
 ### Look and feel
 
@@ -140,7 +146,7 @@ The [rules](../galaxy/README.md#rules) are a first version to play with.
 
 ## To be decided
 
-Most of these were planned when Mimir also ran the gameplay. Each could stay, change into something about the story, or go. The mission builder stays, and only the rest of its row is open.
+Most of these were planned when Mimir also ran the gameplay. Each could stay, change into something about the story, or go. The mission builder exists, and only the rest of its row is open.
 
 | Feature | The plan so far |
 | --- | --- |
@@ -148,7 +154,7 @@ Most of these were planned when Mimir also ran the gameplay. Each could stay, ch
 | Renown, achievements and bounties | Renown comes from playing, writing lore and hosting, and unlocks titles, banners and map icons. Players place and claim bounties. Any player can edit the values |
 | Fog of war | Planets stay hidden from players who have not scouted them. Scouting was an order, so this needs another way to discover planets |
 | Winning | Victory conditions, standings and a winner. Campaign templates set them: Conquest, Narrative, Nemesis, Invasion, Relic crusade and Escalation |
-| Missions for the tabletop | A [secret pool](../README.md#secret-pool) of missions, twists, secret objectives and Nemesis plans that the app draws from, a mission library and a generator, next to the [mission builder](#mission-builder). Mission types are assassination, sabotage, rescue, extraction, defence, boarding action and boss fight. A mission sets killzone, deployment zones, objective markers, turn limit, scoring, twists, event cards and consequences |
+| Missions for the tabletop | A [secret pool](../README.md#secret-pool) of missions, twists, secret objectives and Nemesis plans that the app draws from, and a generator, next to the [mission builder](#mission-builder) |
 | Effects on tabletop games | Planets and events that change the rules of a game played there. This includes events that players write between games. [The proposal](https://github.com/DiogoBettencourt/Mimir/issues/110) is that the writer suggests an effect and another player approves it |
 
 ## Data and rules
@@ -157,7 +163,7 @@ The records and rules are listed in [`shared`](../shared/README.md), which will 
 
 ## Screens
 
-Sign-in, galaxy map, system view, planet page, codex, chronicle, team, operative, stats and rules, battle report and campaign settings. The mission library and secret pool are [to be decided](#to-be-decided).
+Sign-in, galaxy map, system view, planet page, codex, chronicle, team, operative, stats and rules, battle report, terrain, missions with their board, and campaign settings. A secret pool is [to be decided](#to-be-decided).
 
 ## 3D map
 

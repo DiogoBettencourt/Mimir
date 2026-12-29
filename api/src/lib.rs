@@ -13,6 +13,7 @@ mod error;
 mod galaxy;
 mod game;
 mod invite;
+mod library;
 mod lore;
 mod secret;
 mod session;
@@ -22,6 +23,7 @@ mod team;
 
 use access::Member;
 use error::Result;
+use library::Kind;
 use shared::{Health, User};
 use worker::{Context, D1Database, Date, Env, Method, Request, Response, ResponseBuilder, event};
 
@@ -84,6 +86,12 @@ async fn for_user(
         (Method::Get, ["campaigns"]) => campaign::list(database, user).await,
         (Method::Post, ["campaigns"]) => campaign::create(request, database, user).await,
         (_, ["sheets", rest @ ..]) => sheet::respond(request, rest, database, user).await,
+        (_, ["terrain", rest @ ..]) => {
+            library::respond(request, rest, database, user, Kind::Terrain).await
+        }
+        (_, ["missions", rest @ ..]) => {
+            library::respond(request, rest, database, user, Kind::Mission).await
+        }
         (_, ["campaigns", id, rest @ ..]) => {
             let member = Member::find(database, user, id).await?;
             for_member(request, rest, database, &member).await
@@ -119,6 +127,9 @@ async fn for_member(
         }
         (Method::Put, ["next-games"]) => game::plan(request, database, member).await,
         (Method::Delete, ["next-games", id]) => game::call_off(database, member, id).await,
+        (Method::Put, ["next-games", id, "mission"]) => {
+            library::choose(request, database, member, id).await
+        }
         (Method::Post, ["battles"]) => game::report(request, database, member).await,
         (Method::Put, ["battles", id]) => game::correct(request, database, member, id).await,
         (Method::Delete, ["battles", id]) => game::withdraw(database, member, id).await,

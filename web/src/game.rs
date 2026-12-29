@@ -4,6 +4,7 @@ use crate::api;
 use crate::campaign::Open;
 use crate::components::Sending;
 use crate::galaxy::{self, Flag, PlaceField};
+use crate::missions::MissionOf;
 use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
 use leptos_router::components::A;
@@ -187,6 +188,7 @@ pub fn Next(
             .into_any(),
         }}
         <ul class="fighters">{rows.collect_view()}</ul>
+        <MissionOf game=game.id.clone() mission=game.mission_id.clone() />
         {form.problem()}
         <div class="doit">
             <A href=open.address(&format!("/record?next={}", game.id)) attr:class=record>"Record the result"</A>

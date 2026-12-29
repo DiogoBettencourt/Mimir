@@ -2,6 +2,7 @@
 
 mod account;
 mod api;
+mod board;
 mod campaign;
 mod campaigns;
 mod chronicle;
@@ -11,11 +12,13 @@ mod galaxy;
 mod game;
 mod games;
 mod map3d;
+mod missions;
 mod players;
 mod sheet_form;
 mod sheets;
 mod stories;
 mod teams;
+mod terrain;
 
 use account::{Account, SignIn};
 use campaign::{Campaign, Overview, Settings};
@@ -28,12 +31,14 @@ use games::{Game, Record};
 use leptos::prelude::*;
 use leptos_router::components::{A, ParentRoute, Redirect, Route, Router, Routes};
 use leptos_router::path;
+use missions::{EditBoard, EditMission, Mission, Missions, NewMission};
 use players::Players;
 use shared::User;
 use sheet_form::{EditProfile, EditRule};
 use sheets::{AboutSheet, OneProfile, Sheet, Sheets, Versions};
 use stories::{Stories, Story, Write};
 use teams::{ChooseSheet, EditOperative, EditTeam, Operative, Team, Teams};
+use terrain::{EditTerrain, Terrain};
 
 fn main() {
     console_error_panic_hook::set_once();
@@ -67,6 +72,13 @@ fn enter(user: Option<User>) -> impl IntoView {
             <Route path=path!("/join") view=Join />
             <Route path=path!("/account") view=Account />
             <Route path=path!("/sheets") view=Sheets />
+            <Route path=path!("/terrain") view=Terrain />
+            <Route path=path!("/terrain/edit") view=EditTerrain />
+            <Route path=path!("/missions") view=Missions />
+            <Route path=path!("/missions/new") view=NewMission />
+            <Route path=path!("/missions/:mission") view=Mission />
+            <Route path=path!("/missions/:mission/board") view=EditBoard />
+            <Route path=path!("/missions/:mission/edit") view=EditMission />
             <ParentRoute path=path!("/sheets/:sheet") view=AboutSheet>
                 <Route path=path!("") view=Sheet />
                 <Route path=path!("operatives/:operative") view=OneProfile />

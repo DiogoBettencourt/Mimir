@@ -281,6 +281,7 @@ pub fn Overview() -> impl IntoView {
             <div class="doit">
                 <A href=open.address("/players") attr:class="button quiet">"Invite a friend"</A>
                 <A href=open.address("/settings") attr:class="button quiet">"Campaign settings"</A>
+                <A href=format!("/missions?campaign={}", open.id()) attr:class="button quiet">"Missions and terrain"</A>
             </div>
         </article>
     }

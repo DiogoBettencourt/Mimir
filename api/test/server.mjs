@@ -895,6 +895,7 @@ test("two players plan their next game, change it and call it off", async () => 
   assert.deepEqual(planned, {
     id: planned.id, campaign_id: war.id, place: at(2),
     player_a_id: sides[0].player, team_a_id: sides[0].team, player_b_id: sides[1].player, team_b_id: sides[1].team,
+    mission_id: null,
   });
   // Two players have only one, so another plan changes it.
   assert.equal((await plan({ place: at(3), team_a_id: fourth.id, team_b_id: first.id }, war.bram)).status, 204);
@@ -1663,4 +1664,117 @@ test("a story can be about a place in the galaxy", async () => {
   const links = [place("DBBJ-009P-P00E"), place("DBBJ-009P-P00E.2"), place("nowhere")];
   const id = await told(cookies.ansel, { links });
   assert.deepEqual((await loreOf(cookies.ansel, id)).links, links.slice(0, 2));
+});
+
+/** Asks for one of the lists that belong to no campaign. */
+const ask = (method, path, cookie, body) =>
+  post(`/api/${path}`, { method, headers: { cookie }, body: body && JSON.stringify(body) });
+
+async function given(method, path, cookie, body) {
+  const response = await ask(method, path, cookie, body);
+  assert.equal(response.status, 200, path);
+  return response.json();
+}
+
+const RUIN = {
+  origin: "Something we built", count: 2, shape: { kind: "l_shape", wall: 50 },
+  size: { width: 450, depth: 400, height: 300 }, is_measured: true,
+};
+const contentOf = (item) => JSON.parse(item.content);
+const saying = (item, content = {}) => ({ name: item.name, revision: item.revision, content: { ...contentOf(item), ...content } });
+
+test("every player shares one list of terrain, which starts with the two boxes", async () => {
+  const { cookies } = await campaigns();
+  await assertError(await get("terrain"), 401, "signed_out");
+  const list = await read("terrain", cookies.ansel);
+  assert.deepEqual(await read("terrain", cookies.cato), list);
+  const count = (origin) => list.map(contentOf).filter((one) => one.origin === origin).reduce((sum, one) => sum + one.count, 0);
+  assert.equal(count("Kill Team: Armageddon"), 15);
+  assert.equal(count("Ultimate Starter Set, 2023"), 9);
+  // Nobody measured them, and they say so.
+  assert.ok(list.every((one) => contentOf(one).size && !contentOf(one).is_measured));
+  // Each can be saved as it is.
+  for (const one of list) assert.deepEqual(await given("PUT", `terrain/${one.id}`, cookies.ansel, saying(one)), one);
+
+  const ruin = await given("POST", "terrain", cookies.ansel, { name: " Ruin ", content: RUIN });
+  assert.equal(ruin.name, "Ruin");
+  assert.deepEqual(contentOf(ruin), RUIN);
+  const more = await given("PUT", `terrain/${ruin.id}`, cookies.cato, saying(ruin, { count: 3 }));
+  assert.equal(contentOf(more).count, 3);
+  await assertError(await ask("PUT", `terrain/${ruin.id}`, cookies.ansel, saying(ruin, { count: 4 })), 409, "conflict");
+  for (const wrong of [{}, { name: " ", content: RUIN }, { name: "Ruin", content: { ...RUIN, count: 100 } }]) {
+    await assertError(await ask("POST", "terrain", cookies.ansel, wrong), 400, "invalid");
+  }
+
+  const [edited, added] = await read("terrain/changes", cookies.ansel);
+  assert.deepEqual([edited.player, edited.name, edited.action, edited.is_undo], ["Cato", "Ruin", "edited", false]);
+  assert.equal(added.action, "added");
+  await assertError(await ask("POST", `terrain/changes/${added.id}/undo`, cookies.ansel), 409, "conflict");
+  // Two players undoing the same change at once undo it once.
+  const both = await Promise.all([cookies.ansel, cookies.cato].map((cookie) => ask("POST", `terrain/changes/${edited.id}/undo`, cookie)));
+  assert.deepEqual(both.map(({ status }) => status).sort(), [204, 409]);
+  assert.equal(contentOf(await read(`terrain/${ruin.id}`, cookies.ansel)).count, 2);
+
+  assert.equal((await ask("DELETE", `terrain/${ruin.id}`, cookies.cato)).status, 204);
+  await assertError(await get(`terrain/${ruin.id}`, cookies.ansel), 404, "not_found");
+  const [removed] = await read("terrain/changes", cookies.ansel);
+  assert.deepEqual([removed.name, removed.action], ["Ruin", "removed"]);
+  // The changes of one list are not in the other.
+  await assertError(await ask("POST", `missions/changes/${removed.id}/undo`, cookies.ansel), 404, "not_found");
+  assert.equal((await ask("POST", `terrain/changes/${removed.id}/undo`, cookies.ansel)).status, 204);
+  assert.deepEqual(contentOf(await read(`terrain/${ruin.id}`, cookies.ansel)), RUIN);
+});
+
+test("a mission uses the terrain in the list, and keeps it there", async () => {
+  const { ansel, cato } = (await campaigns()).cookies;
+  const ruin = await given("POST", "terrain", ansel, { name: "Kiln", content: RUIN });
+  const unknown = await given("POST", "terrain", ansel, { name: "Unknown", content: { ...RUIN, size: null } });
+  const placed = (terrain_id) => ({ terrain_id, x: 1500, y: 1100, turn: 45 });
+  const layout = (pieces) => ({ width: 3000, depth: 2200, pieces, zones: [], objectives: [{ x: 100, y: 200 }] });
+  const mission = (pieces) => ({ name: "The last lamp", content: { kind: "rescue", layout: layout(pieces) } });
+  for (const pieces of [[placed("nothing")], [placed(unknown.id)], [{ ...placed(ruin.id), x: 3001 }]]) {
+    await assertError(await ask("POST", "missions", ansel, mission(pieces)), 400, "invalid");
+  }
+  // More than the group owns is only a warning.
+  const lamp = await given("POST", "missions", ansel, mission([1, 2, 3].map(() => placed(ruin.id))));
+  const summary = (await read("missions", cato)).find(({ id }) => id === lamp.id);
+  assert.deepEqual(summary, { id: lamp.id, name: "The last lamp", kind: "rescue", pieces: 3 });
+  assert.deepEqual(await read(`missions/${lamp.id}`, cato), lamp);
+
+  const refused = await assertError(await ask("DELETE", `terrain/${ruin.id}`, ansel), 409, "conflict");
+  assert.match(refused.message, /The last lamp/);
+  await assertError(await ask("PUT", `terrain/${ruin.id}`, ansel, saying(ruin, { size: null })), 409, "conflict");
+  assert.equal((await ask("DELETE", `missions/${lamp.id}`, cato)).status, 204);
+  assert.equal((await ask("DELETE", `terrain/${ruin.id}`, ansel)).status, 204);
+  // It cannot come back before its terrain does.
+  const [removed] = await read("missions/changes", ansel);
+  const bringBack = () => ask("POST", `missions/changes/${removed.id}/undo`, ansel);
+  await assertError(await bringBack(), 409, "conflict");
+  const [gone] = await read("terrain/changes", ansel);
+  assert.equal((await ask("POST", `terrain/changes/${gone.id}/undo`, ansel)).status, 204);
+  assert.equal((await bringBack()).status, 204);
+  assert.deepEqual(contentOf(await read(`missions/${lamp.id}`, ansel)), contentOf(lamp));
+});
+
+test("the next game can have a mission, which then stays", async () => {
+  const war = await played("With a mission");
+  const lamp = await given("POST", "missions", war.ansel, { name: "Lamp", content: {} });
+  const [first, second] = war.teams;
+  const plan = (place) => war.send("PUT", "next-games", { place, team_a_id: first.id, team_b_id: second.id }, war.ansel);
+  assert.equal((await plan(at(1))).status, 204);
+  const [game] = (await war.details()).next_games;
+  assert.equal(game.mission_id, null);
+  const choose = (mission_id, cookie = war.bram, id = game.id) => war.send("PUT", `next-games/${id}/mission`, { mission_id }, cookie);
+  await assertError(await choose("nothing"), 400, "invalid");
+  await assertError(await choose(lamp.id, war.cato), 404, "not_found");
+  await assertError(await choose(lamp.id, war.bram, "nothing"), 409, "conflict");
+  assert.equal((await choose(lamp.id)).status, 204);
+  // It stays when the plan changes.
+  assert.equal((await plan(at(2))).status, 204);
+  assert.equal((await war.details()).next_games[0].mission_id, lamp.id);
+  await assertError(await ask("DELETE", `missions/${lamp.id}`, war.ansel), 409, "conflict");
+  assert.equal((await choose(null)).status, 204);
+  assert.equal((await ask("DELETE", `missions/${lamp.id}`, war.ansel)).status, 204);
+  // The log of the campaign has the choice, but cannot bring the mission back.
+  await assertError(await war.undoLast(), 409, "conflict");
 });

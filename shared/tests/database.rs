@@ -154,6 +154,51 @@ fn next_game() -> NextGame {
         team_a_id: "team".into(),
         player_b_id: "friend".into(),
         team_b_id: "rivals".into(),
+        mission_id: Some("mission".into()),
+    }
+}
+
+fn terrain() -> Terrain {
+    Terrain {
+        id: "ruin".into(),
+        name: "Ruin".into(),
+        content: TerrainContent {
+            origin: "Something we built".into(),
+            count: 2,
+            shape: Shape::LShape { wall: 50 },
+            size: Some(Size {
+                width: 450,
+                depth: 400,
+                height: 300,
+            }),
+            is_measured: true,
+        },
+        revision: 1,
+        created_at: 1_798_000_000,
+        updated_at: 1_798_000_000,
+    }
+}
+
+fn mission() -> Mission {
+    Mission {
+        id: "mission".into(),
+        name: "The last lamp".into(),
+        content: MissionContent {
+            kind: Some(MissionKind::BossFight),
+            layout: Layout {
+                pieces: vec![Placed {
+                    terrain_id: "ruin".into(),
+                    x: 1500,
+                    y: 1100,
+                    turn: 45,
+                }],
+                ..Layout::default()
+            },
+            terms: Terms::default(),
+        },
+        revision: 1,
+        created_at: 1_798_000_000,
+        updated_at: 1_798_000_000,
     }
 }
 
@@ -295,6 +340,10 @@ fn filled() -> Script {
     script.insert("invites", &invite());
     script.insert("invite_guesses", &guess());
     script.insert("changes", &change());
+    // Without the pieces that the list starts with.
+    script.add("DELETE FROM terrain", vec![]);
+    script.insert("terrain", &terrain());
+    script.insert("missions", &mission());
     script.insert("next_games", &next_game());
     script.insert("battles", &battle());
     script.insert("operatives", &operative());
@@ -330,6 +379,8 @@ fn records_match_the_tables() {
         "operatives",
         "sheets",
         "sheet_versions",
+        "terrain",
+        "missions",
     ];
     for table in tables {
         script.add(
@@ -358,6 +409,8 @@ fn records_match_the_tables() {
     assert_same(row(12), &operative());
     assert_same(row(13), &sheet());
     assert_same(row(14), &sheet_version());
+    assert_same(row(15), &terrain());
+    assert_same(row(16), &mission());
 
     // A new table needs a record here too.
     let existing: BTreeSet<_> = results
@@ -367,6 +420,8 @@ fn records_match_the_tables() {
         .map(|row| row["name"].as_str().unwrap())
         // Its record is in the `galaxy` crate, and the tests of the server cover it.
         .filter(|name| *name != "galaxy_entries")
+        // Only the server reads this log.
+        .filter(|name| *name != "library_changes")
         .collect();
     assert_eq!(existing, BTreeSet::from(tables));
 }

@@ -14,6 +14,9 @@ pub struct NextGame {
     pub team_a_id: String,
     pub player_b_id: String,
     pub team_b_id: String,
+    /// The mission that it is played with, if the players chose one.
+    #[serde(default)]
+    pub mission_id: Option<String>,
 }
 
 impl NextGame {
