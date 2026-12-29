@@ -3,11 +3,13 @@
 use crate::api::{self, Problem};
 use crate::campaigns::Fields;
 use crate::components::{BACK, Emblem, Icon, Load, Sending, ToAccount, set_title};
+use crate::galaxy::{self, Galaxy};
 use crate::game::{Next, can_play};
 use crate::games::{Timeline, Waiting, War};
 use crate::planets::{count, holdings};
 use crate::space::{self, Space};
 use crate::teams;
+use ::galaxy::war::Entry;
 use leptos::ev::SubmitEvent;
 use leptos::html;
 use leptos::prelude::*;
@@ -19,11 +21,11 @@ use shared::{
     Planet, Team, User,
 };
 
-// Drawings of the sections: a house, a star with an orbit, a clock, a planet on its orbit, two people and an open book.
+// Drawings of the sections: a house, a star with an orbit, a clock, a galaxy, two people and an open book.
 const HOME: &str = "M4 11 12 4l8 7v9h-5v-6H9v6H4z";
 const MAP: &str = "M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M18.4 4.2a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8";
 const CHRONICLE: &str = "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7.5V12l3 2";
-const PLANETS: &str = "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM4 16c-2 4 5 2 11-3s8-9 5-10-6 1-9 3";
+const GALAXY: &str = "M12 10.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6M8.5 14.5C5.5 11 8 6 13 6c4.5 0 8 3 8 7M15.5 9.5C18.5 13 16 18 11 18c-4.5 0-8-3-8-7";
 const TEAMS: &str = "M9 4.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7M2.5 19.5c.3-3.5 2.8-5.5 6.5-5.5s6.2 2 6.5 5.5M15.5 4.9a3.5 3.5 0 0 1 0 6.2M18 14.6c2 .8 3.2 2.5 3.5 4.9";
 pub const STORIES: &str =
     "M12 7c-2-1.6-4.7-2-8-2v13c3.3 0 6 .4 8 2 2-1.6 4.7-2 8-2V5c-3.3 0-6 .4-8 2ZM12 7v13";
@@ -32,7 +34,7 @@ pub const STORIES: &str =
 pub const PHONE: f64 = 760.0;
 
 /// What a campaign needs before it can open.
-type Loaded = (CampaignDetails, CampaignMap, Vec<LoreSummary>);
+type Loaded = (CampaignDetails, CampaignMap, Vec<LoreSummary>, Vec<Entry>);
 
 /// The campaign that is open, for everything in it.
 #[derive(Clone, Copy)]
@@ -54,6 +56,7 @@ pub struct Open {
     pub pointed: RwSignal<Option<usize>>,
     /// Whether the screen is as narrow as a phone. The same width as in style.css.
     pub narrow: Memo<bool>,
+    pub galaxy: Galaxy,
 }
 
 impl Open {
@@ -78,12 +81,13 @@ impl Open {
         futures::try_join!(
             api::campaign(id.clone()),
             api::map(id.clone()),
-            api::lore(id)
+            api::lore(id.clone()),
+            galaxy::load(id)
         )
     }
 
     /// Shows the campaign as it was loaded.
-    pub fn show(self, (details, map, lore): Loaded) {
+    pub fn show(self, (details, map, lore, entries): Loaded) {
         // What did not change is not drawn again.
         if self.details.with_untracked(|before| before != &details) {
             self.details.set(details);
@@ -93,6 +97,13 @@ impl Open {
         }
         if self.lore.with_untracked(|before| before != &lore) {
             self.lore.set(lore);
+        }
+        if self
+            .galaxy
+            .entries
+            .with_untracked(|before| before != &entries)
+        {
+            self.galaxy.entries.set(entries);
         }
     }
 
@@ -163,11 +174,12 @@ async fn load(id: String) -> Result<Loaded, Problem> {
     futures::try_join!(
         api::campaign(id.clone()),
         api::map(id.clone()),
-        api::lore(id)
+        api::lore(id.clone()),
+        galaxy::load(id)
     )
 }
 
-fn open((details, map, lore): Loaded) -> impl IntoView {
+fn open((details, map, lore, entries): Loaded) -> impl IntoView {
     let map = RwSignal::new(map);
     let details = RwSignal::new(details);
     let lore = RwSignal::new(lore);
@@ -211,6 +223,7 @@ fn open((details, map, lore): Loaded) -> impl IntoView {
         operatives,
         pointed: RwSignal::new(None),
         narrow,
+        galaxy: Galaxy::new(entries),
     };
     provide_context(open);
 
@@ -243,13 +256,15 @@ fn open((details, map, lore): Loaded) -> impl IntoView {
     let whole = Memo::new(move |_| narrow.get() && path.get() == open.address("/map"));
     // At the table, there is nothing on the screen but the player's own team.
     let playing = Memo::new(move |_| path.get() == open.address("/play"));
+    let in_galaxy = open.galaxy.shown;
     let shown = Memo::new(move |_| {
-        !playing.get() && (!narrow.get() || whole.get() || planet.get().is_some())
+        !playing.get()
+            && (!narrow.get() || whole.get() || planet.get().is_some() || in_galaxy.get())
     });
     // Once it has started, it stays, so that it is there at once the next time.
     let started = Memo::new(move |before| before == Some(&true) || shown.get());
     view! {
-        <div class="app" class:whole=whole class:playing=playing>
+        <div class="app" class:whole=whole class:playing=playing class:deep=in_galaxy class:seeking=open.galaxy.seeking>
             <header class="top">
                 <A href="/" attr:class="tool" attr:aria-label="All campaigns"><Icon path=BACK /></A>
                 <A href=open.address("") exact=true attr:class="brand">
@@ -259,7 +274,8 @@ fn open((details, map, lore): Loaded) -> impl IntoView {
                     <A href=open.address("") exact=true><Icon path=HOME />"Overview"</A>
                     <A href=open.address("/map") attr:class="phone"><Icon path=MAP />"Map"</A>
                     <A href=open.address("/chronicle")><Icon path=CHRONICLE />"Chronicle"</A>
-                    <A href=open.address("/planets")><Icon path=PLANETS />"Planets"</A>
+                    <A href=open.address("/galaxy")><Icon path=GALAXY />"Galaxy"</A>
+                    <A href=open.address("/planets") attr:class="wide">"Planets"</A>
                     <A href=open.address("/teams")><Icon path=TEAMS />"Teams"</A>
                     <A href=open.address("/stories")><Icon path=STORIES />"Stories"</A>
                     <A href=open.address("/players") attr:class="wide">"Players"</A>
@@ -268,7 +284,8 @@ fn open((details, map, lore): Loaded) -> impl IntoView {
                 <ToAccount />
             </header>
             <section class="space" aria-label="Map" hidden=move || !shown.get()>
-                <Show when=move || started.get()><Space shown /></Show>
+                <Show when=move || !in_galaxy.get() && started.get()><Space shown /></Show>
+                <Show when=move || in_galaxy.get()><galaxy::Sky shown /></Show>
                 {move || planet.get().map(|_| view! {
                     <A href=move || open.whole_map() attr:class="all"><Icon path=BACK />"All planets"</A>
                 })}
@@ -376,6 +393,7 @@ pub fn Overview() -> impl IntoView {
             })}
             <h2>"Who holds what"</h2>
             {holders}
+            <div class="doit"><A href=open.address("/planets") attr:class="button quiet">"List of planets"</A></div>
             <h2>{count(players.len(), "player")}</h2>
             <p class="names-of">{players.join(", ")}</p>
             <div class="doit">

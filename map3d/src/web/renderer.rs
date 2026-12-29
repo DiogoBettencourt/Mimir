@@ -3,13 +3,11 @@
 use glam::{Vec2, Vec3};
 use web_sys::{WebGl2RenderingContext as Gl, WebGlTexture};
 
-use super::{
-    gl::{Program, Shape, Value},
-    paint::{Painter, Painting, Skin, finish_all},
-};
+use super::paint::{Painter, Painting, Skin, finish_all};
 use crate::{
     camera::Camera,
     fleet::{Bombardment, Hit, Ship},
+    gl::{Program, Shape, Value},
     hull::ship as hull,
     look::{Ring, light},
     map::Map,

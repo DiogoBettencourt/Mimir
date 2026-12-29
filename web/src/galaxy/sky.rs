@@ -1,0 +1,544 @@
+//! The view next to the pages: the galaxy, and the planets of a system once the view is close
+//! enough. The galaxy is drawn by the `galaxy` crate, and planets by `map3d`.
+
+use super::{Star, act, address_of, colour, name_of, system_of};
+use crate::campaign::{Open, PHONE};
+use crate::components::{BACK, Icon, SEARCH};
+use crate::space::{Map3d, load_map, wants_calm};
+use ::galaxy::address::Address;
+use ::galaxy::place::Place;
+use ::galaxy::setting::Setting;
+use ::galaxy::war::Deed;
+use js_sys::Reflect;
+use leptos::ev::Custom;
+use leptos::html;
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+use leptos_router::hooks::use_navigate;
+use serde_json::json;
+use shared::User;
+use std::time::Duration;
+use wasm_bindgen::{JsCast, JsValue, prelude::wasm_bindgen};
+
+#[wasm_bindgen]
+extern "C" {
+    /// What `load` in galaxy/load.js returns.
+    #[derive(Clone)]
+    pub type Stars;
+
+    /// In index.html.
+    #[wasm_bindgen(js_name = loadGalaxy, catch)]
+    pub async fn load_galaxy() -> Result<JsValue, JsValue>;
+
+    #[wasm_bindgen(method, catch)]
+    fn open(this: &Stars, place: &web_sys::Element, calm: bool) -> Result<(), JsValue>;
+    #[wasm_bindgen(method, catch)]
+    fn pause(this: &Stars) -> Result<(), JsValue>;
+    #[wasm_bindgen(method, catch)]
+    fn resume(this: &Stars) -> Result<(), JsValue>;
+    #[wasm_bindgen(method, catch, js_name = setInsets)]
+    fn set_insets(
+        this: &Stars,
+        top: f32,
+        right: f32,
+        bottom: f32,
+        left: f32,
+    ) -> Result<(), JsValue>;
+    #[wasm_bindgen(method, catch, js_name = setMarks)]
+    fn set_marks(this: &Stars, marks: &JsValue) -> Result<(), JsValue>;
+    #[wasm_bindgen(method, catch)]
+    fn visit(this: &Stars, address: &str) -> Result<bool, JsValue>;
+    #[wasm_bindgen(method, catch)]
+    fn home(this: &Stars) -> Result<(), JsValue>;
+    #[wasm_bindgen(method, catch, js_name = setSetting)]
+    fn set_setting(this: &Stars, setting: &str, zoned: bool) -> Result<(), JsValue>;
+    #[wasm_bindgen(method, catch)]
+    fn closest(this: &Stars, east: f64, south: f64) -> Result<Option<String>, JsValue>;
+    #[wasm_bindgen(method, catch)]
+    fn measure(this: &Stars) -> Result<(), JsValue>;
+    #[wasm_bindgen(method, catch)]
+    pub fn describe(this: &Stars, address: &str) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(method, catch)]
+    pub fn focus(this: &Stars) -> Result<Option<Vec<f64>>, JsValue>;
+}
+
+pub fn field(object: &JsValue, name: &str) -> JsValue {
+    Reflect::get(object, &name.into()).unwrap_or_default()
+}
+
+/// How long the planet designer waits before it draws a change, because each one needs new ground.
+const PAUSE: Duration = Duration::from_millis(120);
+
+/// How wide the list of stars to choose from is, in CSS pixels, as in style.css.
+const OFFER: f64 = 220.0;
+
+#[component]
+pub fn Sky(shown: Memo<bool>) -> impl IntoView {
+    let open = expect_context::<Open>();
+    let galaxy = open.galaxy;
+    let (stars_place, planets_place) = (NodeRef::<html::Div>::new(), NodeRef::<html::Div>::new());
+    let names = NodeRef::<html::Div>::new();
+    let stars = RwSignal::new_local(None::<Stars>);
+    let planets = RwSignal::new_local(None::<Map3d>);
+    let (stars_ready, planets_ready) = (RwSignal::new(false), RwSignal::new(false));
+    let problem = RwSignal::new(false);
+    let system = Memo::new(move |_| galaxy.place.get().map(|place| place.system));
+    let planet = Memo::new(move |_| galaxy.place.get().and_then(|place| place.planet));
+    let inside = Memo::new(move |_| galaxy.inside.get() && system.get().is_some());
+
+    // Another system starts among the stars, and the page of a planet at the planet.
+    Effect::new(move |before: Option<Option<Address>>| {
+        let system = system.get();
+        let planet = planet.get();
+        if planet.is_some() {
+            galaxy.inside.set(true);
+        } else if before.is_some_and(|before| before != system) {
+            galaxy.inside.set(false);
+        }
+        system
+    });
+
+    // The stars that a finger could mean, and where it was.
+    let offered = RwSignal::new((Vec::<Address>::new(), [0.0; 2]));
+    let navigate = use_navigate();
+    let to = navigate.clone();
+    let of_stars = window_event_listener(
+        Custom::new("galaxy"),
+        move |event: web_sys::CustomEvent| {
+            let detail = event.detail();
+            let address = field(&detail, "address")
+                .as_string()
+                .and_then(|text| text.parse::<Address>().ok());
+            match field(&detail, "type").as_string().as_deref() {
+                Some("ready") => stars_ready.set(true),
+                // The page led there itself if it is open already.
+                Some("selected")
+                    if address != system.get_untracked() && !galaxy.inside.get_untracked() =>
+                {
+                    match address {
+                        Some(address) => {
+                            to(&address_of(open, system_of(address)), Default::default())
+                        }
+                        None => to(&open.address("/galaxy"), Default::default()),
+                    }
+                }
+                Some("offered") => {
+                    let read = |one: JsValue| one.as_string()?.parse::<Address>().ok();
+                    let addresses = field(&detail, "addresses").unchecked_into::<js_sys::Array>();
+                    let place = ["x", "y"].map(|axis| field(&detail, axis).as_f64());
+                    let place = place.map(Option::unwrap_or_default);
+                    offered.set((addresses.iter().filter_map(read).collect(), place));
+                }
+                Some("entered") => galaxy.inside.set(true),
+                Some("failed") => problem.set(true),
+                Some("measured") => {
+                    let passes = field(&detail, "passes");
+                    let speed = |index: u32, name: &str| {
+                        field(&Reflect::get_u32(&passes, index).unwrap_or_default(), name)
+                            .as_f64()
+                            .unwrap_or(1.0)
+                    };
+                    galaxy.measured.set(format!(
+                    "{:.0} frames per second at {}×{}, {:.0} during the slowest 1%, {:.1} ms of the processor per frame. {:.0} frames per second with far fewer pixels.",
+                    1000.0 / speed(0, "frame"), speed(0, "width"), speed(0, "height"),
+                    1000.0 / speed(0, "slowest"), speed(0, "work"), 1000.0 / speed(1, "frame"),
+                ));
+                }
+                _ => {}
+            }
+        },
+    );
+    let of_planets =
+        window_event_listener(Custom::new("map3d"), move |event: web_sys::CustomEvent| {
+            let detail = event.detail();
+            let kind = field(&detail, "type").as_string().unwrap_or_default();
+            let index = field(&detail, "index").as_f64().map(|index| index as usize);
+            let Some(system) = system.get_untracked() else {
+                return;
+            };
+            match kind.as_str() {
+                "ready" => planets_ready.set(true),
+                "failed" => problem.set(true),
+                "selected" | "deselected" if galaxy.draft.with_untracked(Option::is_some) => {
+                    galaxy.working_on.set(index);
+                }
+                "selected" => {
+                    let planet = index.map(|index| index as u8 + 1);
+                    navigate(
+                        &address_of(open, Place { system, planet }),
+                        Default::default(),
+                    );
+                }
+                "deselected" => navigate(&address_of(open, system_of(system)), Default::default()),
+                _ => {}
+            }
+        });
+    on_cleanup(move || {
+        of_stars.remove();
+        of_planets.remove();
+        if let Some(Some(stars)) = stars.try_get_untracked() {
+            let _ = stars.pause();
+        }
+        if let Some(Some(planets)) = planets.try_get_untracked() {
+            let _ = planets.pause();
+        }
+    });
+
+    Effect::new(move |_| {
+        spawn_local(async move {
+            let _ = match load_galaxy().await {
+                Ok(loaded) => stars.try_set(Some(loaded.unchecked_into())).map(|_| ()),
+                Err(_) => problem.try_set(true).map(|_| ()),
+            };
+        });
+    });
+    // Planets only once someone looks at them.
+    Effect::new(move |_| {
+        if inside.get() && planets.with_untracked(Option::is_none) {
+            spawn_local(async move {
+                let _ = match load_map().await {
+                    Ok(loaded) => planets.try_set(Some(loaded.unchecked_into())).map(|_| ()),
+                    Err(_) => problem.try_set(true).map(|_| ()),
+                };
+            });
+        }
+    });
+
+    let opened = RwSignal::new(false);
+    Effect::new(move |_| {
+        let (Some(stars), Some(place)) = (stars.get(), stars_place.get()) else {
+            return;
+        };
+        let [top, right, bottom, left] = covered(open);
+        match stars
+            .open(&place, wants_calm())
+            .and_then(|()| stars.set_insets(top, right, bottom, left))
+        {
+            Ok(()) => opened.set(true),
+            Err(_) => problem.set(true),
+        }
+    });
+    // Before the names of anything.
+    let setting = Memo::new(move |_| {
+        let setting = galaxy.war.with(|war| war.setting.clone());
+        setting.to_lines()
+    });
+    Effect::new(move |_| {
+        let (setting, zoned) = (setting.get(), galaxy.zoned.get());
+        if let (true, Some(stars)) = (opened.get(), stars.get_untracked()) {
+            let _ = stars.set_setting(&setting, zoned);
+        }
+    });
+    Effect::new(move |_| {
+        let (Some(text), true) = (galaxy.import.get(), opened.get()) else {
+            return;
+        };
+        galaxy.import.set(None);
+        let Some(stars) = stars.get_untracked() else {
+            return;
+        };
+        let wrong = |why| format!("This is not the file of a setting: {why}.");
+        let setting = serde_json::from_str::<Setting>(&text).map_err(wrong);
+        let setting = setting.and_then(|setting| {
+            setting.settled(|at| {
+                let found = stars.closest(at.x.into(), at.y.into()).ok()??;
+                found.parse().ok()
+            })
+        });
+        match setting {
+            Ok(setting) => {
+                let deed = Deed::Setting {
+                    setting: Some(Box::new(setting)),
+                };
+                act(open, galaxy.importing, deed, move || galaxy.home.notify());
+            }
+            Err(why) => galaxy.importing.fail(why),
+        }
+    });
+    let visit = move |system: Address| {
+        let Some(stars) = stars.get_untracked() else {
+            return;
+        };
+        let address = system.to_string();
+        let _ = stars.visit(&address);
+        let about = stars.describe(&address).unwrap_or_default();
+        let kind = field(&about, "kind").as_string();
+        galaxy.star.set(Some(Star {
+            address: system,
+            kind,
+        }));
+    };
+    Effect::new(move |_| {
+        if let (true, Some(system)) = (opened.get(), system.get()) {
+            visit(system);
+        }
+    });
+    // Flies out again, so that the star does not open at once.
+    Effect::new(move |before: Option<bool>| {
+        let inside = inside.get();
+        if let (Some(true), false, Some(system)) = (before, inside, system.get_untracked()) {
+            visit(system);
+        }
+        inside
+    });
+    Effect::new(move |_| {
+        let (inside, shown, opened) = (inside.get(), shown.get(), opened.get());
+        if let (Some(stars), true) = (stars.get_untracked(), opened) {
+            let _ = if inside || !shown {
+                stars.pause()
+            } else {
+                stars.resume()
+            };
+        }
+    });
+    Effect::new(move |before: Option<()>| {
+        galaxy.home.track();
+        if let (true, Some(stars)) = (before.is_some(), stars.get_untracked()) {
+            galaxy.inside.set(false);
+            let _ = stars.home();
+        }
+    });
+    Effect::new(move |before: Option<()>| {
+        galaxy.measure.track();
+        if let (true, Some(stars)) = (before.is_some(), stars.get_untracked()) {
+            galaxy.inside.set(false);
+            galaxy
+                .measured
+                .set("Measuring. Keep the view in sight for about 15 seconds.".to_owned());
+            let _ = stars.measure();
+        }
+    });
+
+    // What players hold, where they fight next, and where the player is.
+    let me = expect_context::<User>().id;
+    let marks = Memo::new(move |_| {
+        let war = galaxy.war.get();
+        let mut places: Vec<Address> = war.systems.keys().copied().collect();
+        places.extend(war.plans.iter().map(|plan| plan.place.system));
+        let at = war.warp.then(|| war.traveller(&me).at);
+        places.extend(at);
+        places.sort_unstable();
+        places.dedup();
+        let marks = places.into_iter().map(|system| {
+            let holder = war.holder(system).map(|player| colour(open, player));
+            let mut name = name_of(open, system_of(system));
+            if war.plans.iter().any(|plan| plan.place.system == system) {
+                name += " · next game";
+            } else if at == Some(system) {
+                name += " · you are here";
+            }
+            json!({ "address": system.to_string(), "name": name, "colour": holder.unwrap_or("#f3eee6") })
+        });
+        serde_json::Value::from_iter(marks).to_string()
+    });
+    Effect::new(move |_| {
+        let marks = marks.get();
+        if let (true, Some(stars)) = (opened.get(), stars.get_untracked()) {
+            let _ = stars.set_marks(&js_sys::JSON::parse(&marks).unwrap_or_default());
+        }
+    });
+
+    // The planets, as they are or as a player is building them. The names do not change the picture.
+    let design = Memo::new(move |_| {
+        let system = system.get()?;
+        let draft = galaxy.draft.get();
+        Some(draft.unwrap_or_else(|| galaxy.war.with(|war| war.system(system))))
+    });
+    let picture = Memo::new(move |_| {
+        if !inside.get() {
+            return None;
+        }
+        let mut design = design.get()?;
+        design
+            .planets
+            .iter_mut()
+            .for_each(|planet| planet.name.clear());
+        Some((
+            system.get()?,
+            serde_json::to_string(&design.map(system.get()?)).ok()?,
+        ))
+    });
+    let focus = Memo::new(move |_| match galaxy.draft.with(Option::is_some) {
+        true => galaxy.working_on.get(),
+        false => planet.get().map(|planet| usize::from(planet) - 1),
+    });
+    let measure_names = move || {
+        if let (Some(Some(planets)), Some(Some(names))) =
+            (planets.try_get_untracked(), names.try_get_untracked())
+        {
+            let _ = planets.set_names(&names);
+        }
+    };
+    let drawn = StoredValue::new(None::<(Address, bool)>);
+    let show = move || {
+        let (Some(planets), Some(place), Some((system, map))) = (
+            planets.try_get_untracked().flatten(),
+            planets_place.try_get_untracked().flatten(),
+            picture.try_get_untracked().flatten(),
+        ) else {
+            return;
+        };
+        let building = galaxy.draft.with_untracked(Option::is_some);
+        drawn.set_value(Some((system, building)));
+        let [top, right, bottom, left] = covered(open);
+        // While a player builds, planets stay where they are, and nothing has to fly.
+        let shown = planets
+            .open(&place, &map, 0, building || wants_calm())
+            .and_then(|()| planets.set_insets(top, right, bottom, left))
+            .and_then(|()| planets.select_planet(focus.get_untracked()));
+        match shown {
+            Ok(()) => request_animation_frame(measure_names),
+            Err(_) => problem.set(true),
+        }
+    };
+    let waiting = StoredValue::new(None::<TimeoutHandle>);
+    Effect::new(move |_| {
+        let picture = picture.get();
+        let there = planets.with(Option::is_some) && planets_place.get().is_some();
+        if let Some(waiting) = waiting.get_value() {
+            waiting.clear();
+        }
+        let Some((system, _)) = picture.filter(|_| there) else {
+            drawn.set_value(None);
+            planets_ready.set(false);
+            if let Some(planets) = planets.get_untracked() {
+                let _ = planets.pause();
+            }
+            return;
+        };
+        let building = galaxy.draft.with_untracked(Option::is_some);
+        if drawn.get_value() == Some((system, building)) {
+            waiting.set_value(set_timeout_with_handle(show, PAUSE).ok());
+        } else {
+            planets_ready.set(false);
+            show();
+        }
+    });
+    Effect::new(move |_| {
+        let focus = focus.get();
+        if let Some(planets) = planets.get_untracked() {
+            let _ = planets.select_planet(focus);
+        }
+    });
+    Effect::new(move |_| {
+        let shown = shown.get();
+        if let (true, Some(planets)) = (inside.get_untracked(), planets.get_untracked()) {
+            let _ = if shown {
+                planets.resume()
+            } else {
+                planets.pause()
+            };
+            measure_names();
+        }
+    });
+    let resized = window_event_listener(leptos::ev::resize, move |_| {
+        let [top, right, bottom, left] = covered(open);
+        if let Some(stars) = stars.get_untracked() {
+            let _ = stars.set_insets(top, right, bottom, left);
+        }
+        if let Some(planets) = planets.get_untracked() {
+            let _ = planets.set_insets(top, right, bottom, left);
+        }
+    });
+    on_cleanup(move || resized.remove());
+
+    let labels = move || {
+        let system = system.get();
+        let planets = design
+            .get()
+            .map(|design| design.planets)
+            .unwrap_or_default();
+        let labels = planets.into_iter().zip(1..).map(|(planet, number)| {
+            let holder = galaxy.war.with(|war| {
+                let place = Place { system: system?, planet: Some(number) };
+                war.claim(place).map(|claim| claim.holder.player.clone())
+            });
+            view! { <span class="label named"><super::Flag of=holder /><span>{planet.name}</span></span> }
+        });
+        let labels = labels.collect_view();
+        request_animation_frame(measure_names);
+        labels
+    };
+    let offer = move || {
+        let (addresses, [x, y]) = offered.get();
+        let place = stars_place.get_untracked()?;
+        if addresses.is_empty() || inside.get() {
+            return None;
+        }
+        // On the side of the finger that has more room.
+        let (width, height) = (
+            f64::from(place.client_width()),
+            f64::from(place.client_height()),
+        );
+        let left = format!(
+            "{}px",
+            (x - OFFER / 2.0).clamp(8.0, (width - OFFER - 8.0).max(8.0))
+        );
+        let below = y < height / 2.0;
+        let top = below.then(|| format!("{}px", y + 30.0));
+        let bottom = (!below).then(|| format!("{}px", height - y + 30.0));
+        let rows = addresses.into_iter().map(|address| {
+            let about = stars.with_untracked(|stars| {
+                let about = stars.as_ref()?.describe(&address.to_string()).ok()?;
+                field(&about, "kind").as_string()
+            });
+            let holder = galaxy.war.with(|war| war.holder(address).map(str::to_owned));
+            view! {
+                <li>
+                    <leptos_router::components::A href=address_of(open, system_of(address))>
+                        <super::Flag of=holder />
+                        <span><b>{name_of(open, system_of(address))}</b><small>{about}</small></span>
+                    </leptos_router::components::A>
+                </li>
+            }
+        });
+        let rows = rows.collect_view();
+        Some(view! {
+            <div class="offer" role="group" aria-label="Which star?" style:left=left style:top=top style:bottom=bottom>
+                <ul>{rows}</ul>
+            </div>
+        })
+    };
+    let leave = move |_| galaxy.inside.set(false);
+    // On the page of a planet, the way back leads to the page of the system first.
+    let whole =
+        move || inside.get() && planet.get().is_none() && galaxy.draft.with(Option::is_none);
+    let up = move || {
+        planet
+            .get()
+            .and(system.get())
+            .filter(|_| galaxy.draft.with(Option::is_none))
+    };
+    view! {
+        <div class="sky galaxy" class:ready=move || stars_ready.get() && !inside.get() node_ref=stars_place></div>
+        <div class="sky" class:ready=move || inside.get() && planets_ready.get() class:away=move || !inside.get() node_ref=planets_place></div>
+        <div class="names" class:away=move || !inside.get() aria-hidden="true" node_ref=names>{labels}</div>
+        {offer}
+        <Show when=move || !inside.get() && !galaxy.seeking.get()>
+            <leptos_router::components::A href=open.address("/galaxy/search") attr:class="all seek"><Icon path=SEARCH />"Search"</leptos_router::components::A>
+        </Show>
+        <Show when=whole><button type="button" class="all" on:click=leave><Icon path=BACK />"Back to the stars"</button></Show>
+        {move || up().map(|system| view! {
+            <leptos_router::components::A href=address_of(open, system_of(system)) attr:class="all"><Icon path=BACK />"The whole system"</leptos_router::components::A>
+        })}
+        <Show when=move || problem.get() || !(if inside.get() { planets_ready.get() } else { stars_ready.get() })>
+            <p class="wait" role="status">{move || match problem.get() {
+                true => "This device cannot show the galaxy. The pages still work.",
+                false if inside.get() => "Loading the planets…",
+                false => "Loading the galaxy…",
+            }}</p>
+        </Show>
+    }
+}
+
+/// How much of each edge something else covers: the header, and on a wide screen the fade into the
+/// page next to it.
+fn covered(open: Open) -> [f32; 4] {
+    let width = window().inner_width().ok().and_then(|width| width.as_f64());
+    match width.unwrap_or_default() {
+        _ if open.narrow.get_untracked() => [56.0, 0.0, 16.0, 0.0],
+        0.0..=PHONE => [56.0, 0.0, 16.0, 0.0],
+        0.0..=1100.0 => [72.0, 16.0, 20.0, 0.0],
+        _ => [72.0, 70.0, 20.0, 0.0],
+    }
+}

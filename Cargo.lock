@@ -33,6 +33,7 @@ name = "api"
 version = "0.1.0"
 dependencies = [
  "base64",
+ "galaxy",
  "getrandom",
  "serde",
  "serde_json",
@@ -463,6 +464,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "galaxy"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "js-sys",
+ "map3d",
+ "serde",
+ "serde_json",
+ "shared",
+ "wasm-bindgen",
+ "web-sys",
+]
+
+[[package]]
 name = "generic-array"
 version = "0.14.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -490,6 +505,9 @@ name = "glam"
 version = "0.34.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "627003914c6057c9c8f0832ee4f870b5a4f599d0cfa83f4072675114860cd0ff"
+dependencies = [
+ "serde_core",
+]
 
 [[package]]
 name = "gloo-net"
@@ -1902,6 +1920,7 @@ version = "0.1.0"
 dependencies = [
  "console_error_panic_hook",
  "futures",
+ "galaxy",
  "gloo-net 0.8.0",
  "js-sys",
  "leptos",

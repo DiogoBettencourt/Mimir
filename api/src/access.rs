@@ -144,6 +144,8 @@ impl Member {
                  WHEN 'faction' THEN {}
                  WHEN 'team' THEN {}
                  WHEN 'operative' THEN {}
+                 -- Whether that is an address is checked where entries are read.
+                 WHEN 'place' THEN 1
                  WHEN 'entry' THEN EXISTS (SELECT 1 FROM lore_entries
                      WHERE {VISIBLE_LORE} AND lore_entries.id = link.value ->> 'id')
              END ORDER BY link.key",

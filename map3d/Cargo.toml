@@ -11,6 +11,11 @@ publish.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = ["page"]
+# What a page needs to show the map. Without it, other crates can use the parts of this one.
+page = []
+
 [dependencies]
 glam = "0.34"
 shared = { path = "../shared" }

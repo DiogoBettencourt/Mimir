@@ -1,0 +1,144 @@
+# galaxy
+
+Mimir's galaxy, written in Rust and compiled to WebAssembly: about 400 billion star systems, and a way to fly from all of them down to one. None of them is stored. Each comes from its address and one seed, and is the same on every device.
+
+> **Status: proof of concept.** [`index.html`](index.html) is a page to try it on.
+
+## How it works
+
+**An address says where a system is.** The galaxy lies in a cube 131,072 light years wide, which is cut into eight again and again, down to cubes of 16 light years. The cube and a number inside it make up the address, which fits in 60 bits, or twelve letters such as `DHH5-ZZQ1-M04T`. Any system can be found from its address alone, in about 30 nanoseconds, without making any other.
+
+**Every size of cube has stars of its own.** The large cubes hold the few stars that can be seen across the galaxy, and the smallest hold the red dwarfs, which are seven out of eight. So a cube far away stays closed: whatever is inside is too faint to see. Each level of zoom needs about the same number of cubes, and the work for a frame does not depend on the size of the galaxy.
+
+**The number of stars in view is fixed, and the distance follows.** After each frame, stars become visible from a little further away or a little closer, until there are as many as the device should draw. A star fades in from nothing at that distance, so none ever pops up.
+
+**A star is eight bytes**, on the processor and on the graphics chip: its place in its cube, how bright it is, and its kind. They live in a pool that never grows, and the cubes that were out of view the longest make room for new ones. The chip fetches the stars from one texture, so everything is drawn with a single call.
+
+**Places are exact everywhere.** The eye is kept in 64-bit numbers, and the chip only gets differences to it. Near a star on the far side, the view is as steady as in the middle.
+
+**The haze is the same galaxy.** The light between the stars is painted from the map that also decides how many stars there are, so both always agree. It is only painted again when it would look different.
+
+**The galaxy is the same to the last bit.** Devices differ in the last digits of functions such as `exp` and `sin`, and one digit can decide whether a star exists. [`exact.rs`](src/exact.rs) uses only operations that the IEEE standard makes exact. A test compares a number made from thousands of stars between a normal program and a browser.
+
+**Planets come from the address too.** Each system has 3, 5 or 7 of them, with a type, a look, a size and an orbit. The number is odd, so two players cannot hold half each. Only famous systems of a setting can have an even number. An address with a number behind it, such as `DHH5-ZZQ1-M04T.3`, is one planet.
+
+**Every system has a name of its own, and the name leads back to it.** There is no list of names. [`ranks.rs`](src/ranks.rs) gives each system a number, by giving every part of space as many numbers as it could need, and finds the address of each number. [`names.rs`](src/names.rs) scrambles the number, so that neighbours have nothing in common, and writes it with the syllables of [`sounds.rs`](src/sounds.rs). Every step can be undone. The brightest systems have one short word, bright ones a longer word, and all others two words. Planets have the name of their system and a number, such as `Hedor Wynth III`. Each zone has one of six sounds, and no name can be said in two of them. A few syllables together would be rude in English or Portuguese, so one vowel gets a mark there. If a famous system of a setting has the name of another system, that one gets a mark too. A player cannot give anything a name that something else in the galaxy has.
+
+**A search has nothing to look up, so it makes the systems again.** A whole name or the number of a planet leads straight there. For everything else, [`search.rs`](src/search.rs) goes outwards from a place in shells and passes by zones where nothing can fit, so what it finds is the closest there is, and it can say how far it has looked. It checks names as numbers, without writing them. [`search.js`](search.js) runs it in a worker, away from the page.
+
+**A finger may miss.** A tap on a name means that system. Otherwise, bright systems and those that players know count for more, and if several could be meant, the page asks which one. With a mouse, the system under it shows its name before a click.
+
+**A campaign only keeps what happened.** That is one list: games, changes to planets and systems, jumps, and the choice of a setting. [`war.rs`](src/war.rs) goes through the list and works out who holds what, with the same rules in the app and on the server. Taking something back means removing the last entry. A campaign with 200 games is a few kilobytes, however large the galaxy is.
+
+**A setting lies on top.** It is a file with zones, a rift and systems that have a fixed place and name. See [below](#settings).
+
+Players keep addresses, so the galaxy must not change once campaigns use it. A test fails when it does.
+
+## How it is built up
+
+| Part | Job |
+| --- | --- |
+| `address.rs`, `exact.rs` | Cubes, addresses, and arithmetic that is the same everywhere |
+| `shape.rs`, `stars.rs`, `kind.rs` | How many stars are where, which ones, and what they are |
+| `ranks.rs`, `names.rs`, `sounds.rs` | What they are called, and which system a name belongs to |
+| `search.rs`, `search.js` | Finding systems by what they are like |
+| `place.rs`, `planets.rs` | The address of a system or a planet, and the planets of each system |
+| `war.rs` | Who holds what, who may do what, and the numbers behind it in `RULES` |
+| `setting.rs`, [`settings/`](settings) | Zones, rifts and famous systems |
+| `sight.rs`, `pool.rs` | What can be seen, and where its stars are kept |
+| `camera.rs`, `voyage.rs`, `gesture.rs` | Where the view is, and how fingers and flights move it |
+| `web/`, `shaders/` | Everything that needs a browser. Only with the feature `page` |
+
+[`web`](../web/README.md) and [`api`](../api/README.md) can use the crate without that feature, to work with addresses and the rules.
+
+## Rules
+
+These are a first version to play with, and all their numbers are in `RULES`.
+
+- Players hold planets, with whichever kill team took them. That team is the garrison.
+- One win takes a planet that nobody holds. Taking one from another player needs two wins in a row there. A win of the holder starts the count again.
+- Whoever holds more than half of the planets of a system holds the system.
+- Only the holder of a planet changes its name, type, look and size. Only the holder of a system changes its name, its orbits and the number of its planets.
+- The player with fewer planets chooses where to fight.
+- With warp travel, a player can only choose a place in the system they are in. A jump goes up to 10,000 light years. Everyone starts with two jumps, and each game brings both players one more. A campaign can turn this off.
+
+`cargo run -p galaxy --release --example campaign` plays 2,000 campaigns of half a year, with 65 games each around a home system with five planets:
+
+| Players | Somebody first holds the system after | The leader ends with |
+| --- | --- | --- |
+| 2, equally strong | 6 to 10 games | 60% of the planets |
+| 2, one wins 80% of the games | | 66% of the planets |
+| 3 | 13 to 17 games | 46% of the planets |
+| 4 | In almost half of the campaigns, nobody does | 42% of the planets |
+
+It assumes that everybody fights over the same five planets. In a real campaign, players can go elsewhere.
+
+## Settings
+
+A setting is a JSON file that a player imports on the page of the galaxy. [`settings/standard.json`](settings/standard.json) is what a campaign has without one.
+
+| Field | What it is |
+| --- | --- |
+| `name` | What the setting is called |
+| `home` | The name of the landmark where everyone starts |
+| `zones` | Each has a `name`, a `colour` such as `#58b2ff`, and an `outline`, a list of points. It can have a `label`, the point for its name, `kinds`, the types of planets it has more of, and `sound`, how the names of its systems sound: `plain`, `solemn`, `harsh`, `soft`, `ancient` or `clipped`. Where zones overlap, the first one counts |
+| `rifts` | Each has a `name`, a `colour`, a `width` and a `path`, a list of points |
+| `landmarks` | Systems with a fixed `name` and up to 11 `planets` with a name and a type, from the star outwards. Each has a place, `at`. The import finds the star there and writes down its `address` instead |
+
+A point is `[east, south]` in light years from the middle. The disc reaches about 60,000 in each direction.
+
+Zones cost next to nothing to draw. They become one small picture when the setting is chosen, and the haze looks it up once for each pixel. A system where someone has fought keeps its planets and name, whatever setting comes later.
+
+## Numbers
+
+Measured on 29 December 2026 on a cloud machine with 4 virtual processors and **no graphics chip**. So there are no frame rates here: they have to be measured on real devices, with the button **Measure speed**.
+
+| What | Result |
+| --- | --- |
+| Star systems, counted one by one | 400,285,529,423, in 14.1 billion cubes that have room for stars. Counting took 6 minutes on 4 threads |
+| Making stars, on one thread | 370 to 420 million a second in the four smallest sizes of cube, which hold all but 0.03% of the systems. 1 to 46 million a second in the others, where each star is checked against the map |
+| Finding what is in view, while falling from the whole galaxy to one star in 5 seconds | 0.55 ms a frame with 250,000 stars, 0.25 ms with the 90,000 that phones get. Half of the frames take less than 0.25 ms. A few take up to 7 ms, when many cubes are new |
+| Choosing the stars that get a name, three times a second | Took more than half of the processor time on a phone, because it made every star in view again. Leaving out cubes that are too far away brought the time of all code in a frame from 7.4 ms to 3.4 ms, on a processor slowed down four times |
+| Systems made during that fall | 4.2 million, or 0.001% of the galaxy |
+| Drawn at once | About 250,000 stars on a computer and 90,000 on a phone, in one call |
+| Memory for the stars | 7 MB on a computer and 2.2 MB on a phone, and as much again on the graphics chip. It does not grow |
+| Making a name, and finding a system by its name | About 4 µs and 3 µs, anywhere in the galaxy. The numbers behind it take 4 ms to work out, once |
+| Finding 30 systems by the beginning of a name | 6 to 9 ms. With the whole first word of two, 0.3 to 0.8 seconds, because few systems share one |
+| Finding 30 systems by their zone, planets or number of planets | 1 to 21 ms |
+| Tapping 16 pixels next to one of the 60 brightest stars on a phone | Used to choose the right one 4 to 8 times. Now it opens, or is on the list that the page offers, 58 to 60 times |
+| Start | 50 ms for the map of the galaxy |
+| Download | 360 kB, or 144 kB compressed with gzip |
+
+## Build
+
+Install the tools listed in the [main README](../README.md#requirements). From the repository root:
+
+```sh
+cargo build -p galaxy --features page --release --target wasm32-unknown-unknown
+wasm-bindgen --target web --out-dir galaxy/pkg --out-name galaxy \
+  target/wasm32-unknown-unknown/release/galaxy.wasm
+wasm-opt -O3 --output galaxy/pkg/galaxy_opt.wasm galaxy/pkg/galaxy_bg.wasm
+mv galaxy/pkg/galaxy_opt.wasm galaxy/pkg/galaxy_bg.wasm
+```
+
+Then serve the `galaxy/` folder with any static file server.
+
+## Test and measure
+
+```sh
+cargo test -p galaxy
+cargo run -p galaxy --release --example speed      # making stars
+cargo run -p galaxy --release --example zoom       # finding what is in view, frame by frame
+cargo run -p galaxy --release --example search     # finding systems
+cargo run -p galaxy --release --example names      # making names, and finding systems by them
+cargo run -p galaxy --release --example campaign   # playing campaigns with the rules
+cargo run -p galaxy --release --example census     # counts every system, which takes minutes
+```
+
+The browser test opens the built galaxy in Chrome:
+
+```sh
+cd map3d/browser-test
+npm ci
+npm run galaxy
+```

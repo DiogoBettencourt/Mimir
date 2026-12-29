@@ -71,6 +71,7 @@ jobs:
         if: ${{ !cancelled() }}
       # The code that only exists in the browser.
       - run: cargo clippy --locked -p map3d -p web --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo clippy --locked -p galaxy --features page --target wasm32-unknown-unknown -- -D warnings
         if: ${{ !cancelled() }}
       - run: cargo test --locked --workspace
         if: ${{ !cancelled() }}
@@ -105,11 +106,24 @@ jobs:
             echo "::error::The map takes $total bytes. The limit is $LARGEST_SIZE."
             exit 1
           fi
+      - name: Check the size of the galaxy
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          LARGEST_GALAXY: 370000
+        run: |
+          cd galaxy
+          total=$(cat load.js search.js pkg/galaxy.js pkg/galaxy_bg.wasm | wc --bytes)
+          echo "The galaxy takes $total bytes, at most $LARGEST_GALAXY." | tee --append "$GITHUB_STEP_SUMMARY"
+          [ "$total" -le "$LARGEST_GALAXY" ]
       - run: npm ci --ignore-scripts
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: map3d/browser-test
       # Uses the Chrome that is already on GitHub's computers.
       - run: npm test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: map3d/browser-test
+      # The same browser and helpers, for the galaxy.
+      - run: npm run galaxy
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: map3d/browser-test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

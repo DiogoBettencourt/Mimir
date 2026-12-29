@@ -59,6 +59,7 @@ pub fn Icon(
 }
 
 pub const BACK: &str = "m15 5-7 7 7 7";
+pub const SEARCH: &str = "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.5 15.5 21 21";
 pub const NEXT: &str = "m9 5 7 7-7 7";
 
 /// A flame over a broken ring, a lantern, a cog around a nail, and a crown of thorns.
@@ -179,6 +180,10 @@ impl Sending {
                 Err(problem) => self.problem.set(Some(problem.message())),
             }
         });
+    }
+
+    pub fn fail(self, why: String) {
+        self.problem.set(Some(why));
     }
 
     pub fn problem(self) -> impl IntoView {

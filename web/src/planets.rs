@@ -219,10 +219,14 @@ pub fn Missing(
     /// Whether to lead to the stories.
     #[prop(optional)]
     stories: bool,
+    /// Whether to lead to the galaxy.
+    #[prop(optional)]
+    galaxy: bool,
 ) -> impl IntoView {
     let open = expect_context::<Open>();
     Effect::new(move |_| open.set_title("Not found"));
     let (place, name) = match (teams, stories) {
+        _ if galaxy => ("galaxy", "galaxy"),
         (true, _) => ("teams", "kill teams"),
         (_, true) => ("stories", "stories"),
         _ => ("planets", "planets"),
@@ -230,9 +234,12 @@ pub fn Missing(
     view! {
         <article>
             <h1>"Not found"</h1>
-            <p class="lead">{format!("This campaign has no such {what}.")}</p>
+            <p class="lead">{match galaxy {
+                true => format!("There is no such {what}."),
+                false => format!("This campaign has no such {what}."),
+            }}</p>
             <div class="doit">
-                <A href=open.address(&format!("/{place}")) attr:class="button quiet">{format!("Go to its {name}")}</A>
+                <A href=open.address(&format!("/{place}")) attr:class="button quiet">{if galaxy { "Go to the galaxy".to_owned() } else { format!("Go to its {name}") }}</A>
             </div>
         </article>
     }

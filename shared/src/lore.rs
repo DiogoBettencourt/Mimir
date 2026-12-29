@@ -63,6 +63,8 @@ pub enum LinkKind {
     Operative,
     /// Another lore entry.
     Entry,
+    /// A star system in the galaxy or one of its planets, by its address.
+    Place,
 }
 
 /// A link from a lore entry to something in the same campaign. It has no name, so that it gives

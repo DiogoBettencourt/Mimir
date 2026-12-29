@@ -1630,3 +1630,58 @@ test("a search finds titles and texts, and never hidden ones", async () => {
   assert.deepEqual((await search(cookies.ansel, "quarry")).sort(), [secret, water].sort());
   assert.deepEqual(await search(cookies.dara, ""), (await read("campaigns/ours/lore", cookies.dara)).map(({ id }) => id));
 });
+
+test("the galaxy keeps what players do, as the rules allow it", async () => {
+  const war = await played("Galaxy");
+  const HOME = "DBBJ-009P-P00E";
+  const read_ = () => read(`campaigns/${war.id}/galaxy`, war.ansel);
+  const send = async (deed, cookie = war.ansel, known) =>
+    war.send("POST", "galaxy", { known: known ?? (await read_()).length, deed }, cookie);
+  const done = async (...how) => {
+    const response = await send(...how);
+    assert.equal(response.status, 200, await response.clone().text());
+    return response.json();
+  };
+  const [one, two] = war.teams;
+  const sides = [{ player: war.ids.ansel, team: one.id }, { player: war.ids.bram, team: two.id }];
+  const fight = (planet, winner, story = "") => ({ type: "fight", place: `${HOME}.${planet}`, sides, winner, story });
+  assert.deepEqual(await read_(), []);
+
+  const first = await done(fight(1, 0, " They held the door. "));
+  assert.deepEqual(await read_(), [
+    { number: 1, player: war.ids.ansel, at: first.at, deed: { ...fight(1, 0), story: "They held the door." } },
+  ]);
+  // Bram has fewer planets, and chooses.
+  const plan = { type: "plan", place: `${HOME}.2`, sides };
+  await assertError(await send(plan), 400, "invalid");
+  await done(plan, war.bram);
+
+  for (const wrong of [
+    {}, { type: "conquer" }, fight(99, 0), fight(1, 7), { ...fight(1, 0), place: "nowhere" },
+    { ...fight(2, 0), sides: [sides[0], { ...sides[1], team: one.id }] },
+    { ...fight(2, 0), sides: [sides[0], { ...sides[1], team: "nobody" }] },
+    { type: "travel", to: HOME },
+    { type: "build", system: HOME, name: "Mine", orbits: [] },
+    { type: "design", place: `${HOME}.2`, name: "Mine", kind: "ice", seed: 1, radius: 1 },
+  ]) await assertError(await send(wrong), 400, "invalid");
+  await assertError(await send(fight(2, 0), war.cato), 404, "not_found");
+
+  // Someone who has not seen the last entry has to look first, also when both act at once.
+  await assertError(await send(fight(2, 0), war.bram, 1), 409, "conflict");
+  const answers = await Promise.all([send(fight(2, 0), war.ansel, 2), send(fight(2, 1), war.bram, 2)]);
+  assert.deepEqual(answers.map(({ status }) => status).sort(), [200, 409]);
+
+  const takeBack = (number, cookie) => war.send("DELETE", `galaxy/${number}`, undefined, cookie);
+  await assertError(await takeBack(2, war.bram), 409, "conflict");
+  assert.equal((await takeBack(3, war.bram)).status, 204);
+  await assertError(await takeBack(2, war.ansel), 400, "invalid");
+  assert.equal((await read_()).length, 2);
+});
+
+test("a story can be about a place in the galaxy", async () => {
+  const { cookies } = await campaigns();
+  const place = (id) => ({ kind: "place", id });
+  const links = [place("DBBJ-009P-P00E"), place("DBBJ-009P-P00E.2"), place("nowhere")];
+  const id = await told(cookies.ansel, { links });
+  assert.deepEqual((await loreOf(cookies.ansel, id)).links, links.slice(0, 2));
+});

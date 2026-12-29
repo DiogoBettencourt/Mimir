@@ -14,4 +14,6 @@ pub mod pace;
 pub mod scene;
 
 #[cfg(target_arch = "wasm32")]
+pub mod gl;
+#[cfg(all(target_arch = "wasm32", feature = "page"))]
 mod web;

@@ -1,5 +1,6 @@
 //! Requests to the API.
 
+use ::galaxy::war::{Deed, Entry, NewEntry};
 use gloo_net::http::{Request, Response};
 use serde::de::DeserializeOwned;
 use shared::{
@@ -247,6 +248,22 @@ pub async fn sheet_versions(id: &str) -> Result<Vec<VersionSummary>, Problem> {
 pub async fn go_back(id: &str, revision: u32) -> Result<Sheet, Problem> {
     let address = format!("/api/sheets/{id}/versions/{revision}/restore");
     read(Request::post(&address).build()).await
+}
+
+/// What players did in the galaxy.
+pub async fn galaxy(campaign: String) -> Result<Vec<Entry>, Problem> {
+    get(&format!("campaigns/{campaign}/galaxy")).await
+}
+
+/// Does something in the galaxy, if nothing happened there since the last entry that is known.
+pub async fn add_to_galaxy(campaign: &str, known: u32, deed: Deed) -> Result<Entry, Problem> {
+    let address = format!("/api/campaigns/{campaign}/galaxy");
+    read(Request::post(&address).json(&NewEntry { known, deed })).await
+}
+
+pub async fn take_back(campaign: &str, number: u32) -> Result<(), Problem> {
+    let address = format!("/api/campaigns/{campaign}/galaxy/{number}");
+    send(Request::delete(&address).build()).await.map(|_| ())
 }
 
 /// The stories of a campaign that the player may read, without the whole texts.

@@ -10,6 +10,7 @@ mod cookie;
 mod debug;
 mod discord;
 mod error;
+mod galaxy;
 mod game;
 mod invite;
 mod lore;
@@ -140,6 +141,9 @@ async fn for_member(
         }
         (Method::Delete, ["operatives", id]) => team::remove_operative(database, member, id).await,
         (Method::Get, ["map"]) => campaign::map(database, member).await,
+        (Method::Get, ["galaxy"]) => galaxy::list(database, member).await,
+        (Method::Post, ["galaxy"]) => galaxy::add(request, database, member).await,
+        (Method::Delete, ["galaxy", number]) => galaxy::take_back(database, member, number).await,
         (Method::Get, ["lore"]) => {
             let url = request.url()?;
             let mut words = url.query_pairs();

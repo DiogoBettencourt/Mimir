@@ -4,7 +4,6 @@
 //! `window`. There is one canvas for as long as the page lives, because browsers only allow a few.
 //! It moves to the place that was opened last, and rests after [`pause`].
 
-mod gl;
 mod paint;
 mod read;
 mod renderer;
@@ -18,6 +17,7 @@ use web_sys::{Element, HtmlCanvasElement, HtmlElement, PointerEvent, WheelEvent,
 
 use crate::{
     camera::Insets,
+    gl,
     map::Map,
     names,
     pace::{FrameGate, Measurement, Refresh, RenderScale, Speed},
