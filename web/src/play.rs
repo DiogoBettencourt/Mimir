@@ -15,7 +15,7 @@ use shared::{
 /// The kill team of the player in a game, if they lead one of the two.
 pub fn mine_in(open: Open, game: &NextGame) -> Option<Team> {
     let me = expect_context::<User>().id;
-    let teams = [&game.team_a_id, &game.team_b_id].into_iter().flatten();
+    let teams = [&game.team_a_id, &game.team_b_id].into_iter();
     teams
         .filter_map(|id| open.team(id))
         .find(|team| team.owner_id == me)
@@ -33,16 +33,15 @@ pub fn Play() -> impl IntoView {
         teams.retain(|team| team.owner_id == me);
         teams
     });
-    // The one in the address, or else the one in the next game, or else the only one.
+    // The one in the address, or else the one in their next game, or else the only one.
     let team = Memo::new(move |_| {
         let mine = mine.get();
         let asked = query.with(|query| query.get("team"));
         let asked = mine.iter().find(|team| Some(&team.id) == asked.as_ref());
         let planned = || {
-            let game = open.next_game.get()?;
-            let teams = [game.team_a_id, game.team_b_id];
+            let games = open.next_games.get();
             mine.iter()
-                .find(|team| teams.iter().flatten().any(|id| *id == team.id))
+                .find(|team| games.iter().any(|game| game.has_team(&team.id)))
         };
         let only = || mine.first().filter(|_| mine.len() == 1);
         asked.or_else(planned).or_else(only).cloned()

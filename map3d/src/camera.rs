@@ -246,7 +246,7 @@ pub fn short_way(yaw: f32, mut view: View) -> View {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene::{bodies, tests::starter};
+    use crate::scene::tests::sample;
 
     const PHONE: Screen = Screen {
         size: Vec2::new(390.0, 394.0),
@@ -269,7 +269,7 @@ mod tests {
 
     #[test]
     fn the_overview_shows_every_planet_wherever_it_is() {
-        let mut bodies = bodies(starter(), 0);
+        let mut bodies = sample();
         for screen in [PHONE, DESKTOP] {
             let camera = Camera::new(&overview(&bodies, &screen), &screen);
             let (low, high) = (
@@ -290,7 +290,7 @@ mod tests {
 
     #[test]
     fn a_planet_up_close_is_in_the_free_middle() {
-        for body in &bodies(starter(), 0) {
+        for body in &sample() {
             let camera = Camera::new(&close_up(body, false, &PHONE), &PHONE);
             let spot = camera.spot(body.position);
             assert!(spot.place.distance(PHONE.middle()) < 0.5);

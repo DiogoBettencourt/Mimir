@@ -23,7 +23,6 @@ body { color: var(--ink); font: 15px/1.45 system-ui, sans-serif; }
   position: absolute; left: 0; top: 0; width: max-content; visibility: hidden; will-change: transform;
   font: 500 14px/1.3 Georgia, serif; text-shadow: 0 0 6px #000, 0 0 2px #000;
 }
-#names i { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--by); }
 
 button {
   min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 2px;
@@ -199,15 +198,9 @@ function showSpeed({ passes, refresh }) {
 }
 
 /** Makes the names of the planets. The map moves them. */
-function makeNames({ planets, factions }) {
-  $('names').replaceChildren(...planets.map(({ name, controller_id: holder }) => {
+function makeNames() {
+  $('names').replaceChildren(...planets.map(({ name }) => {
     const label = document.createElement('span');
-    const faction = factions.find(({ id }) => id === holder);
-    if (faction) {
-      const mark = document.createElement('i');
-      mark.style.setProperty('--by', faction.colour);
-      label.append(mark);
-    }
     label.append(name);
     return label;
   }));
@@ -222,10 +215,10 @@ if (!document.createElement('canvas').getContext('webgl2')) {
       fetch('./sample.json').then((response) => response.text()),
     ]);
     map = loaded;
-    planets = JSON.parse(sample).planets;
-    makeNames(JSON.parse(sample));
+    planets = JSON.parse(sample);
+    makeNames();
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    map.open($('stage'), sample, 0, calm);
+    map.open($('stage'), sample, calm);
     map.setInsets(0, 0, 60, 0);
     map.setNames($('names'));
   } catch (error) {

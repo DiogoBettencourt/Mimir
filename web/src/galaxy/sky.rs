@@ -4,7 +4,8 @@
 use super::{Star, act, address_of, colour, name_of, system_of};
 use crate::campaign::{Open, PHONE};
 use crate::components::{BACK, Icon, SEARCH};
-use crate::space::{Map3d, load_map, wants_calm};
+pub use crate::map3d::field;
+use crate::map3d::{Map3d, load_map, wants_calm};
 use ::galaxy::address::Address;
 use ::galaxy::place::Place;
 use ::galaxy::setting::Setting;
@@ -16,7 +17,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::hooks::use_navigate;
 use serde_json::json;
-use shared::User;
+use shared::{Battle, User};
 use std::time::Duration;
 use wasm_bindgen::{JsCast, JsValue, prelude::wasm_bindgen};
 
@@ -62,10 +63,6 @@ extern "C" {
     pub fn focus(this: &Stars) -> Result<Option<Vec<f64>>, JsValue>;
 }
 
-pub fn field(object: &JsValue, name: &str) -> JsValue {
-    Reflect::get(object, &name.into()).unwrap_or_default()
-}
-
 /// How long the planet designer waits before it draws a change, because each one needs new ground.
 const PAUSE: Duration = Duration::from_millis(120);
 
@@ -81,7 +78,7 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
     let stars = RwSignal::new_local(None::<Stars>);
     let planets = RwSignal::new_local(None::<Map3d>);
     let (stars_ready, planets_ready) = (RwSignal::new(false), RwSignal::new(false));
-    let problem = RwSignal::new(false);
+    let flat = galaxy.flat;
     let system = Memo::new(move |_| galaxy.place.get().map(|place| place.system));
     let planet = Memo::new(move |_| galaxy.place.get().and_then(|place| place.planet));
     let inside = Memo::new(move |_| galaxy.inside.get() && system.get().is_some());
@@ -130,7 +127,7 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
                     offered.set((addresses.iter().filter_map(read).collect(), place));
                 }
                 Some("entered") => galaxy.inside.set(true),
-                Some("failed") => problem.set(true),
+                Some("failed") => flat.set(true),
                 Some("measured") => {
                     let passes = field(&detail, "passes");
                     let speed = |index: u32, name: &str| {
@@ -158,7 +155,7 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
             };
             match kind.as_str() {
                 "ready" => planets_ready.set(true),
-                "failed" => problem.set(true),
+                "failed" => flat.set(true),
                 "selected" | "deselected" if galaxy.draft.with_untracked(Option::is_some) => {
                     galaxy.working_on.set(index);
                 }
@@ -188,7 +185,7 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
         spawn_local(async move {
             let _ = match load_galaxy().await {
                 Ok(loaded) => stars.try_set(Some(loaded.unchecked_into())).map(|_| ()),
-                Err(_) => problem.try_set(true).map(|_| ()),
+                Err(_) => flat.try_set(true).map(|_| ()),
             };
         });
     });
@@ -198,7 +195,7 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
             spawn_local(async move {
                 let _ = match load_map().await {
                     Ok(loaded) => planets.try_set(Some(loaded.unchecked_into())).map(|_| ()),
-                    Err(_) => problem.try_set(true).map(|_| ()),
+                    Err(_) => flat.try_set(true).map(|_| ()),
                 };
             });
         }
@@ -215,7 +212,7 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
             .and_then(|()| stars.set_insets(top, right, bottom, left))
         {
             Ok(()) => opened.set(true),
-            Err(_) => problem.set(true),
+            Err(_) => flat.set(true),
         }
     });
     // Before the names of anything.
@@ -309,12 +306,27 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
         }
     });
 
+    // Where players fight next, with their colours.
+    let plans = Memo::new(move |_| {
+        let games = open.next_games.get().into_iter();
+        let plans = games.filter_map(|game| {
+            let place = game.place.parse::<Place>().ok()?;
+            Some((
+                place,
+                [game.player_a_id, game.player_b_id].map(|player| colour(open, &player)),
+            ))
+        });
+        plans.collect::<Vec<_>>()
+    });
+
     // What players hold, where they fight next, and where the player is.
     let me = expect_context::<User>().id;
     let marks = Memo::new(move |_| {
         let war = galaxy.war.get();
+        let planned: Vec<_> =
+            plans.with(|plans| plans.iter().map(|(place, _)| place.system).collect());
         let mut places: Vec<Address> = war.systems.keys().copied().collect();
-        places.extend(war.plans.iter().map(|plan| plan.place.system));
+        places.extend(&planned);
         let at = war.warp.then(|| war.traveller(&me).at);
         places.extend(at);
         places.sort_unstable();
@@ -322,7 +334,7 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
         let marks = places.into_iter().map(|system| {
             let holder = war.holder(system).map(|player| colour(open, player));
             let mut name = name_of(open, system_of(system));
-            if war.plans.iter().any(|plan| plan.place.system == system) {
+            if planned.contains(&system) {
                 name += " · next game";
             } else if at == Some(system) {
                 name += " · you are here";
@@ -353,10 +365,7 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
             .planets
             .iter_mut()
             .for_each(|planet| planet.name.clear());
-        Some((
-            system.get()?,
-            serde_json::to_string(&design.map(system.get()?)).ok()?,
-        ))
+        Some((system.get()?, serde_json::to_string(&design.map()).ok()?))
     });
     let focus = Memo::new(move |_| match galaxy.draft.with(Option::is_some) {
         true => galaxy.working_on.get(),
@@ -368,6 +377,16 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
         {
             let _ = planets.set_names(&names);
         }
+    };
+    // Both sides fight over the planet of their next game, until there is another plan.
+    let wars = move || {
+        let system = system.get();
+        let wars = plans.get().into_iter().filter_map(|(place, colours)| {
+            let planet = place.planet.filter(|_| Some(place.system) == system)?;
+            Some(json!({ "planet": planet - 1, "colours": colours }))
+        });
+        let wars = serde_json::Value::from_iter(wars).to_string();
+        js_sys::JSON::parse(&wars).unwrap_or_default()
     };
     let drawn = StoredValue::new(None::<(Address, bool)>);
     let show = move || {
@@ -383,12 +402,13 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
         let [top, right, bottom, left] = covered(open);
         // While a player builds, planets stay where they are, and nothing has to fly.
         let shown = planets
-            .open(&place, &map, 0, building || wants_calm())
+            .open(&place, &map, building || wants_calm())
             .and_then(|()| planets.set_insets(top, right, bottom, left))
+            .and_then(|()| planets.set_wars(&untrack(wars)))
             .and_then(|()| planets.select_planet(focus.get_untracked()));
         match shown {
             Ok(()) => request_animation_frame(measure_names),
-            Err(_) => problem.set(true),
+            Err(_) => flat.set(true),
         }
     };
     let waiting = StoredValue::new(None::<TimeoutHandle>);
@@ -421,6 +441,12 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
         }
     });
     Effect::new(move |_| {
+        let wars = wars();
+        if let (true, Some(planets)) = (inside.get_untracked(), planets.get_untracked()) {
+            let _ = planets.set_wars(&wars);
+        }
+    });
+    Effect::new(move |_| {
         let shown = shown.get();
         if let (true, Some(planets)) = (inside.get_untracked(), planets.get_untracked()) {
             let _ = if shown {
@@ -431,7 +457,7 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
             measure_names();
         }
     });
-    let resized = window_event_listener(leptos::ev::resize, move |_| {
+    let cover = move || {
         let [top, right, bottom, left] = covered(open);
         if let Some(stars) = stars.get_untracked() {
             let _ = stars.set_insets(top, right, bottom, left);
@@ -439,8 +465,17 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
         if let Some(planets) = planets.get_untracked() {
             let _ = planets.set_insets(top, right, bottom, left);
         }
-    });
+    };
+    let resized = window_event_listener(leptos::ev::resize, move |_| cover());
     on_cleanup(move || resized.remove());
+    // The first result brings the timeline.
+    let has_timeline = Memo::new(move |_| timeline(open));
+    Effect::new(move |before: Option<()>| {
+        has_timeline.track();
+        if before.is_some() {
+            cover();
+        }
+    });
 
     let labels = move || {
         let system = system.get();
@@ -450,10 +485,24 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
             .unwrap_or_default();
         let labels = planets.into_iter().zip(1..).map(|(planet, number)| {
             let holder = galaxy.war.with(|war| {
-                let place = Place { system: system?, planet: Some(number) };
+                let place = Place {
+                    system: system?,
+                    planet: Some(number),
+                };
                 war.claim(place).map(|claim| claim.holder.player.clone())
             });
-            view! { <span class="label named"><super::Flag of=holder /><span>{planet.name}</span></span> }
+            let next = plans.with(|plans| {
+                let here =
+                    |place: &Place| Some(place.system) == system && place.planet == Some(number);
+                plans.iter().any(|(place, _)| here(place))
+            });
+            view! {
+                <span class="label">
+                    <super::Flag of=holder />
+                    <span>{planet.name}</span>
+                    {next.then(|| view! { <b>"Next game"</b> })}
+                </span>
+            }
         });
         let labels = labels.collect_view();
         request_animation_frame(measure_names);
@@ -521,9 +570,9 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
         {move || up().map(|system| view! {
             <leptos_router::components::A href=address_of(open, system_of(system)) attr:class="all"><Icon path=BACK />"The whole system"</leptos_router::components::A>
         })}
-        <Show when=move || problem.get() || !(if inside.get() { planets_ready.get() } else { stars_ready.get() })>
-            <p class="wait" role="status">{move || match problem.get() {
-                true => "This device cannot show the galaxy. The pages still work.",
+        <Show when=move || flat.get() || !(if inside.get() { planets_ready.get() } else { stars_ready.get() })>
+            <p class="wait" role="status">{move || match flat.get() {
+                true => "This device cannot show the galaxy in 3D. The pages next to this lead everywhere too.",
                 false if inside.get() => "Loading the planets…",
                 false => "Loading the galaxy…",
             }}</p>
@@ -532,13 +581,20 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
 }
 
 /// How much of each edge something else covers: the header, and on a wide screen the fade into the
-/// page next to it.
+/// page next to it and the timeline below.
 fn covered(open: Open) -> [f32; 4] {
     let width = window().inner_width().ok().and_then(|width| width.as_f64());
     match width.unwrap_or_default() {
         _ if open.narrow.get_untracked() => [56.0, 0.0, 16.0, 0.0],
         0.0..=PHONE => [56.0, 0.0, 16.0, 0.0],
         0.0..=1100.0 => [72.0, 16.0, 20.0, 0.0],
+        _ if untrack(|| timeline(open)) => [72.0, 70.0, 130.0, 0.0],
         _ => [72.0, 70.0, 20.0, 0.0],
     }
+}
+
+/// Whether there are games for the timeline to show.
+fn timeline(open: Open) -> bool {
+    open.battles
+        .with(|battles| battles.iter().any(Battle::is_confirmed))
 }

@@ -5,7 +5,7 @@
 use super::sky::{Stars, field, load_galaxy};
 use super::{far, name_of, row, system_of};
 use crate::campaign::Open;
-use crate::planets::count;
+use crate::components::count;
 use ::galaxy::address::Address;
 use ::galaxy::names;
 use ::galaxy::place::Place;
@@ -152,7 +152,11 @@ struct Origin {
 /// The places that the campaign or its setting know.
 fn known(open: Open, war: &War) -> BTreeSet<Address> {
     let landmarks = war.setting.landmarks.iter();
-    let plans = war.plans.iter().map(|plan| plan.place.system);
+    let games = open.next_games.get();
+    let places = games
+        .iter()
+        .filter_map(|game| game.place.parse::<Place>().ok());
+    let plans = places.map(|place| place.system);
     let mut all: BTreeSet<_> = war.systems.keys().copied().chain(plans).collect();
     all.extend(landmarks.filter_map(|one| one.address));
     all.extend(with_stories(open));
