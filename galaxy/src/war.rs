@@ -1,11 +1,11 @@
 //! Who holds what in the galaxy, and the rules by which that changes.
 //!
 //! A campaign keeps a list of what its players did, and nothing else. [`War`] goes through that
-//! list from the start, so the server and every device come to the same result, and taking back the
-//! last thing needs no rules of its own. All numbers of the rules are in [`RULES`].
+//! list from the start, so the server and every device come to the same result, and what players
+//! take back is simply no longer in the list. A game is in it once its result is confirmed. All numbers of the rules are in [`RULES`].
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     sync::Arc,
 };
 
@@ -50,9 +50,6 @@ pub const RULES: Rules = Rules {
     home: "DBBJ-009P-P00E",
 };
 
-/// The longest text about a game.
-pub const LONGEST_STORY: usize = 2000;
-
 /// A player with the kill team that they play a game with.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Side {
@@ -64,23 +61,14 @@ pub struct Side {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Deed {
-    /// Says where two players fight next.
-    Plan {
-        place: Place,
-        sides: [Side; 2],
-    },
-    /// Two players do not fight as they planned.
-    CallOff {
-        players: [String; 2],
-    },
-    /// A game was played.
+    /// A game counts. Only the server adds this, when a player confirms the report of the game.
     Fight {
+        /// The ID of the report.
+        battle: String,
         place: Place,
         sides: [Side; 2],
         /// The place of the winner in `sides`, or nothing for a draw.
         winner: Option<u8>,
-        #[serde(default)]
-        story: String,
     },
     /// Changes a planet, which only its holder does.
     Design {
@@ -158,22 +146,14 @@ pub struct Traveller {
     pub jumps: u32,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct Plan {
-    pub place: Place,
-    pub sides: [Side; 2],
-}
-
 /// What a game changed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fought {
-    /// The number of its entry.
-    pub entry: u32,
-    pub at: i64,
+    /// The ID of its report.
+    pub battle: String,
     pub place: Place,
     pub sides: [Side; 2],
     pub winner: Option<u8>,
-    pub story: String,
     /// Who held the planet before.
     pub before: Option<Side>,
     /// Whether the winner took it with this game.
@@ -193,12 +173,11 @@ impl Fought {
 pub struct War {
     pub systems: BTreeMap<Address, Touched>,
     pub travellers: HashMap<String, Traveller>,
-    pub plans: Vec<Plan>,
     /// The first one comes first.
     pub games: Vec<Fought>,
     pub warp: bool,
     pub setting: Arc<Setting>,
-    /// How many entries it is made from.
+    /// The number of the last entry.
     pub entries: u32,
 }
 
@@ -207,7 +186,6 @@ impl Default for War {
         Self {
             systems: BTreeMap::new(),
             travellers: HashMap::new(),
-            plans: Vec::new(),
             games: Vec::new(),
             warp: RULES.warp,
             setting: Setting::standard(),
@@ -285,8 +263,9 @@ impl War {
         }
     }
 
-    /// Whether two players may fight at a place, and if not, why.
-    pub fn can_fight(&self, place: Place, players: [&str; 2]) -> Result<(), &'static str> {
+    /// Whether a game between two players at a place can count, and if not, why. Where the players
+    /// are does not matter, because they may have travelled on since they played.
+    pub fn can_count(&self, place: Place, players: [&str; 2]) -> Result<(), &'static str> {
         let Some(planet) = place.planet else {
             return Err("Choose a planet to fight for.");
         };
@@ -301,6 +280,12 @@ impl War {
         {
             return Err("Only the player who holds this planet can defend it.");
         }
+        Ok(())
+    }
+
+    /// Whether two players may fight at a place now, and if not, why.
+    pub fn can_fight(&self, place: Place, players: [&str; 2]) -> Result<(), &'static str> {
+        self.can_count(place, players)?;
         let here = |player: &str| self.traveller(player).at == place.system;
         // The other one follows for this game, wherever they are. So two players can always meet.
         let there = match self.chooser(players[0], players[1]) {
@@ -313,6 +298,42 @@ impl War {
             );
         }
         Ok(())
+    }
+
+    /// Whether a player may say that two players fight at a place next, and if not, why.
+    pub fn can_plan(
+        &self,
+        player: &str,
+        place: Place,
+        players: [&str; 2],
+    ) -> Result<(), &'static str> {
+        if !players.contains(&player) {
+            return Err("Only the two players of a game can plan it.");
+        }
+        self.can_fight(place, players)?;
+        match self.chooser(players[0], players[1]) {
+            Some(chooser) if chooser != player => {
+                Err("The player with fewer planets chooses where you fight next.")
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// What a game would change if it counted now.
+    pub fn outlook(&self, place: Place, sides: [Side; 2], winner: Option<u8>) -> Option<Fought> {
+        let mut war = self.clone();
+        war.add(&Entry {
+            number: self.entries + 1,
+            player: String::new(),
+            at: 0,
+            deed: Deed::Fight {
+                battle: String::new(),
+                place,
+                sides,
+                winner,
+            },
+        });
+        war.games.pop()
     }
 
     /// Jumps from where a player is.
@@ -390,49 +411,22 @@ impl War {
 
     /// Whether a player may do something now. Returns it with tidy text, or says why not.
     pub fn checked(&self, player: &str, deed: Deed) -> Result<Deed, &'static str> {
-        let mine = |sides: &[Side; 2]| match sides.iter().any(|side| side.player == player) {
-            true => Ok(()),
-            false => Err("Only the two players of a game can do this."),
-        };
-        let players =
-            |sides: &[Side; 2]| -> [String; 2] { sides.each_ref().map(|side| side.player.clone()) };
         match deed {
-            Deed::Plan { place, sides } => {
-                mine(&sides)?;
-                let both = players(&sides);
-                self.can_fight(place, both.each_ref().map(String::as_str))?;
-                if let Some(chooser) = self.chooser(&both[0], &both[1])
-                    && chooser != player
-                {
-                    return Err("The player with fewer planets chooses where you fight next.");
-                }
-                Ok(Deed::Plan { place, sides })
-            }
-            Deed::CallOff { players } => match players.iter().any(|one| one == player) {
-                true => Ok(Deed::CallOff { players }),
-                false => Err("Only the two players of a game can do this."),
-            },
             Deed::Fight {
+                battle,
                 place,
                 sides,
                 winner,
-                story,
             } => {
-                mine(&sides)?;
-                let both = players(&sides);
-                self.can_fight(place, both.each_ref().map(String::as_str))?;
+                self.can_count(place, sides.each_ref().map(|side| side.player.as_str()))?;
                 if winner.is_some_and(|winner| winner > 1) {
                     return Err("Choose who won.");
                 }
-                let story = story.trim().to_owned();
-                if story.chars().count() > LONGEST_STORY {
-                    return Err("The story can have at most 2000 letters.");
-                }
                 Ok(Deed::Fight {
+                    battle,
                     place,
                     sides,
                     winner,
-                    story,
                 })
             }
             Deed::Design {
@@ -538,21 +532,12 @@ impl War {
     pub fn add(&mut self, entry: &Entry) {
         self.entries = entry.number;
         match &entry.deed {
-            Deed::Plan { place, sides } => {
-                self.forget_plan(sides.each_ref().map(|side| side.player.as_str()));
-                self.plans.push(Plan {
-                    place: *place,
-                    sides: sides.clone(),
-                });
-            }
-            Deed::CallOff { players } => self.forget_plan(players.each_ref().map(String::as_str)),
             Deed::Fight {
+                battle,
                 place,
                 sides,
                 winner,
-                story,
             } => {
-                self.forget_plan(sides.each_ref().map(|side| side.player.as_str()));
                 for side in sides {
                     let mut traveller = self.traveller(&side.player);
                     traveller.jumps += RULES.jumps_per_game;
@@ -565,12 +550,10 @@ impl War {
                 let taken = self.fight(entry.number, *place, sides, *winner);
                 let after = holder(self);
                 self.games.push(Fought {
-                    entry: entry.number,
-                    at: entry.at,
+                    battle: battle.clone(),
                     place: *place,
                     sides: sides.clone(),
                     winner: *winner,
-                    story: story.clone(),
                     before: before.0.map(|claim| claim.holder),
                     taken,
                     system: (before.1 != after).then_some([before.1, after]),
@@ -672,25 +655,44 @@ impl War {
         touched.system = Some(changed);
         touched.changed_by = Some(player.to_owned());
     }
-
-    fn forget_plan(&mut self, players: [&str; 2]) {
-        self.plans.retain(|plan| {
-            !plan
-                .sides
-                .iter()
-                .all(|side| players.contains(&side.player.as_str()))
-        });
-    }
 }
 
-/// Whether a player may take back an entry: the last one, by whoever made it, or by either player
-/// of a game.
-pub fn can_take_back(last: &Entry, player: &str) -> bool {
-    let played = match &last.deed {
-        Deed::Fight { sides, .. } => sides.iter().any(|side| side.player == player),
-        _ => false,
-    };
-    played || last.player == player
+/// Whether a change to the list of entries would pull the ground from under what stays in it: an
+/// entry that would break the rules without what was before it, or a system that would look
+/// different although nobody changed it. What nobody would allow any more either way does not
+/// matter, so that new rules do not lock old campaigns.
+pub fn upsets(before: &[Entry], after: &[Entry]) -> bool {
+    let mut allowed = HashSet::new();
+    let mut old = War::default();
+    for entry in before {
+        if old.checked(&entry.player, entry.deed.clone()).is_ok() {
+            allowed.insert(entry.number);
+        }
+        old.add(entry);
+    }
+    let mut new = War::default();
+    for entry in after {
+        if allowed.contains(&entry.number)
+            && new.checked(&entry.player, entry.deed.clone()).is_err()
+        {
+            return true;
+        }
+        new.add(entry);
+    }
+    let all = [(before, after), (after, before)];
+    let changed = all.into_iter().flat_map(|(these, those)| {
+        let changed = these.iter().filter(|one| !those.contains(one));
+        changed.filter_map(|one| match &one.deed {
+            Deed::Design { place, .. } => Some(place.system),
+            Deed::Build { system, .. } => Some(*system),
+            _ => None,
+        })
+    });
+    let changed: Vec<_> = changed.collect();
+    old.systems.iter().any(|(address, touched)| {
+        let now = new.systems.get(address);
+        now.is_some_and(|now| now.system != touched.system) && !changed.contains(address)
+    })
 }
 
 #[cfg(test)]
@@ -738,18 +740,25 @@ mod tests {
             players: [&str; 2],
             winner: Option<u8>,
         ) -> Result<(), &str> {
-            let fight = Deed::Fight {
-                place: at(planet),
-                sides: players.map(side),
-                winner,
-                story: String::new(),
-            };
-            self.deed(players[0], fight)
+            // Players say so before their game, and it counts once it is confirmed.
+            if let Err(why) = self.war.can_fight(at(planet), players) {
+                return Err(why);
+            }
+            self.deed(players[0], fight(planet, players, winner))
         }
 
         fn holder(&self, planet: u8) -> Option<&str> {
             let claim = self.war.claim(at(planet))?;
             Some(&claim.holder.player)
+        }
+    }
+
+    fn fight(planet: u8, players: [&str; 2], winner: Option<u8>) -> Deed {
+        Deed::Fight {
+            battle: format!("game on {planet}"),
+            place: at(planet),
+            sides: players.map(side),
+            winner,
         }
     }
 
@@ -799,24 +808,11 @@ mod tests {
     #[test]
     fn most_planets_hold_the_system() {
         let mut table = Table::default();
-        table.war.warp = false;
         let planets = table.war.system(home()).planets.len() as u8;
         let needed = planets / 2 + 1;
         for planet in 1..=needed {
             assert_eq!(table.war.holder(home()), None);
-            let fight = Deed::Fight {
-                place: at(planet),
-                sides: ["ada", "bram"].map(side),
-                winner: Some(0),
-                story: String::new(),
-            };
-            let number = table.war.entries + 1;
-            table.war.add(&Entry {
-                number,
-                player: "ada".into(),
-                at: 0,
-                deed: fight,
-            });
+            table.fight(planet, ["ada", "bram"], Some(0)).unwrap();
         }
         assert_eq!(table.war.holder(home()), Some("ada"));
         assert_eq!(
@@ -828,41 +824,68 @@ mod tests {
     }
 
     #[test]
-    fn only_the_holder_defends_and_only_players_of_a_game_report_it() {
+    fn only_the_holder_defends_a_planet() {
         let mut table = Table::default();
         table.fight(1, ["ada", "bram"], Some(0)).unwrap();
         assert!(table.fight(1, ["bram", "cleo"], Some(0)).is_err());
         assert!(table.fight(200, ["bram", "ada"], Some(0)).is_err());
         assert!(table.fight(2, ["ada", "ada"], Some(0)).is_err());
-        let sides = ["ada", "bram"].map(side);
-        let story = String::new();
-        let fight = Deed::Fight {
-            place: at(2),
-            sides,
-            winner: None,
-            story,
-        };
-        assert!(table.deed("cleo", fight).is_err());
     }
 
     #[test]
     fn whoever_is_behind_plans_the_next_game() {
         let mut table = Table::default();
-        let plan = |player: &str, other: &str| Deed::Plan {
-            place: at(2),
-            sides: [player, other].map(side),
-        };
-        table.deed("ada", plan("ada", "bram")).unwrap();
-        table.deed("bram", plan("bram", "ada")).unwrap();
-        assert_eq!(table.war.plans.len(), 1);
-        table.fight(1, ["ada", "bram"], Some(0)).unwrap();
-        assert!(table.war.plans.is_empty());
+        let both = ["ada", "bram"];
+        assert_eq!(table.war.can_plan("ada", at(2), both), Ok(()));
+        assert_eq!(table.war.can_plan("bram", at(2), both), Ok(()));
+        assert!(table.war.can_plan("cleo", at(2), both).is_err());
+        table.fight(1, both, Some(0)).unwrap();
         assert_eq!(table.war.chooser("ada", "bram"), Some("bram"));
-        assert!(table.deed("ada", plan("ada", "bram")).is_err());
-        table.deed("bram", plan("bram", "ada")).unwrap();
-        let players = ["ada", "bram"].map(str::to_owned);
-        table.deed("ada", Deed::CallOff { players }).unwrap();
-        assert!(table.war.plans.is_empty());
+        assert!(table.war.can_plan("ada", at(2), both).is_err());
+        assert_eq!(table.war.can_plan("bram", at(2), both), Ok(()));
+    }
+
+    #[test]
+    fn a_game_can_be_looked_at_before_it_counts() {
+        let mut table = Table::default();
+        let sides = || ["ada", "bram"].map(side);
+        let taken = |war: &War, winner| war.outlook(at(1), sides(), winner).unwrap().taken;
+        assert!(taken(&table.war, Some(1)));
+        assert!(!taken(&table.war, None));
+        table.fight(1, ["ada", "bram"], Some(0)).unwrap();
+        assert!(!taken(&table.war, Some(1)));
+        table.fight(1, ["ada", "bram"], Some(1)).unwrap();
+        assert!(taken(&table.war, Some(1)));
+        assert_eq!(table.holder(1), Some("ada"));
+    }
+
+    #[test]
+    fn nothing_is_taken_back_that_something_else_stands_on() {
+        let mut table = Table::default();
+        let design = Deed::Design {
+            place: at(1),
+            name: "Lantern Hold".into(),
+            kind: PlanetKind::Ice,
+            seed: 4012,
+            radius: 1.0,
+        };
+        table.fight(1, ["ada", "bram"], Some(0)).unwrap();
+        table.deed("ada", design).unwrap();
+        table.fight(2, ["ada", "bram"], Some(1)).unwrap();
+        table.deed("ada", Deed::Setting { setting: None }).unwrap();
+        let all = &table.entries;
+        let without = |number: usize| {
+            let mut left = all.clone();
+            left.remove(number - 1);
+            upsets(all, &left)
+        };
+        // Ada changed the planet of the first game, and nobody needs the rest.
+        assert_eq!([1, 2, 3, 4].map(without), [true, false, false, false]);
+        assert!(upsets(&all[..3], &all[1..]));
+        assert!(!upsets(&all[1..], all));
+        // Whoever defended a planet had to hold it.
+        table.fight(2, ["bram", "ada"], Some(0)).unwrap();
+        assert!(!upsets(&table.entries, &table.entries));
     }
 
     #[test]
@@ -882,6 +905,9 @@ mod tests {
         assert_eq!(table.war.traveller("ada"), Traveller { at: far, jumps: 0 });
         assert!(table.deed("ada", Deed::Travel { to: home() }).is_err());
 
+        // It still counts, because they played before the journey.
+        let late = fight(2, ["ada", "bram"], None);
+        assert!(table.war.checked("ada", late).is_ok());
         // Ada is behind, so they fight where Ada is, and Bram comes along.
         assert!(table.fight(2, ["ada", "bram"], Some(1)).is_err());
         let there = Place {
@@ -1042,12 +1068,10 @@ mod tests {
     }
 
     #[test]
-    fn only_the_last_entry_is_taken_back_by_those_it_is_about() {
+    fn entries_travel_as_json() {
         let mut table = Table::default();
         table.fight(1, ["ada", "bram"], Some(0)).unwrap();
         let last = table.entries.last().unwrap();
-        assert!(can_take_back(last, "ada") && can_take_back(last, "bram"));
-        assert!(!can_take_back(last, "cleo"));
         let json = serde_json::to_string(last).unwrap();
         assert_eq!(&serde_json::from_str::<Entry>(&json).unwrap(), last);
     }

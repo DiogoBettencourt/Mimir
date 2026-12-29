@@ -1,7 +1,7 @@
 //! The planets of a star system: made from its address, or designed by a player.
 
 use serde::{Deserialize, Serialize};
-use shared::{CampaignMap, Planet, PlanetKind, System};
+use shared::{Planet, PlanetKind};
 
 use crate::{address::Address, exact::mix, names, sounds::Sound};
 
@@ -201,20 +201,14 @@ impl StarSystem {
         Some(Orbit { distance, angle })
     }
 
-    /// As the 3D map takes it. Planets have the places in the list as their IDs.
-    pub fn map(&self, address: Address) -> CampaignMap {
-        let id = address.to_string();
+    /// As the 3D map takes it.
+    pub fn map(&self) -> Vec<Planet> {
         let planets = self.planets.iter().enumerate().map(|(index, one)| {
             let (sin, cos) = one.angle.to_radians().sin_cos();
             // Paths that lie a little askew look better, and the lean belongs to the place.
             let lean = (index as f32 * 2.4).sin() * 3.0_f32.to_radians();
             let flat = one.distance * lean.cos();
             Planet {
-                id: index.to_string(),
-                campaign_id: String::new(),
-                system_id: id.clone(),
-                controller_id: None,
-                holding_team_id: None,
                 name: one.name.clone(),
                 kind: one.kind,
                 seed: one.seed,
@@ -224,19 +218,7 @@ impl StarSystem {
                 radius: one.radius,
             }
         });
-        CampaignMap {
-            factions: Vec::new(),
-            planets: planets.collect(),
-            routes: Vec::new(),
-            systems: vec![System {
-                id,
-                campaign_id: String::new(),
-                name: self.name.clone(),
-                x: 0.0,
-                y: 0.0,
-                z: 0.0,
-            }],
-        }
+        planets.collect()
     }
 }
 
