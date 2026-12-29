@@ -202,6 +202,16 @@ fn mission() -> Mission {
     }
 }
 
+fn played() -> PlayedMission {
+    let unused = Terrain {
+        id: "unused".into(),
+        ..terrain()
+    };
+    let played = PlayedMission::new(mission(), vec![unused, terrain()]);
+    assert_eq!(played.terrain, [terrain()]);
+    played
+}
+
 fn battle() -> Battle {
     Battle {
         id: "battle".into(),
@@ -223,6 +233,7 @@ fn battle() -> Battle {
         reported_at: 1_798_000_000,
         confirmed_by_id: Some("friend".into()),
         confirmed_at: Some(1_798_000_001),
+        mission_name: Some("The last lamp".into()),
     }
 }
 
@@ -345,7 +356,20 @@ fn filled() -> Script {
     script.insert("terrain", &terrain());
     script.insert("missions", &mission());
     script.insert("next_games", &next_game());
-    script.insert("battles", &battle());
+    script.insert(
+        "battles",
+        &Battle {
+            mission_name: None,
+            ..battle()
+        },
+    );
+    script.add(
+        "UPDATE battles SET mission_name = ?, mission = ?",
+        vec![
+            "The last lamp".into(),
+            serde_json::to_string(&played()).unwrap().into(),
+        ],
+    );
     script.insert("operatives", &operative());
     script
 }
@@ -404,7 +428,12 @@ fn records_match_the_tables() {
     assert_same(row(7), &guess());
     assert_same(row(8), &change());
     assert_same(row(9), &next_game());
-    assert_same(row(10), &battle());
+    // Lists leave out the mission of a battle, except for its name.
+    let mut row_of_battle = row(10).clone();
+    let kept = row_of_battle.as_object_mut().unwrap().remove("mission");
+    assert_same(&row_of_battle, &battle());
+    let kept: PlayedMission = serde_json::from_str(kept.unwrap().as_str().unwrap()).unwrap();
+    assert_eq!(kept, played());
     assert_same(row(11), &team());
     assert_same(row(12), &operative());
     assert_same(row(13), &sheet());
@@ -515,12 +544,16 @@ fn the_database_refuses_broken_records() {
     refuse("CHECK", &|s| {
         s.add("UPDATE battles SET confirmed_at = NULL", vec![]);
     });
+    refuse("CHECK", &|s| {
+        s.add("UPDATE battles SET mission = NULL", vec![]);
+    });
     refuse("FOREIGN KEY", &|s| {
         s.insert(
             "battles",
             &Battle {
                 id: "elsewhere".into(),
                 campaign_id: "elsewhere".into(),
+                mission_name: None,
                 ..battle()
             },
         );

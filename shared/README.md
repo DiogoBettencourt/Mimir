@@ -29,7 +29,7 @@ Database access, network calls, interface code and rendering belong in the other
 | Terrain | Name, count, where it is from, shape and size in hundredths of an inch, whether the size was measured |
 | Mission | Name, kind, its board with pieces, start zones and objectives, and what the players agree on |
 | NextGame | The address of a planet in the galaxy, the two players with their kill teams, and the mission if there is one |
-| Battle | The address of a planet in the galaxy, the two players with their kill teams, which side won, story, the operatives who fought with their kills, scars and whether they fell, who reported and confirmed it |
+| Battle | The address of a planet in the galaxy, the two players with their kill teams, which side won, story, the operatives who fought with their kills, scars and whether they fell, who reported and confirmed it, the mission it was played with |
 | LoreEntry, Event | Text, author, links, visibility, place in the chronicle, and for a relic who held it since when |
 
 Pool entries and rewards such as Renown are [to be decided](../docs/spec.md#to-be-decided).
@@ -53,6 +53,7 @@ Pool entries and rewards such as Renown are [to be decided](../docs/spec.md#to-b
 - An operative has the stats of the entry that it is linked to, or else of the one that is called like its role or its name. Its name, story and history stay its own, and no game keeps any stats.
 - A piece of terrain can only be on a board once it has a size, and a mission can use more pieces than the group owns, which gives a warning.
 - A mission keeps where its pieces are, but not their shapes. So a corrected size counts for every mission.
+- A battle keeps a copy of the mission that was planned for it, with the pieces on its board, unless the players say that they played something else. No later change reaches the copy. When its report is removed, the plan comes back with its mission, unless these players have planned another game since or the mission is gone.
 - Every campaign change produces a log entry, with who made it, so any player can undo it.
 
 ## Test

@@ -4,12 +4,13 @@ use crate::access::Member;
 use crate::change::{self, Row, Step};
 use crate::error::{Result, conflict, invalid, not_found};
 use crate::team::{OPERATIVES, done};
-use crate::{galaxy, now, secret};
+use crate::{galaxy, library, now, secret};
 use ::galaxy::place::Place;
 use ::galaxy::war::{Deed, Side};
 use serde_json::Value;
 use shared::{
-    Battle, BattleReport, ChangeKind, Deeds, Fighter, GamePlan, NextGame, Operative, Outcome, Team,
+    Battle, BattleReport, ChangeKind, Deeds, Fighter, GamePlan, NextGame, Operative, Outcome,
+    PlayedMission, Team,
 };
 use worker::{D1Database, Request, Response};
 
@@ -114,14 +115,29 @@ pub async fn call_off(database: &D1Database, member: &Member, id: &str) -> Resul
     done()
 }
 
-/// Reads a report from a request, and turns it into the columns that a player decides about. A
-/// correction comes with the report as it is.
+/// The columns of a game that keep its mission, or that it had none.
+fn kept(mission: Option<&PlayedMission>) -> Result<Row> {
+    let (name, mission) = match mission {
+        Some(played) => {
+            let text = serde_json::to_string(played).map_err(worker::Error::from)?;
+            (played.mission.name.clone().into(), text.into())
+        }
+        None => (Value::Null, Value::Null),
+    };
+    let mut fields = Row::new();
+    fields.insert("mission_name".to_owned(), name);
+    fields.insert("mission".to_owned(), mission);
+    Ok(fields)
+}
+
+/// Reads a report from a request, and turns it into the columns that a player decides about, with
+/// whether its mission stays with it. A correction comes with the report as it is.
 async fn reported(
     request: &mut Request,
     database: &D1Database,
     member: &Member,
     before: Option<&Battle>,
-) -> Result<([Side; 2], Row)> {
+) -> Result<([Side; 2], Row, bool)> {
     let unusable =
         || invalid("A result needs a planet, two kill teams of this campaign and a winner.");
     let report: BattleReport = request.json().await.map_err(|_| unusable())?;
@@ -150,7 +166,7 @@ async fn reported(
     set("story", report.story.trim().into());
     set("fighters", fighters);
     set("reported_by_id", member.user_id().into());
-    Ok((sides, fields))
+    Ok((sides, fields, report.has_mission))
 }
 
 /// The operatives in a report, as their column keeps them. They must belong to its teams, and those
@@ -217,22 +233,30 @@ fn only_unconfirmed(battle: &Battle) -> Result<()> {
 }
 
 /// Reports a game that was played. It ends what the two players had planned, wherever that was, but
-/// changes nothing else until another player confirms it.
+/// changes nothing else until another player confirms it. The mission of the plan stays with the
+/// game as it is now.
 pub async fn report(
     request: &mut Request,
     database: &D1Database,
     member: &Member,
 ) -> Result<Response> {
-    let (sides, mut fields) = reported(request, database, member, None).await?;
+    let (sides, mut fields, has_mission) = reported(request, database, member, None).await?;
     let id = secret::random()?;
     fields.insert("id".to_owned(), id.clone().into());
     fields.insert("campaign_id".to_owned(), member.campaign_id().into());
     fields.insert("reported_at".to_owned(), now().into());
     fields.insert("confirmed_by_id".to_owned(), Value::Null);
     fields.insert("confirmed_at".to_owned(), Value::Null);
+    let plan = next(database, member, players(&sides)).await?;
+    let mission = plan.as_ref().and_then(|plan| plan.mission_id.as_deref());
+    let mission = match mission.filter(|_| has_mission) {
+        Some(id) => library::played(database, id).await?,
+        None => None,
+    };
+    fields.extend(kept(mission.as_ref())?);
     let battle: Battle = record(fields.clone())?;
     let mut steps = vec![Step::add(ChangeKind::Battle, &id, fields)];
-    if let Some(plan) = next(database, member, players(&sides)).await?
+    if let Some(plan) = plan
         && let Some(row) = change::row(database, member, ChangeKind::NextGame, &plan.id).await?
     {
         steps.push(Step::remove(ChangeKind::NextGame, &plan.id, row));
@@ -251,19 +275,65 @@ pub async fn correct(
 ) -> Result<Response> {
     let (battle, row) = find(database, member, id).await?;
     only_unconfirmed(&battle)?;
-    let (_, fields) = reported(request, database, member, Some(&battle)).await?;
+    let (_, mut fields, has_mission) = reported(request, database, member, Some(&battle)).await?;
+    if !has_mission {
+        fields.extend(kept(None)?);
+    }
     if let Some(step) = Step::edit(ChangeKind::Battle, id, row, fields) {
         change::apply(database, member, vec![step]).await?;
     }
     done()
 }
 
-/// Removes a report that nobody has confirmed.
+/// The mission that a game was played with, as it was then.
+pub async fn mission(database: &D1Database, member: &Member, id: &str) -> Result<Response> {
+    let (_, row) = find(database, member, id).await?;
+    let mission = row.get("mission").and_then(Value::as_str);
+    let mission: PlayedMission =
+        serde_json::from_str(mission.ok_or_else(not_found)?).map_err(worker::Error::from)?;
+    Ok(Response::from_json(&mission)?)
+}
+
+/// What the players of a game had planned before its report ended that, unless they planned
+/// something else since.
+async fn ended_plan(
+    database: &D1Database,
+    member: &Member,
+    battle: &str,
+) -> Result<Option<(NextGame, Row)>> {
+    let plan: Option<String> = database
+        .prepare(
+            "SELECT old FROM changes
+             WHERE campaign_id = ?1 AND kind = 'next_game' AND new IS NULL AND together_id = (
+                 SELECT together_id FROM changes
+                 WHERE campaign_id = ?1 AND kind = 'battle' AND thing_id = ?2 AND old IS NULL
+                 ORDER BY number DESC LIMIT 1
+             )",
+        )
+        .bind(&[member.campaign_id().into(), battle.into()])?
+        .first(Some("old"))
+        .await?;
+    let Some(plan) = plan else {
+        return Ok(None);
+    };
+    let mut row: Row = serde_json::from_str(&plan).map_err(worker::Error::from)?;
+    library::forget_removed(database, &mut row).await?;
+    let plan: NextGame = record(row.clone())?;
+    let players = [plan.player_a_id.as_str(), &plan.player_b_id];
+    let is_free = next(database, member, players).await?.is_none();
+    let sides = sides(database, member, &plan.team_a_id, &plan.team_b_id).await?;
+    Ok((is_free && sides.is_some()).then_some((plan, row)))
+}
+
+/// Removes a report that nobody has confirmed. The plan that it ended comes back, with its mission.
 pub async fn withdraw(database: &D1Database, member: &Member, id: &str) -> Result<Response> {
     let (battle, row) = find(database, member, id).await?;
     only_unconfirmed(&battle)?;
-    let step = Step::remove(ChangeKind::Battle, id, row);
-    change::apply(database, member, vec![step]).await?;
+    let mut steps = vec![Step::remove(ChangeKind::Battle, id, row)];
+    if let Some((plan, row)) = ended_plan(database, member, id).await? {
+        steps.push(Step::add(ChangeKind::NextGame, &plan.id, row));
+    }
+    change::apply(database, member, steps).await?;
     done()
 }
 
