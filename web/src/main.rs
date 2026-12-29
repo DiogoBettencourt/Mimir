@@ -5,6 +5,7 @@ mod api;
 mod campaign;
 mod campaigns;
 mod chart;
+mod chronicle;
 mod components;
 mod game;
 mod games;
@@ -20,9 +21,10 @@ mod teams;
 use account::{Account, SignIn};
 use campaign::{Campaign, Map, Overview, Settings};
 use campaigns::{Campaigns, Create, Join};
+use chronicle::Chronicle;
 use components::{Load, Screen};
 use game::Plan;
-use games::{Game, Games, Record};
+use games::{Game, Record};
 use leptos::prelude::*;
 use leptos_router::components::{A, ParentRoute, Redirect, Route, Router, Routes};
 use leptos_router::path;
@@ -80,7 +82,7 @@ fn enter(user: Option<User>) -> impl IntoView {
                 <Route path=path!("planets") view=Planets />
                 <Route path=path!("planets/:planet") view=Planet />
                 <Route path=path!("factions/:faction") view=Faction />
-                <Route path=path!("games") view=Games />
+                <Route path=path!("chronicle") view=Chronicle />
                 <Route path=path!("games/:game") view=Game />
                 <Route path=path!("record") view=Record />
                 <Route path=path!("next-game") view=Plan />

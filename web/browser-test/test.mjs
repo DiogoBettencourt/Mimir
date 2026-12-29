@@ -178,7 +178,7 @@ test("the sections of a campaign", async () => {
   await page.getByRole("link", { name: "Ember war" }).tap();
   await heading("Ember war", 1).waitFor();
   await inspect("overview");
-  for (const [name, path] of [["Map", "/map"], ["Games", "/games"], ["Planets", "/planets"], ["Teams", "/teams"], ["Stories", "/stories"], ["Overview", ""]]) {
+  for (const [name, path] of [["Map", "/map"], ["Chronicle", "/chronicle"], ["Planets", "/planets"], ["Teams", "/teams"], ["Stories", "/stories"], ["Overview", ""]]) {
     await section(name).tap();
     await page.waitForFunction((title) => document.title === title, `${name} · Ember war · Mimir`);
     assert.equal(new URL(page.url()).pathname, `/campaigns/war${path}`);
@@ -1205,10 +1205,9 @@ test("the war so far is under the map, and on a phone on the overview", async ()
   await page.waitForURL("**/games/battle-4");
   assert.equal(await timeline.getByRole("link").first().getAttribute("aria-current"), "true");
   await page.setViewportSize(PHONE);
-  await page.getByRole("link", { name: "Games", exact: true }).tap();
+  await section("Chronicle").tap();
   await heading("Waiting to be confirmed", 2).waitFor();
   assert.equal(await page.locator("main").getByRole("listitem").count(), 8);
-  await inspect("games");
   assert.deepEqual(problems, []);
 });
 
@@ -1260,7 +1259,7 @@ test("the keyboard reaches everything, with a visible focus", async () => {
   serveCampaign();
   await page.goto(`${address}/campaigns/war`);
   await heading("Ember war", 1).waitFor();
-  const names = ["Skip to content", "All campaigns", "Ember war", "Overview", "Map", "Games", "Planets", "Teams", "Stories", "Account"];
+  const names = ["Skip to content", "All campaigns", "Ember war", "Overview", "Map", "Chronicle", "Planets", "Teams", "Stories", "Account"];
   for (const name of names) {
     await page.keyboard.press("Tab");
     const focused = await page.evaluate(() => {
@@ -1468,9 +1467,9 @@ test("the page says so if the app cannot start", async () => {
 /** Puts stories into the stand-in, which saves them as the server does. */
 function serveLore(entries) {
   const sent = [];
-  const text = (links) => (links.length ? JSON.stringify(links) : null);
-  const whole = (entry) => ({ ...entry, links: text(entry.links) });
-  const list = (found) => found.map(({ body, shared_with_id, campaign_id, created_at, ...entry }) => whole({ ...entry, opening: body.slice(0, 160) }));
+  const text = (links) => (links?.length ? JSON.stringify(links) : null);
+  const whole = (entry) => ({ ...entry, links: text(entry.links), holders: text(entry.holders) });
+  const list = (found) => found.map(({ body, shared_with_id, campaign_id, holders, ...entry }) => whole({ ...entry, opening: body.slice(0, 160) }));
   const serve = (entry) => {
     api[`GET campaigns/war/lore/${entry.id}`] = (response) => send(response, 200, whole(entry));
     api[`PUT campaigns/war/lore/${entry.id}`] = async (response, request) => {
@@ -1503,7 +1502,7 @@ function serveLore(entries) {
 const LAMP = {
   id: "lamp", campaign_id: "war", author_id: "user", kind: "relic", title: "The Cold Lamp", body: "It burns without heat.\n\nNobody knows who lit it.",
   visibility: "public", shared_with_id: null, links: [{ kind: "planet", id: planetId("Hoarfall") }, { kind: "team", id: "lamps" }, { kind: "team", id: "gone" }],
-  created_at: 1_798_000_000, updated_at: 1_798_000_000,
+  chronicle_at: null, holders: [], created_at: 1_798_000_000, updated_at: 1_798_000_000,
 };
 const OATH = {
   ...LAMP, id: "oath", author_id: "other", kind: "story", title: "Bram’s oath", body: "He swore it at the gate.",
@@ -1567,7 +1566,7 @@ test("a player writes a story about an operative, and changes and removes it", a
   await heading("The long watch", 1).waitFor();
   assert.deepEqual(sent[0], {
     seen_at: null, kind: "operative", title: "The long watch", body: '<img src=x onerror="window.broken = true"> <b>She</b> waits.\n\nStill.',
-    visibility: "private", shared_with_id: "other", links: [{ kind: "operative", id: "vesna" }, { kind: "entry", id: "lamp" }],
+    visibility: "private", shared_with_id: "other", links: [{ kind: "operative", id: "vesna" }, { kind: "entry", id: "lamp" }], chronicle_at: null, holders: [],
   });
   // What a player types is only ever text.
   await page.getByText('onerror="window.broken = true"> <b>She</b>').waitFor();
@@ -1599,5 +1598,82 @@ test("a story of someone else can be edited, but not shown to others, and a refu
   await page.getByRole("button", { name: "Save" }).tap();
   await page.getByRole("alert").getByText("Someone else changed this.").waitFor();
   assert.equal(await page.getByLabel("Text", { exact: true }).inputValue(), "A long new text");
+  assert.deepEqual(problems, []);
+});
+
+test("the chronicle tells the games and the stories as one history", async () => {
+  const DAY = 24 * 60 * 60;
+  const first = battle({ id: "first", ...CONFIRMED, story: "The gate fell at dawn." });
+  const later = battle({ id: "later", ...CONFIRMED, outcome: "draw", new_holder_id: null, reported_at: first.reported_at + 2 * DAY });
+  const open = battle({ id: "open", reported_at: first.reported_at + 3 * DAY });
+  serveCampaign(CAMPAIGN, null, [open, later, first], MAP, [TEAM, RIVALS], [VESNA]);
+  const told = { links: [], visibility: "public", shared_with_id: null };
+  const sent = serveLore([
+    { ...LAMP },
+    { ...OATH, chronicle_at: first.reported_at },
+    { ...LAMP, ...told, id: "dawn", kind: "event", title: "Before the gate", chronicle_at: 0 },
+  ]);
+  await page.goto(`${address}/campaigns/war`);
+  await section("Chronicle").tap();
+  await heading("From the start", 2).waitFor();
+  const history = page.locator(".chronicle");
+  const titles = () => history.locator("b").allTextContents();
+  const before = await titles();
+  assert.equal(before.length, 4);
+  assert.deepEqual([before[0], before[2]], ["Before the gate", "Bram’s oath"]);
+  await history.getByText("The gate fell at dawn.").waitFor();
+  await history.getByText("Story, by Bram, private").waitFor();
+  await inspect("chronicle");
+
+  // A new story comes after the last game, unless the player chooses another place.
+  await page.getByRole("link", { name: "Write a story" }).tap();
+  const place = page.getByLabel("Where does it stand in the chronicle?");
+  assert.equal(await place.inputValue(), "open");
+  await place.selectOption("first");
+  await page.getByLabel("Title").fill("The long road");
+  await page.getByLabel("Text", { exact: true }).fill("They walked for two days.");
+  await page.getByRole("button", { name: "Save this story" }).tap();
+  await heading("The long road", 1).waitFor();
+  assert.equal(sent[0].chronicle_at, first.reported_at);
+  await page.getByText("In the chronicle").waitFor();
+  await section("Chronicle").tap();
+  await history.getByText("The long road").waitFor();
+  assert.equal((await titles()).length, 5);
+  assert.deepEqual((await titles()).slice(2, 4).sort(), ["Bram’s oath", "The long road"]);
+
+  // What nobody touches stays, also when the time is not that of a game.
+  await history.getByRole("link", { name: "Before the gate" }).tap();
+  await page.getByText("Before the first game").waitFor();
+  await page.getByRole("link", { name: "Edit or write more" }).tap();
+  await place.selectOption({ label: "It is not in the chronicle" });
+  await page.getByRole("button", { name: "Save", exact: true }).tap();
+  await page.getByRole("link", { name: "Edit or write more" }).waitFor();
+  assert.equal(sent[1].chronicle_at, null);
+  await section("Chronicle").tap();
+  await history.waitFor();
+  assert.ok(!(await titles()).includes("Before the gate"));
+  assert.deepEqual(problems, []);
+});
+
+test("the page of a relic shows who held it", async () => {
+  const game = battle({ ...CONFIRMED });
+  serveCampaign(CAMPAIGN, null, [game], MAP, [TEAM, RIVALS], [VESNA]);
+  const sent = serveLore([{ ...LAMP, holders: [{ kind: "team", id: "rust", since: 0 }, { kind: "team", id: "gone", since: 1 }] }]);
+  await page.goto(`${address}/campaigns/war/stories/lamp`);
+  await heading("Who held it", 2).waitFor();
+  await page.getByText("Holds it now. From the start").waitFor();
+  await page.getByRole("link", { name: "Edit or write more" }).tap();
+  await page.getByLabel("Who held it?").selectOption({ label: "Vesna" });
+  await page.getByRole("button", { name: "Add who held it" }).tap();
+  await page.getByRole("button", { name: "Remove Vesna from those who held it" }).waitFor();
+  await inspect("write-relic");
+  await page.getByRole("button", { name: "Save", exact: true }).tap();
+  await page.getByText("Holds it now. Since").waitFor();
+  assert.deepEqual(sent[0].holders, [
+    { kind: "team", id: "rust", since: 0 }, { kind: "team", id: "gone", since: 1 }, { kind: "operative", id: "vesna", since: game.reported_at },
+  ]);
+  await inspect("relic");
+  await page.getByRole("link", { name: "Vesna" }).tap();
+  await heading("Vesna", 1).waitFor();
   assert.deepEqual(problems, []);
 });
