@@ -4,6 +4,7 @@ use crate::api;
 use crate::campaign::Open;
 use crate::chronicle::{self, Place};
 use crate::components::{Emblem, Load, Remove, Sending};
+use crate::galaxy;
 use crate::games;
 use crate::planets::Missing;
 use crate::teams::full_name;
@@ -57,6 +58,15 @@ fn target(open: Open, link: &LoreLink) -> Option<Target> {
             let lore = open.lore.get();
             let entry = lore.iter().find(|entry| &entry.id == id)?;
             (entry.title.clone(), entry.kind.label(), "stories", None)
+        }
+        LinkKind::Place => {
+            let place = id.parse().ok()?;
+            let name = galaxy::name_of(open, place);
+            let kind = match place.planet {
+                Some(_) => "Planet in the galaxy",
+                None => "Star system",
+            };
+            (name, kind, "galaxy", None)
         }
     };
     Some(Target {
@@ -134,15 +144,17 @@ fn word(kind: LinkKind) -> &'static str {
         LinkKind::Team => "team",
         LinkKind::Operative => "operative",
         LinkKind::Entry => "story",
+        LinkKind::Place => "place",
     }
 }
 
-const LINKS: [LinkKind; 5] = [
+const LINKS: [LinkKind; 6] = [
     LinkKind::Planet,
     LinkKind::Faction,
     LinkKind::Team,
     LinkKind::Operative,
     LinkKind::Entry,
+    LinkKind::Place,
 ];
 
 /// Every story that the player may read, the latest first, or those that a search finds.
@@ -398,7 +410,7 @@ fn Form(before: Option<LoreEntry>, links: Vec<LoreLink>) -> impl IntoView {
         },
         None => LoreEdit {
             kind: match links.first().map(|link| link.kind) {
-                Some(LinkKind::Planet) => LoreKind::Planet,
+                Some(LinkKind::Planet | LinkKind::Place) => LoreKind::Planet,
                 Some(LinkKind::Faction) => LoreKind::Faction,
                 Some(LinkKind::Team) => LoreKind::Team,
                 Some(LinkKind::Operative) => LoreKind::Operative,
@@ -631,6 +643,10 @@ fn choices(open: Open, kinds: &[LinkKind], which: impl Fn(&LoreLink) -> bool) ->
                 LinkKind::Entry => open
                     .lore
                     .with(|lore| lore.iter().map(|one| one.id.clone()).collect()),
+                LinkKind::Place => {
+                    let places = galaxy::known_places(open).into_iter();
+                    places.map(|place| place.to_string()).collect()
+                }
             };
             let options = ids.into_iter().filter_map(|id| {
                 let link = LoreLink { kind, id };
@@ -647,6 +663,7 @@ fn choices(open: Open, kinds: &[LinkKind], which: impl Fn(&LoreLink) -> bool) ->
                 LinkKind::Team => "Kill teams",
                 LinkKind::Operative => "Operatives",
                 LinkKind::Entry => "Other stories",
+                LinkKind::Place => "In the galaxy",
             };
             (!options.is_empty()).then(|| view! { <optgroup label=label>{options}</optgroup> })
         })

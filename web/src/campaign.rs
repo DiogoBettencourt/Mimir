@@ -3,11 +3,13 @@
 use crate::api::{self, Problem};
 use crate::campaigns::Fields;
 use crate::components::{BACK, Emblem, Icon, Load, Sending, ToAccount, set_title};
+use crate::galaxy::{self, Galaxy};
 use crate::game::{Next, can_play};
 use crate::games::{Timeline, Waiting, War};
 use crate::planets::{count, holdings};
 use crate::space::{self, Space};
 use crate::teams;
+use ::galaxy::war::Entry;
 use leptos::ev::SubmitEvent;
 use leptos::html;
 use leptos::prelude::*;
@@ -32,7 +34,7 @@ pub const STORIES: &str =
 pub const PHONE: f64 = 760.0;
 
 /// What a campaign needs before it can open.
-type Loaded = (CampaignDetails, CampaignMap, Vec<LoreSummary>);
+type Loaded = (CampaignDetails, CampaignMap, Vec<LoreSummary>, Vec<Entry>);
 
 /// The campaign that is open, for everything in it.
 #[derive(Clone, Copy)]
@@ -54,6 +56,7 @@ pub struct Open {
     pub pointed: RwSignal<Option<usize>>,
     /// Whether the screen is as narrow as a phone. The same width as in style.css.
     pub narrow: Memo<bool>,
+    pub galaxy: Galaxy,
 }
 
 impl Open {
@@ -78,12 +81,13 @@ impl Open {
         futures::try_join!(
             api::campaign(id.clone()),
             api::map(id.clone()),
-            api::lore(id)
+            api::lore(id.clone()),
+            galaxy::load(id)
         )
     }
 
     /// Shows the campaign as it was loaded.
-    pub fn show(self, (details, map, lore): Loaded) {
+    pub fn show(self, (details, map, lore, entries): Loaded) {
         // What did not change is not drawn again.
         if self.details.with_untracked(|before| before != &details) {
             self.details.set(details);
@@ -93,6 +97,13 @@ impl Open {
         }
         if self.lore.with_untracked(|before| before != &lore) {
             self.lore.set(lore);
+        }
+        if self
+            .galaxy
+            .entries
+            .with_untracked(|before| before != &entries)
+        {
+            self.galaxy.entries.set(entries);
         }
     }
 
@@ -163,11 +174,12 @@ async fn load(id: String) -> Result<Loaded, Problem> {
     futures::try_join!(
         api::campaign(id.clone()),
         api::map(id.clone()),
-        api::lore(id)
+        api::lore(id.clone()),
+        galaxy::load(id)
     )
 }
 
-fn open((details, map, lore): Loaded) -> impl IntoView {
+fn open((details, map, lore, entries): Loaded) -> impl IntoView {
     let map = RwSignal::new(map);
     let details = RwSignal::new(details);
     let lore = RwSignal::new(lore);
@@ -211,6 +223,7 @@ fn open((details, map, lore): Loaded) -> impl IntoView {
         operatives,
         pointed: RwSignal::new(None),
         narrow,
+        galaxy: Galaxy::new(entries),
     };
     provide_context(open);
 
@@ -243,13 +256,15 @@ fn open((details, map, lore): Loaded) -> impl IntoView {
     let whole = Memo::new(move |_| narrow.get() && path.get() == open.address("/map"));
     // At the table, there is nothing on the screen but the player's own team.
     let playing = Memo::new(move |_| path.get() == open.address("/play"));
+    let in_galaxy = open.galaxy.shown;
     let shown = Memo::new(move |_| {
-        !playing.get() && (!narrow.get() || whole.get() || planet.get().is_some())
+        !playing.get()
+            && (!narrow.get() || whole.get() || planet.get().is_some() || in_galaxy.get())
     });
     // Once it has started, it stays, so that it is there at once the next time.
     let started = Memo::new(move |before| before == Some(&true) || shown.get());
     view! {
-        <div class="app" class:whole=whole class:playing=playing>
+        <div class="app" class:whole=whole class:playing=playing class:deep=in_galaxy>
             <header class="top">
                 <A href="/" attr:class="tool" attr:aria-label="All campaigns"><Icon path=BACK /></A>
                 <A href=open.address("") exact=true attr:class="brand">
@@ -260,6 +275,7 @@ fn open((details, map, lore): Loaded) -> impl IntoView {
                     <A href=open.address("/map") attr:class="phone"><Icon path=MAP />"Map"</A>
                     <A href=open.address("/chronicle")><Icon path=CHRONICLE />"Chronicle"</A>
                     <A href=open.address("/planets")><Icon path=PLANETS />"Planets"</A>
+                    <A href=open.address("/galaxy") attr:class="wide">"Galaxy"</A>
                     <A href=open.address("/teams")><Icon path=TEAMS />"Teams"</A>
                     <A href=open.address("/stories")><Icon path=STORIES />"Stories"</A>
                     <A href=open.address("/players") attr:class="wide">"Players"</A>
@@ -268,7 +284,8 @@ fn open((details, map, lore): Loaded) -> impl IntoView {
                 <ToAccount />
             </header>
             <section class="space" aria-label="Map" hidden=move || !shown.get()>
-                <Show when=move || started.get()><Space shown /></Show>
+                <Show when=move || !in_galaxy.get() && started.get()><Space shown /></Show>
+                <Show when=move || in_galaxy.get()><galaxy::Sky shown /></Show>
                 {move || planet.get().map(|_| view! {
                     <A href=move || open.whole_map() attr:class="all"><Icon path=BACK />"All planets"</A>
                 })}
@@ -376,6 +393,7 @@ pub fn Overview() -> impl IntoView {
             })}
             <h2>"Who holds what"</h2>
             {holders}
+            <div class="doit"><A href=open.address("/galaxy") attr:class="button quiet">"Open the galaxy"</A></div>
             <h2>{count(players.len(), "player")}</h2>
             <p class="names-of">{players.join(", ")}</p>
             <div class="doit">

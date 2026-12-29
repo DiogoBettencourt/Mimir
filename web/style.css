@@ -343,4 +343,29 @@ details[open] { margin-bottom: 12px; }
   .whole .chart { top: calc(50% + 28px); width: min(100% - 40px, 100dvh - 170px); translate: -50% -50%; }
   .spot span { font-size: 11px; letter-spacing: 0; }
 }
+
+/* The galaxy. */
+.deep .time { display: none; }
+.away { visibility: hidden; }
+button.all { padding: 0; border-radius: 0; }
+.sky.galaxy canvas { touch-action: none; }
+.galaxy-names { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.galaxy-names span { position: absolute; left: 0; top: 0; width: max-content; will-change: transform; }
+.galaxy-names b { display: block; transform: translate(11px, -50%); font: 500 14px/1.2 Cinzel, Georgia, serif; text-shadow: 0 0 6px #000, 0 0 2px #000; }
+.galaxy-names .chosen::before { content: ""; position: absolute; left: -15px; top: -15px; width: 30px; height: 30px; border: 1px solid var(--ink); border-radius: 50%; }
+.galaxy-names .chosen b { transform: translate(23px, -50%); font-size: 17px; }
+/* The colour of a player. */
+.flag { display: block; flex: none; width: 16px; height: 16px; margin: 4px; border-radius: 50%; }
+.flag.none { box-shadow: inset 0 0 0 2px var(--dim); }
+.label .flag { display: inline-block; width: 10px; height: 10px; margin: 0 6px 0 0; }
+.label .flag.none { display: none; }
+.row small a { color: inherit; }
+.notes { display: grid; gap: 6px; margin-top: 14px; }
+.close { margin: 0 0 16px; }
+.address { font-family: ui-monospace, "Roboto Mono", Consolas, monospace; user-select: all; }
+input[type="range"] { padding: 0; accent-color: var(--ink); }
+@media (max-width: 760px) {
+  .deep .space { height: calc(56dvh + 56px); }
+  .app.deep:not(.whole) .sky.galaxy canvas { touch-action: none; }
+}
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

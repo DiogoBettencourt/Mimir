@@ -20,15 +20,15 @@ use wasm_bindgen_futures::JsFuture;
 extern "C" {
     /// What `load` in map3d/load.js returns.
     #[derive(Clone)]
-    type Map3d;
+    pub type Map3d;
 
     /// In index.html.
     #[wasm_bindgen(js_name = loadMap, catch)]
-    async fn load_map() -> Result<JsValue, JsValue>;
+    pub async fn load_map() -> Result<JsValue, JsValue>;
 
     // The map throws when it breaks, which must not stop the app.
     #[wasm_bindgen(method, catch)]
-    fn open(
+    pub fn open(
         this: &Map3d,
         place: &web_sys::Element,
         map: &str,
@@ -36,13 +36,13 @@ extern "C" {
         calm: bool,
     ) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch)]
-    fn pause(this: &Map3d) -> Result<(), JsValue>;
+    pub fn pause(this: &Map3d) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch)]
-    fn resume(this: &Map3d) -> Result<(), JsValue>;
+    pub fn resume(this: &Map3d) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch, js_name = setNames)]
-    fn set_names(this: &Map3d, names: &web_sys::Element) -> Result<(), JsValue>;
+    pub fn set_names(this: &Map3d, names: &web_sys::Element) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch, js_name = setInsets)]
-    fn set_insets(
+    pub fn set_insets(
         this: &Map3d,
         top: f32,
         right: f32,
@@ -52,7 +52,7 @@ extern "C" {
     #[wasm_bindgen(method, catch, js_name = setWars)]
     fn set_wars(this: &Map3d, wars: &JsValue) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch, js_name = selectPlanet)]
-    fn select_planet(this: &Map3d, index: Option<usize>) -> Result<(), JsValue>;
+    pub fn select_planet(this: &Map3d, index: Option<usize>) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch, js_name = pointAt)]
     fn point_at(this: &Map3d, index: Option<usize>) -> Result<(), JsValue>;
 }
@@ -314,7 +314,7 @@ fn keep_clear(map3d: &Map3d, open: Open) -> Result<(), JsValue> {
     }
 }
 
-fn wants_calm() -> bool {
+pub fn wants_calm() -> bool {
     let query = window().match_media("(prefers-reduced-motion: reduce)");
     query.ok().flatten().is_some_and(|query| query.matches())
 }

@@ -7,6 +7,7 @@ mod campaigns;
 mod chart;
 mod chronicle;
 mod components;
+mod galaxy;
 mod game;
 mod games;
 mod planets;
@@ -81,6 +82,10 @@ fn enter(user: Option<User>) -> impl IntoView {
                 <Route path=path!("map") view=Map />
                 <Route path=path!("planets") view=Planets />
                 <Route path=path!("planets/:planet") view=Planet />
+                <Route path=path!("galaxy") view=galaxy::Overview />
+                <Route path=path!("galaxy/:place") view=galaxy::Spot />
+                <Route path=path!("galaxy/:place/build") view=galaxy::Build />
+                <Route path=path!("galaxy/:place/fight") view=galaxy::Fight />
                 <Route path=path!("factions/:faction") view=Faction />
                 <Route path=path!("chronicle") view=Chronicle />
                 <Route path=path!("games/:game") view=Game />

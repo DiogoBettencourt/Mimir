@@ -4,7 +4,7 @@ compatibility_date = "2026-12-24"
 
 [build]
 command = "cargo install -q --locked worker-build@0.9.0 && worker-build --release"
-watch_dir = ["src", "../shared/src"]
+watch_dir = ["src", "../shared/src", "../galaxy/src"]
 
 [assets]
 directory = "../web/dist"

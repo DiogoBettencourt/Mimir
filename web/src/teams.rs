@@ -221,6 +221,7 @@ pub fn Team() -> impl IntoView {
                 </div>
                 {held}
                 <StoriesAbout kind=LinkKind::Team id=team.id.clone() />
+                <crate::galaxy::TeamHistory team=team.id.clone() />
                 {move || games::list(open, "Its games", plays)}
                 <h2>"Operatives"</h2>
                 <ul>{move || {

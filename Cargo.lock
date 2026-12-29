@@ -33,6 +33,7 @@ name = "api"
 version = "0.1.0"
 dependencies = [
  "base64",
+ "galaxy",
  "getrandom",
  "serde",
  "serde_json",
@@ -469,6 +470,8 @@ dependencies = [
  "glam",
  "js-sys",
  "map3d",
+ "serde",
+ "serde_json",
  "shared",
  "wasm-bindgen",
  "web-sys",
@@ -1914,6 +1917,7 @@ version = "0.1.0"
 dependencies = [
  "console_error_panic_hook",
  "futures",
+ "galaxy",
  "gloo-net 0.8.0",
  "js-sys",
  "leptos",

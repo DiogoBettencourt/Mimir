@@ -6,6 +6,7 @@ use crate::change::{self, Step, columns};
 use crate::error::{Result, conflict, invalid};
 use crate::team::done;
 use crate::{now, secret};
+use ::galaxy::place::Place;
 use shared::{ChangeKind, Holding, LinkKind, LoreEdit, LoreEntry, LoreLink};
 use worker::{D1Database, Request, Response};
 
@@ -33,6 +34,9 @@ async fn read(
         }
     }
     edit.links = member.known_links(database, &edit.links).await?;
+    let is_place = |link: &LoreLink| link.id.parse::<Place>().is_ok();
+    edit.links
+        .retain(|link| link.kind != LinkKind::Place || is_place(link));
     let held_by = |one: &Holding| LoreLink {
         kind: one.kind,
         id: one.id.clone(),
