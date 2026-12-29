@@ -3,10 +3,9 @@
 use crate::api;
 use crate::campaign::Open;
 use crate::chronicle::{self, Place};
-use crate::components::{Emblem, Load, Remove, Sending};
+use crate::components::{Emblem, Load, Missing, Remove, Sending};
 use crate::galaxy;
 use crate::games;
-use crate::planets::Missing;
 use crate::teams::full_name;
 use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
@@ -33,12 +32,6 @@ fn target(open: Open, link: &LoreLink) -> Option<Target> {
             .map(|(index, one)| (index, one.colour))
     };
     let (name, kind, page, emblem) = match link.kind {
-        LinkKind::Planet => {
-            let map = open.map.get();
-            let planet = map.planets.iter().find(|planet| &planet.id == id)?;
-            let holder = planet.controller_id.as_deref().and_then(colour);
-            (planet.name.clone(), "Planet", "planets", holder)
-        }
         LinkKind::Faction => {
             let (_, faction) = open.faction(id)?;
             (faction.name, "Faction", "factions", colour(id))
@@ -63,7 +56,7 @@ fn target(open: Open, link: &LoreLink) -> Option<Target> {
             let place = id.parse().ok()?;
             let name = galaxy::name_of(open, place);
             let kind = match place.planet {
-                Some(_) => "Planet in the galaxy",
+                Some(_) => "Planet",
                 None => "Star system",
             };
             (name, kind, "galaxy", None)
@@ -139,7 +132,6 @@ pub fn StoriesAbout(kind: LinkKind, #[prop(into)] id: String) -> impl IntoView {
 /// The word for a kind of link in the address of the page to write on.
 fn word(kind: LinkKind) -> &'static str {
     match kind {
-        LinkKind::Planet => "planet",
         LinkKind::Faction => "faction",
         LinkKind::Team => "team",
         LinkKind::Operative => "operative",
@@ -148,8 +140,7 @@ fn word(kind: LinkKind) -> &'static str {
     }
 }
 
-const LINKS: [LinkKind; 6] = [
-    LinkKind::Planet,
+const LINKS: [LinkKind; 5] = [
     LinkKind::Faction,
     LinkKind::Team,
     LinkKind::Operative,
@@ -410,7 +401,7 @@ fn Form(before: Option<LoreEntry>, links: Vec<LoreLink>) -> impl IntoView {
         },
         None => LoreEdit {
             kind: match links.first().map(|link| link.kind) {
-                Some(LinkKind::Planet | LinkKind::Place) => LoreKind::Planet,
+                Some(LinkKind::Place) => LoreKind::Planet,
                 Some(LinkKind::Faction) => LoreKind::Faction,
                 Some(LinkKind::Team) => LoreKind::Team,
                 Some(LinkKind::Operative) => LoreKind::Operative,
@@ -628,12 +619,9 @@ fn choices(open: Open, kinds: &[LinkKind], which: impl Fn(&LoreLink) -> bool) ->
         .iter()
         .map(|&kind| {
             let ids: Vec<String> = match kind {
-                LinkKind::Planet => open
-                    .map
-                    .with(|map| map.planets.iter().map(|one| one.id.clone()).collect()),
                 LinkKind::Faction => open
-                    .map
-                    .with(|map| map.factions.iter().map(|one| one.id.clone()).collect()),
+                    .details
+                    .with(|details| details.factions.iter().map(|one| one.id.clone()).collect()),
                 LinkKind::Team => open
                     .teams
                     .with(|teams| teams.iter().map(|one| one.id.clone()).collect()),
@@ -658,12 +646,11 @@ fn choices(open: Open, kinds: &[LinkKind], which: impl Fn(&LoreLink) -> bool) ->
             });
             let options: Vec<_> = options.collect();
             let label = match kind {
-                LinkKind::Planet => "Planets",
                 LinkKind::Faction => "Factions",
                 LinkKind::Team => "Kill teams",
                 LinkKind::Operative => "Operatives",
                 LinkKind::Entry => "Other stories",
-                LinkKind::Place => "In the galaxy",
+                LinkKind::Place => "Star systems and planets",
             };
             (!options.is_empty()).then(|| view! { <optgroup label=label>{options}</optgroup> })
         })

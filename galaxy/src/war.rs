@@ -158,6 +158,8 @@ pub struct Fought {
     pub before: Option<Side>,
     /// Whether the winner took it with this game.
     pub taken: bool,
+    /// Who attacks the planet afterwards, and how many games in a row they won there.
+    pub siege: Option<(String, u8)>,
     /// Who held the whole system before and after, if that changed.
     pub system: Option<[Option<String>; 2]>,
 }
@@ -549,6 +551,7 @@ impl War {
                 self.systems.entry(place.system).or_default().system = Some(system);
                 let taken = self.fight(entry.number, *place, sides, *winner);
                 let after = holder(self);
+                let siege = self.claim(*place).and_then(|claim| claim.siege.clone());
                 self.games.push(Fought {
                     battle: battle.clone(),
                     place: *place,
@@ -556,6 +559,7 @@ impl War {
                     winner: *winner,
                     before: before.0.map(|claim| claim.holder),
                     taken,
+                    siege,
                     system: (before.1 != after).then_some([before.1, after]),
                 });
             }

@@ -100,7 +100,7 @@ pub fn Create() -> impl IntoView {
     };
     view! {
         <Screen title="New campaign">
-            <p class="lead">"You start with a ready-made star system of 12 planets and 4 factions, and can invite your friends right after."</p>
+            <p class="lead">"You start in a galaxy of 400 billion star systems that nobody holds yet, and can invite your friends right after."</p>
             <form on:submit=create>
                 <Fields name description />
                 {form.problem()}
