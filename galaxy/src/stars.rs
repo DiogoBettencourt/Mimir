@@ -1,5 +1,7 @@
 //! Makes the stars of a cube, always the same ones.
 
+use std::sync::LazyLock;
+
 use glam::DVec3;
 
 use crate::{
@@ -94,6 +96,26 @@ fn count(mean: f32, random: u64) -> u32 {
     let sum = dice.sum::<u32>() as f32 / 65_536.0 - 2.0;
     let count = mean + sum * (3.0 * mean).sqrt() + 0.5;
     (count.max(0.0) as u32).min(u32::from(u16::MAX))
+}
+
+/// How many stars a cube has at most if its density is never above this one.
+pub fn most_of(density: f32) -> u32 {
+    /// The most for each eighth below 12, where the numbers follow Poisson. It takes long to find
+    /// out, and it is needed often.
+    static FEW: LazyLock<Vec<u32>> = LazyLock::new(|| {
+        let most = |step: u16| count(f32::from(step) / 8.0, u64::MAX) + 1;
+        (0..=96).map(most).collect()
+    });
+    let mean = density * ROOM;
+    if mean <= 0.0 {
+        return 0;
+    }
+    match FEW.get((mean * 8.0).ceil() as usize) {
+        // Just below 12, so that it is not counted with dice.
+        Some(few) if mean < 11.875 => *few,
+        // The four dice are below 2 in total, and more than that would be below the limit too.
+        _ => (mean + 2.0 * (3.0 * mean).sqrt()) as u32 + 2,
+    }
 }
 
 /// The chance that there are none: `exp(-mean)`, for a mean below 12. Counting the whole galaxy

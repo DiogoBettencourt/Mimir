@@ -101,19 +101,6 @@ impl Shape {
     /// A density that no place in a cube exceeds. It is 0 only for a cube without stars.
     #[inline(always)]
     pub fn most(&self, cell: Cell) -> f32 {
-        let corner = cell.corner().as_vec3();
-        let side = cell.side() as f32;
-        // The place in the cube that is closest to the middle, on each axis.
-        let near = corner.to_array().map(|low| {
-            let high = low + side;
-            if low > 0.0 {
-                low
-            } else if high < 0.0 {
-                -high
-            } else {
-                0.0
-            }
-        });
         let level = cell.level();
         let [x, _, z] = cell.place();
         // Level 9 has cubes as wide as a point of the map.
@@ -123,7 +110,7 @@ impl Shape {
         };
         let width = MAP >> table;
         let disc = self.highest[table][(z >> shrink) as usize * width + (x >> shrink) as usize];
-        disc * DISC_PEAK * height(near[1]) + BULGE_PEAK * bulge(near[0], near[1], near[2])
+        most_with(disc, cell)
     }
 
     /// Where the stars of a view are likely to be: the middle of a cube, which says enough for the
@@ -133,6 +120,39 @@ impl Shape {
         let middle: DVec3 = cell.corner() + cell.side() / 2.0;
         self.density(middle.x as f32, middle.y as f32, middle.z as f32)
     }
+}
+
+/// A density that no place in a cube exceeds, where the map says at most `disc`.
+#[inline(always)]
+pub fn most_with(disc: f32, cell: Cell) -> f32 {
+    let corner = cell.corner().as_vec3();
+    let side = cell.side() as f32;
+    // The place in the cube that is closest to the middle, on each axis.
+    let near = corner.to_array().map(|low| {
+        let high = low + side;
+        if low > 0.0 {
+            low
+        } else if high < 0.0 {
+            -high
+        } else {
+            0.0
+        }
+    });
+    disc * DISC_PEAK * height(near[1]) + BULGE_PEAK * bulge(near[0], near[1], near[2])
+}
+
+/// The most that the map says in each of 64 by 64 columns, in steps of a fiftieth, rounded up.
+/// Whoever only needs to know that does not have to make the map.
+pub const COLUMNS: &[u8; 4096] = include_bytes!("columns.bin");
+
+/// What [`COLUMNS`] has to be.
+#[cfg(test)]
+pub fn columns(shape: &Shape) -> Vec<u8> {
+    let steps = |most: &f32| (most * crate::ranks::STEPS).ceil();
+    let columns = shape.highest[3].iter().map(steps);
+    columns
+        .map(|one| u8::try_from(one as u32).expect("the steps are too small"))
+        .collect()
 }
 
 /// How the disc thins out above and below, from 1 to 0.

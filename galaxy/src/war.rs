@@ -13,9 +13,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     address::Address,
+    names,
     place::Place,
     planets::{MOST, Orbit, StarSystem},
-    setting::Setting,
+    search,
+    setting::{Landmark, Setting},
     stars,
 };
 use shared::PlanetKind;
@@ -336,6 +338,56 @@ impl War {
         }
     }
 
+    /// Whether something outside of a system has a name already: a system or a planet of a player, a
+    /// famous one, or one that nobody has touched. Nobody can take the name of a system that was
+    /// renamed either, because it still leads there.
+    pub fn taken(&self, name: &str, system: Address) -> bool {
+        let name = names::plain(name);
+        let numbered = search::planet(&name).and_then(|(name, _)| self.setting.find(name));
+        let has = |one: &str| names::plain(one) == name;
+        let known = self
+            .systems
+            .iter()
+            .map(|(address, one)| (Some(*address), &one.system));
+        let mut known = known.filter_map(|(address, one)| Some((address, one.as_ref()?)));
+        let mut famous = self.setting.landmarks.iter();
+        let elsewhere = |one: Option<Address>| one.is_some_and(|one| one != system);
+        elsewhere(self.setting.find(&name))
+            || elsewhere(numbered)
+            || known.any(|(address, one)| {
+                elsewhere(address)
+                    && (has(&one.name) || one.planets.iter().any(|planet| has(&planet.name)))
+            })
+            || famous.any(|one| {
+                elsewhere(one.address) && one.planets.iter().any(|planet| has(&planet.name))
+            })
+    }
+
+    /// Checks the names that a player changed in a system.
+    fn has_names_of_its_own(
+        &self,
+        address: Address,
+        system: &StarSystem,
+    ) -> Result<(), &'static str> {
+        let before = self.system(address);
+        let names = |one: &StarSystem| {
+            let planets = one.planets.iter().map(|planet| planet.name.clone());
+            planets.chain([one.name.clone()]).collect::<Vec<_>>()
+        };
+        let before = names(&before);
+        let planets = || system.planets.iter().map(|one| names::plain(&one.name));
+        let same = planets()
+            .enumerate()
+            .any(|(place, one)| planets().skip(place + 1).any(|other| one == other));
+        let mut new = names(system)
+            .into_iter()
+            .filter(|name| !before.contains(name));
+        match same || new.any(|name| self.taken(&name, address)) {
+            true => Err("Something else in the galaxy has this name already. Choose another one."),
+            false => Ok(()),
+        }
+    }
+
     /// Whether a player may do something now. Returns it with tidy text, or says why not.
     pub fn checked(&self, player: &str, deed: Deed) -> Result<Deed, &'static str> {
         let mine = |sides: &[Side; 2]| match sides.iter().any(|side| side.player == player) {
@@ -398,7 +450,8 @@ impl War {
                     seed,
                     radius,
                 };
-                self.designed(&deed).checked()?;
+                let system = self.designed(&deed).checked()?;
+                self.has_names_of_its_own(place.system, &system)?;
                 Ok(deed)
             }
             Deed::Build {
@@ -437,7 +490,8 @@ impl War {
                     name: name.trim().to_owned(),
                     orbits,
                 };
-                self.designed(&deed).checked()?;
+                let design = self.designed(&deed).checked()?;
+                self.has_names_of_its_own(system, &design)?;
                 Ok(deed)
             }
             Deed::Travel { to } => {
@@ -458,6 +512,20 @@ impl War {
             Deed::Warp { on } => Ok(Deed::Warp { on }),
             Deed::Setting { setting } => {
                 let setting = setting.map(|one| (*one).checked()).transpose()?;
+                let mut famous = setting.iter().flat_map(|one| &one.landmarks);
+                let taken = |one: &Landmark| {
+                    let mut touched = self.systems.iter();
+                    touched.any(|(address, touched)| {
+                        let system = touched.system.as_ref();
+                        one.address != Some(*address)
+                            && system.is_some_and(|system| system.name == one.name)
+                    })
+                };
+                if famous.any(taken) {
+                    return Err(
+                        "A player has named another system like a famous one in this setting.",
+                    );
+                }
                 Ok(Deed::Setting {
                     setting: setting.map(Box::new),
                 })
@@ -628,6 +696,7 @@ pub fn can_take_back(last: &Entry, player: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sounds::Sound;
     use crate::{shape::Shape, sight};
     use glam::DVec3;
 
@@ -889,6 +958,59 @@ mod tests {
     }
 
     #[test]
+    fn no_name_belongs_to_two_things() {
+        let mut table = Table::default();
+        for planet in 1..=4 {
+            table.fight(planet, ["ada", "bram"], Some(0)).unwrap();
+        }
+        let other = sight::nearest(&Shape::new(), DVec3::new(3_000.0, 0.0, 9_000.0)).unwrap();
+        let (there, here) = (table.war.system(other), table.war.system(home()));
+        let famous = &table.war.setting.landmarks;
+        let famous = famous
+            .iter()
+            .find(|one| one.address != Some(home()))
+            .unwrap();
+        let taken = [&there.name, &there.planets[1].name, &famous.name];
+        let mut taken: Vec<_> = taken.into_iter().map(|name| name.to_uppercase()).collect();
+        taken.push(here.planets[1].name.clone());
+        let design = |name: &str| Deed::Design {
+            place: at(1),
+            name: name.into(),
+            kind: PlanetKind::Ice,
+            seed: 1,
+            radius: 1.0,
+        };
+        for name in &taken {
+            assert!(table.war.checked("ada", design(name)).is_err(), "{name}");
+        }
+        table.deed("ada", design(&here.planets[0].name)).unwrap();
+        table.deed("ada", design("Lantern Rest")).unwrap();
+        let build = |name: &str| Deed::Build {
+            system: home(),
+            name: name.into(),
+            orbits: here.orbits(),
+        };
+        for name in &taken[..3] {
+            assert!(table.war.checked("ada", build(name)).is_err(), "{name}");
+        }
+        table.deed("ada", build("Ada's Light")).unwrap();
+        // It is still a famous name, so nobody else gets it.
+        assert!(table.war.taken("Firstlight", other));
+        assert!(table.war.taken("lantern rest", other));
+        assert!(!table.war.taken("Lantern Rest", home()));
+
+        let mut setting = Setting::clone(&table.war.setting);
+        setting.landmarks[1].name = "Ada's Light".into();
+        let setting = Some(Box::new(setting));
+        assert!(
+            table
+                .war
+                .checked("bram", Deed::Setting { setting })
+                .is_err()
+        );
+    }
+
+    #[test]
     fn another_setting_leaves_touched_systems_alone() {
         let mut table = Table::default();
         table.fight(1, ["ada", "bram"], Some(0)).unwrap();
@@ -904,8 +1026,7 @@ mod tests {
                 outline: corners.map(|one| glam::Vec2::from(one) * 60_000.0).to_vec(),
                 label: None,
                 kinds: vec![],
-                starts: vec!["Every".into()],
-                ends: vec!["where".into()],
+                sound: Sound::Harsh,
             }],
             ..Setting::default()
         };
@@ -914,7 +1035,8 @@ mod tests {
         };
         table.deed("bram", deed).unwrap();
         assert_eq!(table.war.system(home()), before);
-        assert_eq!(table.war.system(other).name, "Everywhere");
+        let found = crate::names::find(&table.war.system(other).name);
+        assert_eq!(found, Some((other, Sound::Harsh)));
         table.deed("ada", Deed::Setting { setting: None }).unwrap();
         assert_eq!(table.war.system(other).name, name);
     }

@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use shared::{CampaignMap, Planet, PlanetKind, System};
 
-use crate::{address::Address, exact::mix, names};
+use crate::{address::Address, exact::mix, names, sounds::Sound};
 
 /// How many planets a system can have. The seed makes an odd number, so that two players cannot share
 /// one evenly. Only famous systems can have an even number. With fewer than three, one game would
@@ -45,7 +45,7 @@ pub struct StarSystem {
     pub planets: Vec<Design>,
 }
 
-const NUMERALS: [&str; MOST] = [
+pub const NUMERALS: [&str; MOST] = [
     "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI",
 ];
 
@@ -64,6 +64,11 @@ impl Dice {
         (self.0 >> 40) as f32 / (1_u32 << 24) as f32
     }
 
+    /// How many planets there are: 3, 5 or 7, mostly 5. The first thing that is rolled.
+    fn count(&mut self) -> usize {
+        3 + 2 * ((self.roll() + self.roll()) * 1.5) as usize
+    }
+
     fn between(&mut self, (low, high): (f32, f32)) -> f32 {
         low + (high - low) * self.roll()
     }
@@ -72,22 +77,18 @@ impl Dice {
 impl StarSystem {
     /// The system as it is until a player changes it.
     pub fn at(address: Address) -> Self {
-        Self::in_zone(address, &names::system(address), &[])
+        Self::in_zone(address, &names::system(address, Sound::default()), &[])
     }
 
     /// The same system with another name, and with planets of some kinds, unless there are none.
     pub fn in_zone(address: Address, name: &str, kinds: &[PlanetKind]) -> Self {
         let mut dice = Dice::of(address, 0);
-        // 3, 5 or 7, mostly 5.
-        let count = 3 + 2 * ((dice.roll() + dice.roll()) * 1.5) as usize;
+        let count = dice.count();
         let mut distance = dice.between((3.3, 4.6));
         let planets = (0..count).map(|index| {
             let share = index as f32 / count as f32;
             let mut planet = planet(address, name, index, share);
-            if !kinds.is_empty() {
-                let roll = Dice::of(address, index + 201).roll();
-                planet.kind = kinds[(roll * kinds.len() as f32) as usize];
-            }
+            planet.kind = kind_in(address, index, share, kinds);
             planet.distance = hundredths(distance);
             distance += Dice::of(address, index + 101).between((2.85, 4.2));
             planet
@@ -251,6 +252,31 @@ fn planet(address: Address, system: &str, index: usize, share: f32) -> Design {
         distance: DISTANCE.0,
         angle: (dice.roll() * 360.0).floor(),
     }
+}
+
+/// The kind of a planet in a zone with some kinds, or in one without.
+fn kind_in(address: Address, index: usize, share: f32, kinds: &[PlanetKind]) -> PlanetKind {
+    if kinds.is_empty() {
+        return kind(share, Dice::of(address, index + 1).roll());
+    }
+    let roll = Dice::of(address, index + 201).roll();
+    kinds[(roll * kinds.len() as f32) as usize]
+}
+
+/// Whether a system that nobody has changed has as many planets, if that matters, and one of a
+/// kind. This makes only as much of the system as it takes to know.
+pub fn has(
+    address: Address,
+    kinds: &[PlanetKind],
+    count: Option<usize>,
+    wanted: Option<PlanetKind>,
+) -> bool {
+    let planets = Dice::of(address, 0).count();
+    let fits = |index: usize, wanted| {
+        kind_in(address, index, index as f32 / planets as f32, kinds) == wanted
+    };
+    count.is_none_or(|count| count == planets)
+        && wanted.is_none_or(|wanted| (0..planets).any(|index| fits(index, wanted)))
 }
 
 /// Hot and dry near the star, alive in the middle, and frozen outside.

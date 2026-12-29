@@ -12,9 +12,9 @@ use shared::PlanetKind;
 
 use crate::{
     address::Address,
-    exact::mix,
     names,
     planets::{MOST, StarSystem},
+    sounds::Sound,
     stars,
 };
 
@@ -28,9 +28,7 @@ const LONGEST_NAME: usize = 60;
 const MOST_ZONES: usize = 60;
 const MOST_POINTS: usize = 300;
 const MOST_LANDMARKS: usize = 400;
-const MOST_WORDS: usize = 200;
 /// Between two words in a line, which no name has in it.
-const WORD: &str = "\u{1f}";
 /// Points along each side of the picture of the zones.
 pub const PICTURE: usize = 512;
 
@@ -61,11 +59,9 @@ pub struct Zone {
     /// The kinds of its planets. A kind that comes twice is twice as common.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kinds: Vec<PlanetKind>,
-    /// Names of its systems are one of the first with one of the second.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub starts: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub ends: Vec<String>,
+    /// How the names of its systems sound.
+    #[serde(default)]
+    pub sound: Sound,
 }
 
 /// A tear across the galaxy, which only shows on the map.
@@ -175,16 +171,19 @@ impl Setting {
         };
         let mut lines = Vec::new();
         for zone in &self.zones {
-            let (starts, ends) = (zone.starts.join(WORD), zone.ends.join(WORD));
             let label = points(&[zone.label()]);
+            let kinds = zone.kinds.iter().filter_map(|kind| {
+                let place = PlanetKind::ALL.iter().position(|one| one == kind)?;
+                Some(place.to_string())
+            });
             let parts = [
                 "zone",
                 &zone.name,
                 &zone.colour,
                 &label,
                 &points(&zone.outline),
-                &starts,
-                &ends,
+                &(zone.sound as usize).to_string(),
+                &kinds.collect::<String>(),
             ];
             lines.push(parts.join("\t"));
         }
@@ -208,21 +207,26 @@ impl Setting {
             let pairs = numbers.chunks_exact(2);
             pairs.map(|pair| Vec2::new(pair[0], pair[1])).collect()
         }
-        let words = |text: &str| {
-            let words = text.split(WORD).filter(|word| !word.is_empty());
-            words.map(str::to_owned).collect::<Vec<_>>()
-        };
         let mut setting = Self::default();
         for line in lines.lines() {
             match *line.split('\t').collect::<Vec<_>>() {
-                ["zone", name, colour, label, outline, starts, ends] => setting.zones.push(Zone {
+                ["zone", name, colour, label, outline, sound, kinds] => setting.zones.push(Zone {
                     name: name.to_owned(),
                     colour: colour.to_owned(),
                     outline: points(outline),
                     label: points(label).first().copied(),
-                    kinds: Vec::new(),
-                    starts: words(starts),
-                    ends: words(ends),
+                    kinds: kinds
+                        .bytes()
+                        .filter_map(|one| {
+                            let place = one.checked_sub(b'0')?;
+                            PlanetKind::ALL.get(usize::from(place)).copied()
+                        })
+                        .collect(),
+                    sound: sound
+                        .parse::<usize>()
+                        .ok()
+                        .and_then(|sound| Sound::ALL.get(sound).copied())
+                        .unwrap_or_default(),
                 }),
                 ["rift", name, colour, width, path] => setting.rifts.push(Rift {
                     name: name.to_owned(),
@@ -256,8 +260,7 @@ impl Setting {
                 self.landmarks
                     .iter()
                     .flat_map(|one| one.planets.iter().map(|one| &one.name)),
-            )
-            .chain(self.zones.iter().flat_map(|one| one.starts.iter()));
+            );
         if !names.into_iter().all(|name| named(name)) {
             return Err("Every name in a setting has 1 to 60 letters.");
         }
@@ -273,11 +276,7 @@ impl Setting {
         if self.zones.len() > MOST_ZONES
             || self.rifts.len() > MOST_ZONES
             || self.landmarks.len() > MOST_LANDMARKS
-            || self.zones.iter().any(|one| {
-                too_many(&one.outline, 3)
-                    || one.starts.len().max(one.ends.len()) > MOST_WORDS
-                    || one.starts.is_empty() != one.ends.is_empty()
-            })
+            || self.zones.iter().any(|one| too_many(&one.outline, 3))
             || self
                 .rifts
                 .iter()
@@ -316,20 +315,34 @@ impl Setting {
         self.zones.iter().find(|zone| zone.contains(place))
     }
 
+    /// The name of a system that nobody has changed. No two have the same.
     pub fn system_name(&self, address: Address) -> String {
         if let Some(landmark) = self.landmark(address) {
             return landmark.name.clone();
         }
-        match self.zone(address) {
-            Some(zone) if !zone.starts.is_empty() => {
-                let random = mix(address.cell.seed() ^ mix(u64::from(address.index) + 5));
-                let pick = |list: &[String], shift: u32| {
-                    list[(random >> shift & 0xFFFF_FFFF) as usize % list.len()].clone()
-                };
-                pick(&zone.starts, 0) + &pick(&zone.ends, 32)
-            }
-            _ => names::system(address),
+        let sound = self
+            .zone(address)
+            .map_or(Sound::default(), |zone| zone.sound);
+        let name = names::system(address, sound);
+        let same = |one: &Landmark| one.name.eq_ignore_ascii_case(&name);
+        match self.landmarks.iter().any(same) {
+            true => names::other(&name),
+            false => name,
         }
+    }
+
+    /// The system with a name, as long as nobody has changed it. It may not have a star.
+    pub fn find(&self, name: &str) -> Option<Address> {
+        let wanted = names::plain(name);
+        let mut landmarks = self.landmarks.iter();
+        if let Some(landmark) = landmarks.find(|one| names::plain(&one.name) == wanted) {
+            return landmark.address;
+        }
+        let (address, sound) = names::find(name)?;
+        let right = self
+            .zone(address)
+            .map_or(Sound::default(), |zone| zone.sound);
+        (right == sound && self.landmark(address).is_none()).then_some(address)
     }
 
     /// A system as nobody has touched it yet.
@@ -425,8 +438,7 @@ mod tests {
             ],
             label: None,
             kinds: vec![PlanetKind::Forge],
-            starts: vec!["Rust".into()],
-            ends: vec!["gate".into(), "hold".into()],
+            sound: Sound::Clipped,
         }
     }
 
@@ -525,7 +537,8 @@ mod tests {
         let near = sight::nearest(&Shape::new(), DVec3::new(5_000.0, 0.0, 5_000.0)).unwrap();
         assert_eq!(setting.zone(near).unwrap().name, "Inner");
         let system = setting.system(near);
-        assert!(["Rustgate", "Rusthold"].contains(&system.name.as_str()));
+        assert_eq!(names::find(&system.name), Some((near, Sound::Clipped)));
+        assert_eq!(setting.find(&system.name), Some(near));
         assert!(
             system
                 .planets
@@ -549,7 +562,6 @@ mod tests {
         assert!(wrong(|one| one.zones[0].colour = "blue".into()));
         assert!(wrong(|one| one.zones[0].name = " ".into()));
         assert!(wrong(|one| one.zones[0].outline.truncate(2)));
-        assert!(wrong(|one| one.zones[0].ends.clear()));
         assert!(wrong(|one| one.home = Some("Elsewhere".into())));
     }
 
