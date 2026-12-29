@@ -12,6 +12,7 @@ mod discord;
 mod error;
 mod game;
 mod invite;
+mod live;
 mod secret;
 mod session;
 mod sheet;
@@ -117,6 +118,8 @@ async fn for_member(
         }
         (Method::Put, ["next-game"]) => game::plan(request, database, member).await,
         (Method::Delete, ["next-game"]) => game::call_off(database, member).await,
+        (Method::Get, ["live", game]) => live::read(database, member, game).await,
+        (Method::Patch, ["live", game]) => live::change(request, database, member, game).await,
         (Method::Post, ["battles"]) => game::report(request, database, member).await,
         (Method::Put, ["battles", id]) => game::correct(request, database, member, id).await,
         (Method::Delete, ["battles", id]) => game::withdraw(database, member, id).await,

@@ -2,7 +2,7 @@
 
 Types and rules used by [`web`](../web/README.md), [`map3d`](../map3d/README.md) and [`api`](../api/README.md).
 
-> **Status: started.** The API's error format, its health check, the reasons why signing in can fail, what the API gives about campaigns, maps, lore and changes, and the records for users, sessions, invites, guesses at invites, memberships, campaigns, factions, systems, planets, routes, lore entries, next games, battles, kill teams, operatives and their sheets exist so far, without the fields that later milestones need. The rest describes what the crate will hold.
+> **Status: started.** The API's error format, its health check, the reasons why signing in can fail, what the API gives about campaigns, maps, lore and changes, and the records for users, sessions, invites, guesses at invites, memberships, campaigns, factions, systems, planets, routes, lore entries, next games and how they stand while they are played, battles, kill teams, operatives and their sheets exist so far, without the fields that later milestones need. The rest describes what the crate will hold.
 
 ## What belongs here
 
@@ -26,6 +26,7 @@ Database access, network calls, interface code and rendering belong in the other
 | Sheet, SheetVersion | The player who filled it in, name, revision, and its content: operatives with their stats and weapons, and the rules of the team, its operatives and its weapons |
 | System, Planet, Route | Position, seed, planet type, the faction that controls it and the kill team that took it, visibility |
 | NextGame | Planet, the two kill teams that fight, and their factions |
+| LiveGame | What players keep track of while they play the next game: mission, turn, score, and how each operative is doing. Only for the time of the game |
 | Battle | Planet, the two kill teams that fought, and their factions, which side won, story, the operatives who fought with their kills, scars and whether they fell, who reported and confirmed it, new holder of the planet |
 | LoreEntry, Event | Text, author, links, visibility |
 

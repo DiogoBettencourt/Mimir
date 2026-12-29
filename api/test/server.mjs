@@ -1031,6 +1031,52 @@ test("a game on the planned planet ends the plan", async () => {
   assert.equal((await war.details()).battles.length, 1);
 });
 
+test("two phones keep track of the planned game together", async () => {
+  const war = await played("Live");
+  const { ansel, bram, cato, send, teams, planet, report } = war;
+  const plan = { planet_id: planet.id, team_a_id: teams[0].id, team_b_id: teams[1].id };
+  assert.equal((await send("PUT", "next-game", plan, ansel)).status, 204);
+  const { next_game: { id: game } } = await war.details();
+  const path = `campaigns/${war.id}/live/${game}`;
+  const change = (state, cookie) => send("PATCH", `live/${game}`, state, cookie);
+  const live = () => read(path, bram);
+  const logged = (await war.changes()).length;
+  assert.deepEqual(await live(), {});
+
+  assert.deepEqual(await (await change({ operatives: { vesna: { damage: 3 } } }, ansel)).json(), { operatives: { vesna: { damage: 3 } } });
+  // At the same time, about different things: both stay.
+  const both = await Promise.all([
+    change({ operatives: { vesna: { activated: 1 }, osk: { damage: 2 } } }, ansel),
+    change({ turn: 2, scores: { [teams[1].id]: 4 }, operatives: { pell: { out: true } } }, bram),
+  ]);
+  assert.deepEqual(both.map(({ status }) => status), [200, 200]);
+  // About the same thing: the last one counts. And twice is the same as once.
+  await change({ operatives: { vesna: { damage: 5 } } }, bram);
+  await change({ operatives: { vesna: { damage: 5 } } }, bram);
+  const mission = { name: "Hold the lamp", text: "", source: "Page 4" };
+  await change({ mission }, ansel);
+  assert.deepEqual(await live(), {
+    turn: 2, mission, scores: { [teams[1].id]: 4 },
+    operatives: { osk: { damage: 2 }, pell: { out: true }, vesna: { damage: 5, activated: 1 } },
+  });
+  assert.equal((await war.changes()).length, logged);
+
+  // Only players of the campaign, and only what makes sense.
+  await assertError(await get(path, cato), 404, "not_found");
+  await assertError(await change({ turn: 3 }, cato), 404, "not_found");
+  for (const wrong of [{ turn: 0 }, { turn: 100 }, { turn: "two" }, { mission: { text: "x".repeat(2001) } }]) {
+    await assertError(await change(wrong, ansel), 400, "invalid");
+  }
+  await assertError(await send("PATCH", "live/other", { turn: 3 }, ansel), 404, "not_found");
+  assert.equal((await live()).turn, 2);
+
+  // It goes with the plan, and a phone that was away changes nothing any more.
+  await war.add({ ...report, outcome: "draw", takes_planet: false });
+  await assertError(await get(path, bram), 404, "not_found");
+  await assertError(await change({ turn: 3 }, bram), 404, "not_found");
+  assert.equal(await database.prepare("SELECT 1 FROM live_games WHERE game_id = ?").bind(game).first(), null);
+});
+
 test("a report has to make sense, and concerns only its campaign", async () => {
   const war = await played("Sensible");
   const elsewhere = await started("Elsewhere", war.ansel);

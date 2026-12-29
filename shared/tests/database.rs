@@ -322,6 +322,7 @@ fn filled() -> Script {
     script.insert("invite_guesses", &guess());
     script.insert("changes", &change());
     script.insert("next_games", &next_game());
+    script.insert("live_games", &live_game());
     script.insert("battles", &battle());
     script.insert("operatives", &operative());
     script
@@ -334,6 +335,31 @@ fn assert_same<T: Serialize + DeserializeOwned + PartialEq + Debug>(row: &Value,
     };
     assert_eq!(fields(row), fields(&serde_json::to_value(record).unwrap()));
     assert_eq!(&serde_json::from_value::<T>(row.clone()).unwrap(), record);
+}
+
+fn live_game() -> LiveGame {
+    LiveGame {
+        game_id: next_game().id,
+        state: Live {
+            turn: Some(2),
+            mission: Some(Mission {
+                name: "Hold the lamp".into(),
+                text: "Whoever stands next to it scores.".into(),
+                source: "Page 4".into(),
+            }),
+            scores: [("team".to_owned(), 3)].into(),
+            operatives: [(
+                "operative".to_owned(),
+                Condition {
+                    damage: Some(5),
+                    activated: Some(2),
+                    out: Some(false),
+                    away: Some(false),
+                },
+            )]
+            .into(),
+        },
+    }
 }
 
 #[test]
@@ -359,6 +385,7 @@ fn records_match_the_tables() {
         "operatives",
         "sheets",
         "sheet_versions",
+        "live_games",
     ];
     for table in tables {
         script.add(
@@ -390,6 +417,7 @@ fn records_match_the_tables() {
     assert_same(row(15), &operative());
     assert_same(row(16), &sheet());
     assert_same(row(17), &sheet_version());
+    assert_same(row(18), &live_game());
 
     // A new table needs a record here too.
     let existing: BTreeSet<_> = results

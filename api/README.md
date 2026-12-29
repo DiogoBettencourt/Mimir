@@ -53,6 +53,8 @@ Any player can do this with the codes that lead into no campaign, also with thos
 | `PATCH /api/campaigns/<id>` | Nothing. Changes the `name`, the `description` or both |
 | `PUT /api/campaigns/<id>/next-game` | Nothing. Plans the next game or changes the plan. Takes `{"planet_id":"…","team_a_id":"…","team_b_id":"…"}`, with two different kill teams |
 | `DELETE /api/campaigns/<id>/next-game` | Nothing. Calls the next game off |
+| `GET /api/campaigns/<id>/live/<game>` | What players keep track of while they play the [planned game](#a-game-that-is-being-played) |
+| `PATCH /api/campaigns/<id>/live/<game>` | The same, with a change added. Takes only what changed, such as `{"operatives":{"<operative>":{"damage":5}}}` |
 | `POST /api/campaigns/<id>/battles` | The battle. Reports a game that was played, and ends the plan for a game on that planet. Takes `{"planet_id":"…","team_a_id":"…","team_b_id":"…","outcome":"side_a","takes_planet":true,"story":"…","fighters":[{"operative_id":"…","kills":2,"fate":"taken_out","scar":"…"}]}`, where the outcome is `side_a`, `side_b` or `draw`, and a fate is `standing`, `taken_out` or `fallen`. The fighters can be left out |
 | `PUT /api/campaigns/<id>/battles/<battle>` | Nothing. Corrects a report that nobody confirmed, with the same fields |
 | `DELETE /api/campaigns/<id>/battles/<battle>` | Nothing. Removes a report that nobody confirmed |
@@ -70,6 +72,15 @@ Any player can do this with the codes that lead into no campaign, also with thos
 | `GET /api/campaigns/<id>/lore/<id>` | One lore entry |
 | `GET /api/campaigns/<id>/changes` | The 50 latest changes that the player may see. Add `?before=<change>` for the ones before |
 | `POST /api/campaigns/<id>/changes/<change>/undo` | Nothing. Undoes the change |
+
+### A game that is being played
+
+An experiment for a [live battle page](https://github.com/DiogoBettencourt/Mimir/issues/117). Two phones keep track of the same game: the mission, the turn, the score, and the damage of each operative, whether it was activated, is out or did not come. The fields are in [`live.rs`](../shared/src/live.rs).
+
+- **Both phones ask** every 3 seconds. A phone with a change sends that instead, and the answer has what the other one changed.
+- **A change says how something is now**, not what was added, so it can arrive twice. Of two changes to the same thing, the last one to arrive counts.
+- **One statement merges a change**, so changes to different things at the same time are both kept.
+- **It is not in the change log.** It belongs to the plan, and the database deletes it when the game is reported or called off. The address then gives the error `not_found`, so that a phone that was away cannot change another game.
 
 ## Sheets
 
