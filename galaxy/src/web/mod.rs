@@ -25,15 +25,16 @@ use crate::{
     camera::Screen,
     gesture::{Gesture, Hand},
     kind::Kind,
+    place::Place,
     pool::Pool,
     setting::{PICTURE, Setting},
     shape::Shape,
     sight::{Cost, Sight, nearest},
     stars::{find, fingerprint, position},
-    voyage::{ARRIVAL, Voyage},
+    voyage::{ARRIVAL, Voyage, WIDE},
 };
-use film::{APPROACH, Film};
-use names::{Mark, Names, Planets};
+use film::{ARRIVES, Film, Game};
+use names::{Mark, Names};
 use renderer::Renderer;
 
 /// What a kind of device gets.
@@ -266,9 +267,9 @@ pub fn visit(address: &str, distance: Option<f64>) -> bool {
     visited.flatten().is_some()
 }
 
-/// Starts the replay of a war over these systems, given by their addresses, with the colours of the
-/// players, both with spaces in between. The galaxy steps back for it: its zones and most names go,
-/// and a tap only sends a `tapped` event. Without at least two systems, that ends again.
+/// Starts the replay of a war over these systems with their planets, and the colours of the players,
+/// as in `Film::new`. The galaxy steps back for it: its zones and most names go, and a tap only
+/// sends a `tapped` event. Without a system, that ends again.
 #[wasm_bindgen]
 pub fn stage(systems: &str, colours: &str) {
     with_app(|app| {
@@ -283,31 +284,44 @@ pub fn stage(systems: &str, colours: &str) {
             app.selected = None;
             app.entered = false;
         }
+        app.names.quiet = false;
         app.voyage.touch();
     });
 }
 
-/// Goes on with the replay: who holds what now, as in `Film::go`, and the system of the battle that
-/// led to it with the numbers of the winner and the other side. The view shows all systems, or only
-/// that one if it is `close`. `force` is how much the battle matters, up to 1.
+/// Goes on with the replay: who holds what now, as in `Film::go`, and the planet of the battle that
+/// led to it with the numbers of the winner, the other side and who held the planet before, or -1
+/// for nobody. The view flies there, and both sides meet after `wait` seconds. Without a planet, it
+/// shows everything. `force` is how much the battle matters, up to 1.
 #[wasm_bindgen]
-pub fn act(held: &str, battle: &str, winner: usize, loser: usize, close: bool, force: f32) {
+pub fn act(
+    held: &str,
+    battle: &str,
+    winner: usize,
+    loser: usize,
+    before: i32,
+    wait: f64,
+    force: f32,
+) {
     with_app(|app| {
         app.fit();
         let Some(film) = &mut app.film else { return };
-        let system = battle.parse().ok();
-        // A flight to it comes first.
-        let wait = if close { APPROACH + 0.9 } else { APPROACH };
-        film.go(held, system.map(|one| (one, [winner, loser], force)), wait);
-        if app.voyage.calm {
-            film.skip();
+        let place = battle.parse::<Place>().ok();
+        let game = place.map(|place| Game {
+            place,
+            sides: [winner, loser],
+            before: before.try_into().ok(),
+            force,
+        });
+        app.names.choose(place.map(|place| place.system));
+        film.go(held, game);
+        let voyage = &mut app.voyage;
+        match film.shoot(wait, &voyage.view, voyage.screen) {
+            Some(view) => voyage.shoot(view, wait - ARRIVES),
+            None => app.show_all(),
         }
-        app.names.choose(system);
-        let shot = Some(system.filter(|_| close));
-        if film.shot != shot {
-            film.shot = shot;
-            app.voyage
-                .show(&film.systems, shot.flatten(), film.ground.steep);
+        if let (Some(film), true) = (&mut app.film, app.voyage.calm) {
+            film.skip();
         }
         app.voyage.touch();
     });
@@ -382,8 +396,7 @@ pub fn zoom(factor: f64) {
 
 /// Sets the systems that always show their name, as a list of `{ address, name, colour }`. With
 /// `planets`, a list of the colours of their holders or `null`, a dot for each of them shows below
-/// the name, and the name itself only where there is room. The planet at the place `fought` in that
-/// list stands out, and `was` is the colour that it had before.
+/// the name, and the name itself only where there is room.
 #[wasm_bindgen(js_name = setMarks)]
 pub fn set_marks(marks: &Array) {
     let read = |mark: JsValue| {
@@ -403,14 +416,10 @@ pub fn set_marks(marks: &Array) {
     });
 }
 
-fn planets(mark: &JsValue) -> Option<Planets> {
-    let read = |key: &str| Reflect::get(mark, &key.into()).ok();
-    let colours: Array = read("planets")?.dyn_into().ok()?;
-    let fought = read("fought").and_then(|fought| fought.as_f64());
-    Some(Planets {
-        colours: colours.iter().map(|one| one.as_string()).collect(),
-        fought: fought.map(|index| (index as usize, read("was").and_then(|was| was.as_string()))),
-    })
+fn planets(mark: &JsValue) -> Option<Vec<Option<String>>> {
+    let colours = Reflect::get(mark, &"planets".into()).ok()?;
+    let colours: Array = colours.dyn_into().ok()?;
+    Some(colours.iter().map(|one| one.as_string()).collect())
 }
 
 /// What is known about a system: `name`, `address`, `kind`, `heat` in kelvin, `light` compared to
@@ -506,9 +515,6 @@ impl App {
         let gl = gl::context(&self.canvas)?;
         self.renderer = Some(Renderer::new(gl, &self.shape, &mut self.pool)?);
         self.show_zones();
-        if let Some(film) = &mut self.film {
-            film.fresh = true;
-        }
         self.voyage.touch();
         Ok(())
     }
@@ -570,7 +576,7 @@ impl App {
         // Longer steps, such as after the page was hidden, would make the view jump.
         let seconds = (gap / 1000.0).min(0.1);
         if let Some(film) = &mut self.film
-            && (film.is_busy() || film.fresh || self.voyage.floats)
+            && (film.is_busy() || self.voyage.floats)
         {
             film.clock += seconds;
             self.voyage.touch();
@@ -607,6 +613,8 @@ impl App {
             let distance = self.voyage.view.distance;
             let thrown = (camera.right * shock.thrown.x + camera.up * shock.thrown.y).as_dvec3();
             camera.eye += camera.ahead.as_dvec3() * distance * shock.closer + thrown * distance;
+            // Among the planets, the names of far systems would only be in the way.
+            self.names.quiet = film.near(camera.eye).is_some();
         }
         // The first picture shows everything at once.
         let allowance = match self.drawn {
@@ -621,7 +629,7 @@ impl App {
         let ratio = size.0 as f32 / camera.screen.size.x;
         let steps = self.limits.steps;
         let film = self.film.as_mut();
-        renderer.draw(&camera, &self.sight, size, ratio, steps, film)?;
+        renderer.draw(&camera, &self.sight, size, ratio, steps, film.as_deref())?;
         self.names
             .place(now, &camera, &self.sight, &self.shape, self.limits.names);
         // Names move when a star is pointed at. Looking again after that could go on forever.
@@ -662,7 +670,9 @@ impl App {
             size: size_of(&self.canvas),
             covered: self.covered,
         };
-        self.voyage.resize(screen);
+        if self.voyage.resize(screen) && self.film.as_ref().is_some_and(Film::shows_all) {
+            self.show_all();
+        }
         self.scale
             .set_device_ratio(self.window.device_pixel_ratio() as f32);
         let measured = self.measurement.as_ref().map_or(1.0, Measurement::scale);
@@ -677,6 +687,16 @@ impl App {
             self.voyage.touch();
         }
         size
+    }
+
+    /// Flies to where all of the replay shows.
+    fn show_all(&mut self) {
+        let Some(film) = &self.film else { return };
+        let voyage = &mut self.voyage;
+        match &film.systems[..] {
+            [system] => voyage.shoot(system.whole(&voyage.view, voyage.screen), WIDE),
+            systems => voyage.show(&systems.iter().map(|one| one.star).collect::<Vec<_>>()),
+        }
     }
 
     fn follow(&mut self, gesture: Gesture) {

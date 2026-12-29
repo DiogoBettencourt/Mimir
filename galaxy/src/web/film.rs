@@ -1,15 +1,26 @@
-//! What the replay adds to the galaxy: the land of the players, and the battle that shows.
+//! What the replay adds to the galaxy: the planets of the systems that were fought over, who holds
+//! them, and the battle that shows.
 
-use glam::{DVec3, Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3, Vec4};
 
 use crate::{
-    address::Address,
-    front::{COLOURS, Ground, Land},
+    camera::{Screen, View},
+    orrery::Orrery,
     place::Place,
     setting::colour,
-    stars::position,
 };
 
+/// Colours that players can have. More players share them.
+const COLOURS: usize = 8;
+/// How large the planet of a battle is on the screen, compared to its smaller side, and that of a
+/// turning point.
+const LARGE: [f32; 2] = [0.17, 0.215];
+/// From this close to a system on, in light years, its planets show.
+const NEAR: f64 = 150.0;
+/// Seconds that a planet takes to get the colour of its new holder.
+const CAPTURE: f32 = 0.9;
+/// Seconds before a battle at which the view is there.
+pub const ARRIVES: f64 = 0.3;
 /// Seconds that the ships of both sides fly, and until nothing of a battle moves any more.
 pub const APPROACH: f64 = 0.9;
 const AFTER: f64 = 3.4;
@@ -39,70 +50,74 @@ pub struct Shock {
     /// How dark the galaxy gets just before.
     pub dark: f32,
     pub flash: f32,
-    /// How far the ring across the galaxy is, in widths of the map, and how hot new land still is.
-    pub ring: f32,
-    pub heat: f32,
 }
 
 /// From this force on, a battle is a turning point and shakes everything.
 const TURNS: f32 = 0.7;
 
+/// Who holds a planet, as a number of a player.
+type Holder = Option<usize>;
+
+/// The game that shows: its planet, both sides, and who held the planet before.
+pub struct Game {
+    pub place: Place,
+    pub sides: [usize; 2],
+    pub before: Holder,
+    pub force: f32,
+}
+
+/// A planet as it shows now.
+pub struct Shown {
+    pub place: DVec3,
+    pub radius: f64,
+    pub kind: usize,
+    pub seed: u32,
+    /// The colours of who held it and who holds it, with nothing for nobody.
+    pub was: Vec4,
+    pub now: Vec4,
+    /// How far the new colour is, and seconds since the battle, which are negative before.
+    pub taken: Vec2,
+}
+
 pub struct Film {
-    pub systems: Vec<Address>,
-    pub ground: Ground,
-    places: Vec<DVec3>,
+    pub systems: Vec<Orrery>,
+    held: Vec<Vec<Holder>>,
     colours: [Vec3; COLOURS],
-    lands: Vec<Land>,
-    /// The pictures of the land before and after the battle, until the renderer has taken them,
-    /// which has to wait for its programs the first time.
-    pub was: Vec<u8>,
-    pub now: Vec<u8>,
-    pub fresh: bool,
+    game: Option<Game>,
     pub battle: Option<Battle>,
-    /// The last picture of the war: the land of everyone lights up once more, one system after the
-    /// other.
+    /// The last picture of the war: whatever anyone holds lights up once more, one after the other.
     pub finale: Vec<Battle>,
     pub clock: f64,
-    /// Where the view is, to leave it alone while that stays the same.
-    pub shot: Option<Option<Address>>,
 }
 
 impl Film {
-    /// For the systems that were fought over, with a colour for each player. Nothing if they are
-    /// not at least two.
+    /// For the systems that were fought over, as `orrery::write` has them, with a colour for each
+    /// player, both with spaces in between. Nothing without a system.
     pub fn new(systems: &str, colours: &str) -> Option<Self> {
-        let systems: Vec<Address> = systems
-            .split(' ')
-            .filter_map(|one| one.parse().ok())
-            .collect();
-        let places: Vec<_> = systems.iter().map(|one| position(*one)).collect();
-        let ground = Ground::around(&places)?;
+        let systems: Vec<Orrery> = systems.split(' ').filter_map(Orrery::read).collect();
         let mut list = [Vec3::ONE; COLOURS];
         for (one, text) in list.iter_mut().zip(colours.split(' ')) {
             *one = Vec3::from_array(colour(text)?.map(|part| f32::from(part) / 255.0));
         }
-        let empty = ground.paint(&[], &places, &list);
-        Some(Self {
+        let held = systems
+            .iter()
+            .map(|one| vec![None; one.worlds.len()])
+            .collect();
+        (!systems.is_empty()).then(|| Self {
+            held,
             systems,
-            ground,
-            places,
             colours: list,
-            lands: Vec::new(),
-            was: empty.clone(),
-            now: empty,
-            fresh: true,
+            game: None,
             battle: None,
             finale: Vec::new(),
             clock: 0.0,
-            shot: None,
         })
     }
 
     /// Goes on with who holds what now, as a list of planets with the numbers of their holders,
-    /// such as `DBBJ-009P-P00E.1=0`, and of whole systems, such as `DBBJ-009P-P00E=0`, and with the battle that led to it: its system, and the
-    /// numbers of the winner and the other side.
-    pub fn go(&mut self, held: &str, battle: Option<(Address, [usize; 2], f32)>, wait: f64) {
-        let mut lands: Vec<Land> = Vec::new();
+    /// such as `DBBJ-009P-P00E.1=0`, and with the game that led to it.
+    pub fn go(&mut self, held: &str, game: Option<Game>) {
+        self.held.iter_mut().for_each(|one| one.fill(None));
         for one in held.split(' ') {
             let Some((place, player)) = one.split_once('=') else {
                 continue;
@@ -110,52 +125,125 @@ impl Film {
             let (Ok(place), Ok(player)) = (place.parse::<Place>(), player.parse()) else {
                 continue;
             };
-            // The system itself stands for all of it.
-            let (whole, count) = (place.planet.is_none(), f32::from(place.planet.is_some()));
-            let place = position(place.system);
-            let same = |land: &&mut Land| land.place == place && land.player == player;
-            match lands.iter_mut().find(same) {
-                Some(land) => {
-                    (land.whole, land.planets) = (land.whole || whole, land.planets + count)
-                }
-                None => lands.push(Land {
-                    place,
-                    player,
-                    planets: count,
-                    whole,
-                }),
+            let planet = usize::from(place.planet.unwrap_or_default()).wrapping_sub(1);
+            let system = self
+                .systems
+                .iter()
+                .position(|one| one.address == place.system);
+            if let Some(holder) = system.and_then(|system| self.held[system].get_mut(planet)) {
+                *holder = Some(player);
             }
         }
-        let now = self.ground.paint(&lands, &self.places, &self.colours);
-        self.was = std::mem::replace(&mut self.now, now);
-        self.fresh = true;
-        self.battle = battle.map(|(system, sides, force)| {
-            let place = position(system);
-            Battle {
-                place,
-                from: sides.map(|side| self.base(side, place)),
-                colours: sides.map(|side| self.colours[side % COLOURS]),
-                hit: self.clock + wait,
-                force,
-            }
-        });
+        self.game = game;
+        self.battle = None;
         self.finale.clear();
-        if self.battle.is_none() {
-            for land in &lands {
-                if self.finale.iter().all(|one| one.place != land.place) {
-                    let hit = self.clock + 1.2 + BETWEEN * self.finale.len() as f64;
-                    self.finale.push(Battle {
-                        place: land.place,
-                        from: [land.place; 2],
-                        colours: [self.colours[land.player % COLOURS]; 2],
-                        hit,
-                        force: 0.4,
-                    });
+    }
+
+    /// Starts the battle, in which both sides meet after `wait` seconds. Returns the view to be at
+    /// by then, or nothing if everything shows.
+    pub fn shoot(&mut self, wait: f64, before: &View, screen: Screen) -> Option<View> {
+        let Some(game) = &self.game else {
+            self.salute();
+            return None;
+        };
+        let mut systems = self.systems.iter();
+        let system = systems.find(|one| one.address == game.place.system)?;
+        let planet = game.place.planet?;
+        let world = system.world(planet)?;
+        let size = screen.size.min_element() * LARGE[usize::from(game.force > TURNS)];
+        let view = system.close(planet, size, before, screen)?;
+        let (sin, cos) = view.yaw.sin_cos();
+        let (right, back) = (Vec3::new(cos, 0.0, -sin), Vec3::new(sin, 0.0, cos));
+        let place = system.star + world.offset;
+        // Both fleets come from out of sight, one from each side.
+        let from = |side: f32| {
+            let away = right * side * 1.5 - back * 0.5 + Vec3::Y * 0.25;
+            place + away.as_dvec3() * view.distance
+        };
+        self.battle = Some(Battle {
+            // In the middle of what shows of the planet.
+            place: place
+                + (back * view.pitch.cos() + Vec3::Y * view.pitch.sin()).as_dvec3() * world.radius,
+            from: [from(-1.0), from(1.0)],
+            colours: game.sides.map(|side| self.colours[side % COLOURS]),
+            hit: self.clock + wait,
+            force: game.force,
+        });
+        Some(view)
+    }
+
+    /// Whether the whole war shows, before the first game and after the last.
+    pub fn shows_all(&self) -> bool {
+        self.game.is_none()
+    }
+
+    fn salute(&mut self) {
+        let alone = self.systems.len() == 1;
+        for (system, held) in self.systems.iter().zip(&self.held) {
+            for (world, holder) in system.worlds.iter().zip(held) {
+                let Some(holder) = holder else { continue };
+                let place = system.star + if alone { world.offset } else { DVec3::ZERO };
+                if self.finale.iter().any(|one| one.place == place) {
+                    continue;
                 }
+                self.finale.push(Battle {
+                    place,
+                    from: [place; 2],
+                    colours: [self.colours[holder % COLOURS]; 2],
+                    hit: self.clock + 1.4 + BETWEEN * self.finale.len() as f64,
+                    force: if alone { 0.25 } else { 0.4 },
+                });
             }
-            self.finale.truncate(SALUTES);
         }
-        self.lands = lands;
+        self.finale.truncate(SALUTES);
+    }
+
+    /// Whether the view is so close to a system that its planets show, and names are in the way.
+    pub fn near(&self, eye: DVec3) -> Option<&Orrery> {
+        let mut systems = self.systems.iter();
+        systems.find(|one| one.star.distance(eye) < NEAR)
+    }
+
+    /// How bright the galaxy is, so that whatever happens stands out.
+    pub fn dim(&self, eye: DVec3) -> f32 {
+        let close = self.near(eye);
+        let close = close.map_or(0.0, |one| 1.0 - one.star.distance(eye) / NEAR) as f32;
+        0.5 * (1.0 - self.shock().dark) * (1.0 - 0.55 * close)
+    }
+
+    /// The planets of a system, in their order.
+    pub fn worlds<'a>(&'a self, system: &'a Orrery) -> impl Iterator<Item = Shown> + 'a {
+        let place = self.systems.iter().position(|one| one == system);
+        let held = &self.held[place.unwrap_or_default()];
+        let game = self.game.as_ref();
+        let game = game.filter(|one| one.place.system == system.address);
+        let colour = |holder: Holder| {
+            holder.map_or(Vec4::ZERO, |one| self.colours[one % COLOURS].extend(1.0))
+        };
+        (1..)
+            .zip(system.worlds.iter().zip(held))
+            .map(move |(number, (world, holder))| {
+                let game = game.filter(|one| one.place.planet == Some(number));
+                let age = self
+                    .battle
+                    .as_ref()
+                    .map(|one| (self.clock - one.hit) as f32);
+                let since = game.and(age).unwrap_or(-1.0);
+                let changes = game.filter(|one| one.before != *holder);
+                let cover = match changes {
+                    Some(_) => (since / CAPTURE).clamp(0.0, 1.0) * 1.7 - 0.15,
+                    None => 9.0,
+                };
+                Shown {
+                    place: system.star + world.offset,
+                    radius: world.radius,
+                    kind: world.kind,
+                    seed: world.seed,
+                    was: colour(changes.map_or(*holder, |one| one.before)),
+                    now: colour(*holder),
+                    taken: Vec2::new(cover, since),
+                }
+            })
     }
 
     /// Everything that explodes, or is about to.
@@ -194,36 +282,7 @@ impl Film {
             } else {
                 0.0
             },
-            ring: age * 0.5,
-            heat: force * (-age * 0.9).exp(),
         }
-    }
-
-    /// How brightly all land glows at the end.
-    pub fn pulse(&self) -> f32 {
-        let last = self.finale.last().map_or(f64::MAX, |one| one.hit);
-        let age = (self.clock - last) as f32;
-        if age < 0.0 {
-            0.0
-        } else {
-            (-age * 0.8).exp() * (age * 5.0).min(1.0)
-        }
-    }
-
-    /// Where a player comes from to fight at a place: the closest land that they held until then,
-    /// or somewhere out in the dark.
-    fn base(&self, player: usize, place: DVec3) -> DVec3 {
-        let own = self.lands.iter().filter(|land| land.player == player);
-        let own = own.filter(|land| land.place != place);
-        let away = |land: &&Land| land.place.distance_squared(place);
-        let closest = own.min_by(|one, other| away(one).total_cmp(&away(other)));
-        closest.map_or_else(
-            || {
-                let turn = player as f64 * 2.4 + place.x;
-                place + DVec3::new(turn.cos(), 0.0, turn.sin()) * self.ground.reach * 9.0
-            },
-            |land| land.place,
-        )
     }
 
     /// Shows the end of what goes on at once.
@@ -234,12 +293,5 @@ impl Film {
     /// Whether something still moves.
     pub fn is_busy(&self) -> bool {
         self.strikes().any(|one| self.clock < one.hit + AFTER)
-    }
-
-    /// How far the new colours have come, in widths of the map.
-    pub fn wave(&self) -> f32 {
-        let hit = self.battle.as_ref().map_or(f64::MIN, |one| one.hit);
-        let age = (self.clock - hit).clamp(0.0, 3.0);
-        (0.05 * age + 0.05 * age * age + 0.02 * age.powi(4)) as f32
     }
 }

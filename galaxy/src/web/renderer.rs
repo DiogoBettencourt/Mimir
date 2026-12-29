@@ -11,8 +11,8 @@ use web_sys::{
 use crate::{
     camera::{Camera, LENS},
     exact::mix,
-    front::GRID,
     kind::palette,
+    orrery::Orrery,
     pool::{BLOCK, Pool, ROW},
     shape::{MAP, Shape},
     sight::{Batch, Sight},
@@ -253,7 +253,7 @@ impl Renderer {
         (width, height): (u32, u32),
         ratio: f32,
         steps: f32,
-        film: Option<&mut Film>,
+        film: Option<&Film>,
     ) -> Result<(), String> {
         let (batches, reach) = (&sight.batches[..], sight.reach);
         let size = camera.screen.size;
@@ -266,9 +266,12 @@ impl Renderer {
             ("above", Value::Three(camera.up)),
         ];
         // In the replay, the galaxy is the dark stage for the colours.
-        let dim = film
-            .as_ref()
-            .map_or(1.0, |film| 0.5 * (1.0 - film.shock().dark));
+        let shock = film.map(Film::shock);
+        let dim = film.map_or(1.0, |film| film.dim(camera.eye));
+        let flash = film.zip(shock).and_then(|(film, shock)| {
+            let colour = film.battle.as_ref()?.colours[0];
+            Some(colour.lerp(Vec3::ONE, 0.6) * shock.flash)
+        });
         let small = (width.div_ceil(3) as i32, height.div_ceil(3) as i32);
         self.paint_haze(camera, &view, small, steps)?;
 
@@ -282,23 +285,14 @@ impl Renderer {
         self.copy.set(gl, &view);
         self.copy
             .set(gl, &[("haze", Value::Whole(0)), ("dim", Value::One(dim))]);
+        let flash = flash.unwrap_or_default();
+        self.copy.set(gl, &[("flash", Value::Three(flash))]);
         gl.bind_vertex_array(Some(&self.empty));
         gl.draw_arrays(Gl::TRIANGLES, 0, 3);
 
         gl.enable(Gl::BLEND);
         // Where many stars are close together, they get closer to white, but never burn out.
         gl.blend_func(Gl::ONE, Gl::ONE_MINUS_SRC_COLOR);
-        if let Some(film) = &film {
-            // Nothing of it is needed before.
-            if self.film.is_none() {
-                self.film = Some(Stage::new(gl)?);
-            }
-            if let Some(stage) = &mut self.film
-                && stage.is_ready(gl, self.parallel)?
-            {
-                stage.land(gl, camera, &view, film, &self.noise);
-            }
-        }
         gl.bind_texture(Gl::TEXTURE_2D, Some(&self.stars));
         gl.active_texture(Gl::TEXTURE1);
         gl.bind_texture(Gl::TEXTURE_2D, Some(&self.palette));
@@ -328,12 +322,23 @@ impl Renderer {
         };
         gl.buffer_data_with_array_buffer_view(Gl::ARRAY_BUFFER, &view, Gl::STREAM_DRAW);
         gl.draw_arrays_instanced(Gl::POINTS, 0, BLOCK as i32, batches.len() as i32);
-        if let (Some(film), Some(stage)) = (film, &self.film)
-            && stage.ready
-        {
-            film.fresh = false;
-            gl.bind_vertex_array(Some(&self.empty));
-            stage.battles(gl, camera, &pass, film, &self.noise);
+        if let Some(film) = film {
+            // Nothing of it is needed before.
+            if self.film.is_none() {
+                self.film = Some(Stage::new(gl)?);
+            }
+            if let Some(stage) = &mut self.film
+                && stage.is_ready(gl, self.parallel)?
+            {
+                gl.bind_vertex_array(Some(&self.empty));
+                gl.active_texture(Gl::TEXTURE0);
+                gl.bind_texture(Gl::TEXTURE_2D, Some(&self.noise));
+                if let Some(system) = film.near(camera.eye) {
+                    stage.worlds(gl, camera, &pass, film, system, ratio);
+                }
+                gl.blend_func(Gl::ONE, Gl::ONE_MINUS_SRC_COLOR);
+                stage.battles(gl, camera, &pass, film);
+            }
         }
         gl.bind_vertex_array(None);
         Ok(())
@@ -419,42 +424,103 @@ impl Renderer {
     }
 }
 
-/// The programs and pictures of the replay.
+/// The ground of each kind of planet, low and high, and what glows there in the dark, in the order of
+/// `PlanetKind::ALL`. The last number is how much of that there is.
+const GROUNDS: [([Vec3; 3], f32); 5] = [
+    // Hive worlds: grey and brown, and full of lights.
+    (
+        [
+            Vec3::new(0.16, 0.15, 0.17),
+            Vec3::new(0.62, 0.55, 0.47),
+            Vec3::new(1.0, 0.72, 0.36),
+        ],
+        1.3,
+    ),
+    // Death worlds: jungle over dark water.
+    (
+        [
+            Vec3::new(0.05, 0.16, 0.2),
+            Vec3::new(0.3, 0.46, 0.17),
+            Vec3::new(0.6, 1.0, 0.3),
+        ],
+        0.25,
+    ),
+    // Ice.
+    (
+        [
+            Vec3::new(0.28, 0.45, 0.62),
+            Vec3::new(0.76, 0.86, 0.95),
+            Vec3::new(0.5, 0.8, 1.0),
+        ],
+        0.15,
+    ),
+    // Deserts.
+    (
+        [
+            Vec3::new(0.45, 0.24, 0.12),
+            Vec3::new(0.93, 0.72, 0.43),
+            Vec3::new(1.0, 0.6, 0.25),
+        ],
+        0.2,
+    ),
+    // Forge worlds: rust, and rivers of fire.
+    (
+        [
+            Vec3::new(0.12, 0.08, 0.08),
+            Vec3::new(0.52, 0.27, 0.17),
+            Vec3::new(1.0, 0.36, 0.08),
+        ],
+        1.6,
+    ),
+];
+
+/// The programs of the replay.
 struct Stage {
-    land: Program,
+    world: Program,
+    orbit: Program,
     strike: Program,
     trail: Program,
-    was: WebGlTexture,
-    now: WebGlTexture,
     ready: bool,
 }
 
 impl Stage {
     fn new(gl: &Gl) -> Result<Self, String> {
-        let whole = include_str!("../shaders/fill.vert");
-        let seen = include_str!("../shaders/view.glsl");
-        let picture = || texture(gl, Gl::LINEAR, Gl::CLAMP_TO_EDGE).ok_or(FULL);
+        let program = |points, colours| {
+            Program::start(
+                gl,
+                &[include_str!("../shaders/view.glsl"), points],
+                &[colours],
+            )
+        };
         Ok(Self {
-            land: Program::start(gl, &[whole], &[include_str!("../shaders/land.frag")])?,
-            strike: Program::start(
-                gl,
-                &[seen, include_str!("../shaders/strike.vert")],
-                &[include_str!("../shaders/strike.frag")],
+            world: program(
+                include_str!("../shaders/world.vert"),
+                include_str!("../shaders/world.frag"),
             )?,
-            trail: Program::start(
-                gl,
-                &[seen, include_str!("../shaders/trail.vert")],
-                &[include_str!("../shaders/trail.frag")],
+            orbit: program(
+                include_str!("../shaders/orbit.vert"),
+                include_str!("../shaders/orbit.frag"),
             )?,
-            was: picture()?,
-            now: picture()?,
+            strike: program(
+                include_str!("../shaders/strike.vert"),
+                include_str!("../shaders/strike.frag"),
+            )?,
+            trail: program(
+                include_str!("../shaders/trail.vert"),
+                include_str!("../shaders/trail.frag"),
+            )?,
             ready: false,
         })
     }
 
     fn is_ready(&mut self, gl: &Gl, parallel: bool) -> Result<bool, String> {
         if !self.ready {
-            let programs = [&mut self.land, &mut self.strike, &mut self.trail];
+            let programs = [
+                &mut self.world,
+                &mut self.orbit,
+                &mut self.strike,
+                &mut self.trail,
+            ];
             if !programs.iter().all(|one| one.is_ready(gl, parallel)) {
                 return Ok(false);
             }
@@ -466,63 +532,104 @@ impl Stage {
         Ok(true)
     }
 
-    /// The land of the players, below the stars.
-    fn land(
+    /// The star of a system with its planets, from the furthest to the closest.
+    fn worlds(
         &self,
         gl: &Gl,
         camera: &Camera,
         view: &[(&str, Value)],
         film: &Film,
-        noise: &WebGlTexture,
+        system: &Orrery,
+        ratio: f32,
     ) {
-        for (unit, one, picture) in [(0, &self.was, &film.was), (1, &self.now, &film.now)] {
-            gl.active_texture(Gl::TEXTURE0 + unit);
-            gl.bind_texture(Gl::TEXTURE_2D, Some(one));
-            if film.fresh {
-                fill(gl, (Gl::RGBA8, Gl::RGBA), (GRID, GRID), picture);
-            }
+        let size = camera.screen.size;
+        let star = (system.star - camera.eye).as_vec3();
+        let mut worlds: Vec<_> = film.worlds(system).collect();
+        let depth = |place: DVec3| (place - camera.eye).as_vec3().dot(camera.ahead);
+        worlds.sort_unstable_by(|one, other| depth(other.place).total_cmp(&depth(one.place)));
+
+        gl.blend_func(Gl::ONE, Gl::ONE_MINUS_SRC_ALPHA);
+        self.orbit.choose(gl);
+        self.orbit.set(gl, view);
+        for world in &worlds {
+            let far = world.place.distance(system.star) as f32;
+            // Lines that are close to each other would only flicker.
+            let strength = (far * camera.scale() / star.length() / 60.0).min(1.0) * 0.2;
+            let colour = Vec3::splat(0.6).lerp(world.now.truncate(), world.now.w) * strength;
+            self.orbit.set(
+                gl,
+                &[
+                    ("place", Value::Three(star)),
+                    ("far", Value::One(far)),
+                    ("colour", Value::Four(colour.extend(0.0).to_array())),
+                ],
+            );
+            gl.draw_arrays(Gl::LINE_LOOP, 0, 128);
         }
-        gl.active_texture(Gl::TEXTURE2);
-        gl.bind_texture(Gl::TEXTURE_2D, Some(noise));
-        let ground = &film.ground;
-        let eye = ground.spot(camera.eye).as_vec2();
-        let high = ((camera.eye.y - ground.height) / ground.width) as f32;
-        let battle = film.battle.as_ref();
-        let centre = battle.map(|one| ground.spot(one.place).as_vec2());
-        let colour = battle.map(|one| one.colours[0]);
-        let shock = film.shock();
-        self.land.choose(gl);
-        self.land.set(gl, view);
-        self.land.set(
-            gl,
-            &[
-                ("was", Value::Whole(0)),
-                ("now", Value::Whole(1)),
-                ("noise", Value::Whole(2)),
-                ("eye", Value::Three(eye.extend(high))),
-                ("centre", Value::Two(centre.unwrap_or_default())),
-                ("wave", Value::One(film.wave())),
-                ("time", Value::One(film.clock as f32)),
-                ("ring", Value::One(shock.ring)),
-                ("heat", Value::One(shock.heat)),
-                ("flash", Value::One(shock.flash)),
-                ("pulse", Value::One(film.pulse())),
-                ("colour", Value::Three(colour.unwrap_or_default())),
-            ],
-        );
-        gl.draw_arrays(Gl::TRIANGLES, 0, 3);
-        gl.active_texture(Gl::TEXTURE0);
+
+        self.world.choose(gl);
+        self.world.set(gl, view);
+        self.world.set(gl, &[("noise", Value::Whole(0))]);
+        let quad = |place: Vec3, radius: f64| {
+            let pixels = radius as f32 * camera.scale() / place.dot(camera.ahead).max(1e-6);
+            // Never so small that nobody can tell its colour.
+            let pixels = pixels.max(1.5);
+            // The square is 2.2 times as large as the planet.
+            let size = Vec2::splat(pixels * 2.0) / size;
+            self.world.set(
+                gl,
+                &[("place", Value::Three(place)), ("size", Value::Two(size))],
+            );
+            pixels
+        };
+        let mut shines = false;
+        let sun = |stage: &Self| {
+            quad(star, 0.125);
+            stage
+                .world
+                .set(gl, &[("look", Value::Four([0.0, 0.0, 1.0, -1.0]))]);
+            gl.draw_arrays(Gl::TRIANGLE_STRIP, 0, 4);
+        };
+        for world in worlds {
+            if !shines && depth(world.place) < depth(system.star) {
+                shines = true;
+                sun(self);
+            }
+            let place = (world.place - camera.eye).as_vec3();
+            let pixels = quad(place, world.radius);
+            // Some of the light comes from the side of the eye, so that nothing hides in the dark.
+            let light = (star - place).normalize() - camera.ahead * 0.75 + camera.up * 0.25;
+            let light = Vec3::new(
+                light.dot(camera.right),
+                light.dot(camera.up),
+                -light.dot(camera.ahead),
+            );
+            let ([low, high, fire], lights) = GROUNDS[world.kind % GROUNDS.len()];
+            let seed = (world.seed % 97) as f32 * 0.137;
+            let turn = film.clock as f32 * 0.06 + seed;
+            let look = [turn, seed, 1.0 / (pixels * ratio), lights];
+            self.world.set(
+                gl,
+                &[
+                    ("sun", Value::Three(light.normalize())),
+                    ("low", Value::Three(low)),
+                    ("high", Value::Three(high)),
+                    ("fire", Value::Three(fire)),
+                    ("was", Value::Four(world.was.to_array())),
+                    ("now", Value::Four(world.now.to_array())),
+                    ("look", Value::Four(look)),
+                    ("taken", Value::Two(world.taken)),
+                ],
+            );
+            gl.draw_arrays(Gl::TRIANGLE_STRIP, 0, 4);
+        }
+        if !shines {
+            sun(self);
+        }
     }
 
     /// The ships of both sides, and then their battle, in front of the stars.
-    fn battles(
-        &self,
-        gl: &Gl,
-        camera: &Camera,
-        view: &[(&str, Value)],
-        film: &Film,
-        noise: &WebGlTexture,
-    ) {
+    fn battles(&self, gl: &Gl, camera: &Camera, view: &[(&str, Value)], film: &Film) {
         let size = camera.screen.size;
         let age = |battle: &Battle| (film.clock - battle.hit) as f32;
         if let Some(battle) = &film.battle
@@ -534,8 +641,6 @@ impl Stage {
         }
         self.strike.choose(gl);
         self.strike.set(gl, view);
-        gl.active_texture(Gl::TEXTURE0);
-        gl.bind_texture(Gl::TEXTURE_2D, Some(noise));
         self.strike.set(gl, &[("noise", Value::Whole(0))]);
         let there = film.strikes().filter(|one| (-0.8..2.6).contains(&age(one)));
         for battle in there {

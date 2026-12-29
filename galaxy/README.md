@@ -30,7 +30,7 @@ Mimir's galaxy, written in Rust and compiled to WebAssembly: about 400 billion s
 
 **A campaign only keeps what happened.** That is one list: games, changes to planets and systems, jumps, and the choice of a setting. [`war.rs`](src/war.rs) goes through the list and works out who holds what, with the same rules in the app and on the server. A game is in the list once another player has confirmed it. Taking something back removes its entry and counts the rest again. A campaign with 200 games is a few kilobytes, however large the galaxy is.
 
-**The war can be played back.** Counting a campaign also notes what each game changed. [`replay.rs`](src/replay.rs) adds those changes up to a game, which gives who held what then without keeping a second history. A result that is corrected or removed is not in the list any more, so it is not in the replay either. It also finds the turning points, such as a system that falls or a new leader. The view frames every system that was fought over, and flies closer for a turning point. [`front.rs`](src/front.rs) paints the land of each player on a small picture that the view lays over the galaxy. One planet is a small patch around its system, which grows with every other one there. Only whole systems reach further and join, so an early war is a few footholds, and large fronts come late. Fleets, weapon fire and explosions show each battle. A turning point also shakes the view, flashes once and sends a ring across the galaxy, and at the end every system lights up in turn. Nothing of that happens for people who ask their device for less motion.
+**The war can be played back.** Counting a campaign also notes what each game changed. [`replay.rs`](src/replay.rs) adds those changes up to a game, which gives who held what then without keeping a second history. A result that is corrected or removed is not in the list any more, so it is not in the replay either. It also finds the turning points, such as a system that falls or a new leader. For each game, the view flies into the system to the planet that was fought over, and to the next one there without leaving. [`orrery.rs`](src/orrery.rs) places the planets close together and large around their star, so that all of them can be seen. A planet has the colour of the player who holds it, and when it is taken, the new colour runs over it from where the battle was. The others keep theirs. A system only falls when one player holds every planet of it. Fleets, weapon fire and explosions show each battle. A turning point also shakes the view, flashes once and sends a ring across the galaxy, and at the end every system lights up in turn. Nothing of that happens for people who ask their device for less motion.
 
 **A setting lies on top.** It is a file with zones, a rift and systems that have a fixed place and name. See [below](#settings).
 
@@ -47,7 +47,7 @@ Players keep addresses, so the galaxy must not change once campaigns use it. A t
 | `place.rs`, `planets.rs` | The address of a system or a planet, and the planets of each system |
 | `war.rs` | Who holds what, who may do what, and the numbers behind it in `RULES` |
 | `replay.rs` | Who held what after each game, and which games were turning points |
-| `front.rs` | The land of each player around the systems that they hold |
+| `orrery.rs` | The planets of a system as the replay shows them, and where to look at them from |
 | `setting.rs`, [`settings/`](settings) | Zones, rifts and famous systems |
 | `sight.rs`, `pool.rs` | What can be seen, and where its stars are kept |
 | `camera.rs`, `voyage.rs`, `gesture.rs` | Where the view is, and how fingers and flights move it |
@@ -111,9 +111,9 @@ Measured on 29 December 2026 on a cloud machine with 4 virtual processors and **
 | Finding 30 systems by their zone, planets or number of planets | 1 to 21 ms |
 | Tapping 16 pixels next to one of the 60 brightest stars on a phone | Used to choose the right one 4 to 8 times. Now it opens, or is on the list that the page offers, 58 to 60 times |
 | Going back to an earlier game in the replay | 0.4 µs in a campaign with 20 games, 3 µs with 200 and 12 µs with 2,000. Counting such a campaign again takes 0.1, 0.5 and 2.7 ms |
-| Playing the replay, 22 games in 7 systems | 4.9 ms for all code in a frame, on a processor slowed down four times and with the stars of a phone. A flight to one star took 10.7 ms there. With those of a computer and at full speed, 2.8 and 3.6 ms. This leaves out what the graphics card does |
+| Playing the replay, 24 games in 6 systems | 3.9 ms for all code in a frame, on a processor slowed down four times and with the stars of a phone. A flight to one star took 10 ms there. With those of a computer and at full speed, 2.2 and 3.5 ms. This leaves out what the graphics card does |
 | Start | 50 ms for the map of the galaxy |
-| Download | 403 kB, or 171 kB compressed with gzip |
+| Download | 415 kB, or 174 kB compressed with gzip |
 
 ## Build
 

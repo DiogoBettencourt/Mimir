@@ -7,8 +7,9 @@ use crate::components::{BACK, Icon, SEARCH};
 pub use crate::map3d::field;
 use crate::map3d::{Map3d, load_map, wants_calm};
 use ::galaxy::address::Address;
+use ::galaxy::orrery;
 use ::galaxy::place::Place;
-use ::galaxy::replay::{Moment, Turn, battlefields, turns};
+use ::galaxy::replay::{Moment, Turn, battlefields};
 use ::galaxy::setting::Setting;
 use ::galaxy::war::{Deed, Fought};
 use js_sys::Reflect;
@@ -59,7 +60,8 @@ extern "C" {
         battle: &str,
         winner: usize,
         loser: usize,
-        close: bool,
+        before: i32,
+        wait: f64,
         force: f32,
     ) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch)]
@@ -102,7 +104,7 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
     Effect::new(move |before: Option<Option<Address>>| {
         let system = system.get();
         let planet = planet.get();
-        if planet.is_some() || galaxy.replaying.get() && system.is_some() {
+        if planet.is_some() {
             galaxy.inside.set(true);
         } else if before.is_some_and(|before| before != system) {
             galaxy.inside.set(false);
@@ -184,8 +186,6 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
                         Default::default(),
                     );
                 }
-                // The replay goes on with the next game.
-                "deselected" if galaxy.replaying.get_untracked() => {}
                 "deselected" => navigate(&address_of(open, system_of(system)), Default::default()),
                 _ => {}
             }
@@ -389,6 +389,7 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
     Effect::new(move |before: Option<()>| {
         has_timeline.track();
         galaxy.replaying.track();
+        galaxy.ended.track();
         if before.is_some() {
             cover();
         }
@@ -397,17 +398,18 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
     // The replay takes over the view of the stars: first where the war is and who fights, then who
     // holds what after each game.
     let cast = Memo::new(move |_| {
-        let among_stars = galaxy.replaying.get() && galaxy.place.with(Option::is_none);
-        among_stars.then(|| {
-            let systems = galaxy.war.with(|war| battlefields(&war.games));
-            let systems: Vec<_> = systems.iter().map(Address::to_string).collect();
+        galaxy.replaying.get().then(|| {
+            let systems = galaxy.war.with(|war| {
+                let systems = battlefields(&war.games).into_iter();
+                let systems = systems.map(|system| orrery::write(system, &war.system(system)));
+                systems.collect::<Vec<_>>()
+            });
             let players = open.details.with(|details| details.players.clone());
             let colours: Vec<_> = players.iter().map(|one| colour(open, &one.id)).collect();
             let players: Vec<_> = players.into_iter().map(|one| one.id).collect();
             (systems.join(" "), colours.join(" "), players)
         })
     });
-    let turning = Memo::new(move |_| galaxy.war.with(|war| turns(&war.games)));
     let on_stage = StoredValue::new(false);
     Effect::new(move |_| {
         let cast = cast.get();
@@ -436,29 +438,26 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
             let held = moment
                 .planets()
                 .map(|(place, side)| format!("{place}={}", of(&side.player)));
-            let whole = battlefields(&war.games).into_iter().filter_map(|system| {
-                let holder = moment.system(system)?;
-                Some(format!("{system}={}", of(holder)))
-            });
-            let held: Vec<_> = held.chain(whole).collect();
+            let held: Vec<_> = held.collect();
             let game = step.checked_sub(1).filter(|_| !galaxy.ended.get());
             let Some(game) = game else {
-                let _ = stars.act(&held.join(" "), "", 0, 0, false, 0.0);
+                let _ = stars.act(&held.join(" "), "", 0, 0, -1, 0.0, 0.0);
                 return;
             };
             let fought = &war.games[game];
-            let turn = turning.with(|turning| turning[game].clone());
-            let close = turn.is_some();
-            let force = match turn {
-                Some(Turn::Falls(_) | Turn::Out(_)) => 1.0,
+            let beat = galaxy.beats.with(|beats| beats[game].clone());
+            let force = match beat.turn {
+                Some(Turn::Falls | Turn::Out(_)) => 1.0,
                 Some(_) => 0.85,
                 _ if fought.taken => 0.5,
                 _ => 0.3,
             };
             let winner = usize::from(fought.winner.unwrap_or_default());
             let [winner, loser] = [winner, 1 - winner].map(|side| of(&fought.sides[side].player));
-            let system = fought.place.system.to_string();
-            let _ = stars.act(&held.join(" "), &system, winner, loser, close, force);
+            let before = fought.before.as_ref();
+            let before = before.map_or(-1, |holder| of(&holder.player) as i32);
+            let (held, planet) = (held.join(" "), fought.place.to_string());
+            let _ = stars.act(&held, &planet, winner, loser, before, beat.meets, force);
         });
     });
     Effect::new(move |_| {
@@ -468,10 +467,7 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
         }
     });
     Effect::new(move |_| {
-        galaxy.ready.set(match inside.get() {
-            true => planets_ready.get(),
-            false => stars_ready.get(),
-        });
+        galaxy.ready.set(stars_ready.get());
     });
 
     // The planets, as they are or as a player is building them. The names do not change the picture.
@@ -595,7 +591,7 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
         }
     });
     let labels = move || {
-        let (system, replaying) = (system.get(), galaxy.replaying.get());
+        let system = system.get();
         let planets = design
             .get()
             .map(|design| design.planets)
@@ -606,19 +602,13 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
                     system: system?,
                     planet: Some(number),
                 };
-                let holder = match replaying {
-                    true => Moment::after(&war.games[..galaxy.step.get()]).planet(place),
-                    false => war.claim(place).map(|claim| &claim.holder),
-                };
-                holder.map(|holder| holder.player.clone())
+                war.claim(place).map(|claim| claim.holder.player.clone())
             });
-            let next = !replaying
-                && plans.with(|plans| {
-                    let here = |place: &Place| {
-                        Some(place.system) == system && place.planet == Some(number)
-                    };
-                    plans.iter().any(|(place, _)| here(place))
-                });
+            let next = plans.with(|plans| {
+                let here =
+                    |place: &Place| Some(place.system) == system && place.planet == Some(number);
+                plans.iter().any(|(place, _)| here(place))
+            });
             view! {
                 <span class="label">
                     <super::Flag of=holder />
@@ -671,26 +661,18 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
             </div>
         })
     };
-    let turns_now = move || {
-        let game = galaxy.step.get().checked_sub(1);
-        game.is_some_and(|game| turning.with(|turning| turning[game].is_some()))
-    };
     let leave = move |_| galaxy.inside.set(false);
     // On the page of a planet, the way back leads to the page of the system first.
-    let whole = move || {
-        inside.get()
-            && planet.get().is_none()
-            && galaxy.draft.with(Option::is_none)
-            && !galaxy.replaying.get()
-    };
+    let whole =
+        move || inside.get() && planet.get().is_none() && galaxy.draft.with(Option::is_none);
     let up = move || {
         planet
             .get()
             .and(system.get())
-            .filter(|_| galaxy.draft.with(Option::is_none) && !galaxy.replaying.get())
+            .filter(|_| galaxy.draft.with(Option::is_none))
     };
     view! {
-        <div class="sky galaxy" class:ready=move || stars_ready.get() && !inside.get() class:turning=turns_now node_ref=stars_place></div>
+        <div class="sky galaxy" class:ready=move || stars_ready.get() && !inside.get() node_ref=stars_place></div>
         <div class="sky" class:ready=move || inside.get() && planets_ready.get() class:away=move || !inside.get() node_ref=planets_place></div>
         <div class="names" class:away=move || !inside.get() aria-hidden="true" node_ref=names>{labels}</div>
         {offer}
@@ -711,13 +693,14 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
     }
 }
 
-/// The systems of the replay, with who held them and their planets after the game that shows.
+/// The systems of the replay, with who held their planets. The game that shows does not count yet,
+/// because the view is among the planets when it is decided.
 fn replayed(open: Open) -> serde_json::Value {
     let galaxy = open.galaxy;
     galaxy.war.with(|war| {
         let step = galaxy.step.get();
-        let moment = Moment::after(&war.games[..step]);
-        let now = step.checked_sub(1).map(|game| &war.games[game]);
+        let past = step.saturating_sub(usize::from(!galaxy.ended.get()));
+        let moment = Moment::after(&war.games[..past]);
         let systems = battlefields(&war.games).into_iter();
         let marks = systems.map(|system| {
             let design = war.system(system);
@@ -727,17 +710,11 @@ fn replayed(open: Open) -> serde_json::Value {
                 let holder = moment.planet(Place { system, planet });
                 holder.map(|holder| colour(open, &holder.player))
             });
-            let mut mark = json!({
+            json!({
                 "address": system.to_string(), "name": design.name,
-                "colour": moment.system(system).map(|player| colour(open, player)),
+                "colour": moment.whole(system, design.planets.len()).map(|player| colour(open, player)),
                 "planets": planets.collect::<Vec<_>>(),
-            });
-            if let Some(game) = now.filter(|game| game.place.system == system) {
-                mark["fought"] = json!(game.place.planet.map(|planet| planet - 1));
-                let before = game.before.as_ref();
-                mark["was"] = json!(before.map(|holder| colour(open, &holder.player)));
-            }
-            mark
+            })
         });
         serde_json::Value::from_iter(marks)
     })
@@ -747,10 +724,15 @@ fn replayed(open: Open) -> serde_json::Value {
 /// page next to it and the timeline below.
 fn covered(open: Open) -> [f32; 4] {
     let width = window().inner_width().ok().and_then(|width| width.as_f64());
-    let replaying = open.galaxy.replaying.get_untracked();
+    let galaxy = open.galaxy;
+    let replaying = galaxy.replaying.get_untracked();
+    let ended = galaxy.ended.get_untracked();
     match width.unwrap_or_default() {
-        _ if replaying && open.narrow.get_untracked() => [120.0, 30.0, 220.0, 0.0],
-        _ if replaying => [130.0, 90.0, 170.0, 30.0],
+        // The last picture has more words.
+        _ if replaying && ended && open.narrow.get_untracked() => [150.0, 0.0, 350.0, 0.0],
+        _ if replaying && open.narrow.get_untracked() => [120.0, 0.0, 220.0, 0.0],
+        _ if replaying && ended => [190.0, 0.0, 260.0, 0.0],
+        _ if replaying => [130.0, 0.0, 170.0, 0.0],
         _ if open.narrow.get_untracked() => [56.0, 0.0, 16.0, 0.0],
         0.0..=PHONE => [56.0, 0.0, 16.0, 0.0],
         0.0..=1100.0 => [72.0, 16.0, 20.0, 0.0],

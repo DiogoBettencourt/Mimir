@@ -21,7 +21,7 @@ use crate::stories::StoriesAbout;
 use ::galaxy::address::Address;
 use ::galaxy::place::Place;
 use ::galaxy::planets::StarSystem;
-use ::galaxy::replay::battlefields;
+use ::galaxy::replay::{Beat, beats};
 use ::galaxy::setting::Setting;
 use ::galaxy::stars;
 use ::galaxy::war::{Deed, Entry, Fought, RULES, War};
@@ -52,10 +52,12 @@ pub struct Galaxy {
     pub moment: RwSignal<Option<String>>,
     /// The number of that game, or 0.
     pub step: Memo<usize>,
+    /// How the replay shows each game.
+    pub beats: Memo<Vec<Beat>>,
     /// Whether the replay goes on by itself, and whether it is past the last game.
     playing: RwSignal<bool>,
     ended: RwSignal<bool>,
-    /// Whether the view shows the galaxy or the planets by now.
+    /// Whether the view shows the galaxy by now.
     ready: RwSignal<bool>,
     /// Whether the view is among the planets of the system, instead of among the stars.
     pub inside: RwSignal<bool>,
@@ -106,8 +108,7 @@ impl Galaxy {
             war,
             place: Memo::new(move |_| {
                 if replaying.get() {
-                    let step = if ended.get() { 0 } else { step.get() };
-                    return war.with(|war| only_system(war, step));
+                    return None;
                 }
                 let param = |name| params.with(|params| params.get(name));
                 let fought = || {
@@ -123,6 +124,7 @@ impl Galaxy {
             shown: Memo::new(move |_| path.with(|path| path.split('/').nth(3) == Some("galaxy"))),
             seeking: Memo::new(move |_| path.with(|path| path.ends_with("/galaxy/search"))),
             replaying,
+            beats: Memo::new(move |_| war.with(beats)),
             moment,
             step,
             playing: RwSignal::new(false),
@@ -140,15 +142,6 @@ impl Galaxy {
             importing: Sending::default(),
         }
     }
-}
-
-/// Where the game of a step of the replay was, if all games were in one system. Then the view shows
-/// its planets, because among the stars there would be nothing to see.
-fn only_system(war: &War, step: usize) -> Option<Place> {
-    let systems = battlefields(&war.games);
-    let [system] = systems[..] else { return None };
-    let fought = step.checked_sub(1).and_then(|step| war.games.get(step));
-    Some(fought.map_or(system_of(system), |fought| fought.place))
 }
 
 /// Colours that differ from each other and from the stars, one for each player.
@@ -401,7 +394,7 @@ fn change(open: Open, fought: &Fought, changed: bool) -> String {
         text = format!("{text} {}", needs(open, attacker, *wins));
     }
     match &fought.system {
-        Some([_, Some(new)]) => format!("{text} {} the whole system now.", holds(new)),
+        Some([_, Some(new)]) => format!("{text} {} most of the system now.", holds(new)),
         Some([Some(old), None]) => {
             let loses = match (changed, is_me(old)) {
                 (true, _) => "lost",
@@ -427,7 +420,7 @@ pub fn taken(open: Open, battle: &str) -> Option<String> {
         let fought = war.games.iter().find(|one| one.battle == battle)?;
         let winner = fought.winner().filter(|_| fought.taken)?;
         let system = match &fought.system {
-            Some([_, Some(new)]) if *new == winner.player => ", and the whole system",
+            Some([_, Some(new)]) if *new == winner.player => ", and most of the system",
             _ => "",
         };
         Some(format!(". {} took it{system}", named(open, &winner.player)))

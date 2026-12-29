@@ -2160,6 +2160,11 @@ const WAR = [
 const event = () => page.locator(".told");
 const slider = () => page.getByRole("slider", { name: "Game" });
 const standing = (name) => page.locator(".holds li", { hasText: name }).locator("b").textContent();
+/** The colours of the planets of the system where the game is that shows, and which of them it was about. */
+const beads = () => page.locator(".worlds i").evaluateAll((all) => ({
+  held: all.map((one) => one.style.getPropertyValue("--by")).filter(Boolean),
+  here: all.findIndex((one) => one.classList.contains("here")),
+}));
 /** Waits until the planets of a system in the view have these colours. The view writes its names again in its next picture. */
 const dotsAre = (system, colours) => page.waitForFunction(([system, colours]) => {
   const name = [...document.querySelectorAll(".dotted")].find((one) => one.textContent === system);
@@ -2184,14 +2189,16 @@ test("the war plays back game by game, and shows who held what then", async () =
   await heading("The war begins", 1).waitFor();
   await event().getByText("You take Firstlight I").waitFor();
   assert.deepEqual([await standing("You"), await standing("Bram")], ["1", "0"]);
-  await page.waitForFunction(() => document.querySelector(".dotted.chosen .fought"));
-  await dotsAre("Firstlight", ["#58b2ff"]);
+  assert.deepEqual(await beads(), { held: ["#58b2ff"], here: 0 });
+  assert.equal(await page.locator(".worlds span").textContent(), "Firstlight");
 
   await slider().fill("4");
   await heading("You are driven out", 1).waitFor();
   assert.deepEqual([await standing("You"), await standing("Bram")], ["0", "2"]);
   assert.equal(await slider().getAttribute("aria-valuetext"), "Game 4 of 5: Bram takes Firstlight I");
-  await dotsAre("Firstlight", ["#ff8a5c"]);
+  assert.deepEqual(await beads(), { held: ["#ff8a5c"], here: 0 });
+  // Among the planets, no name of a star is in the way.
+  await page.waitForFunction(() => [...document.querySelectorAll(".dotted")].every((one) => one.style.visibility === "hidden"));
   await inspect("replay");
   await page.setViewportSize(PHONE);
 
@@ -2207,6 +2214,7 @@ test("the war plays back game by game, and shows who held what then", async () =
   await page.getByRole("button", { name: "One game on" }).tap();
   await heading("Bram leads the war", 1).waitFor();
   await event().getByText("Fought over the most").waitFor();
+  await dotsAre("Firstlight", ["#ff8a5c"]);
   await inspect("replay-end");
   await page.setViewportSize(PHONE);
   assert.ok(await page.getByRole("button", { name: "One game on" }).isDisabled());
@@ -2255,19 +2263,24 @@ test("a result that is taken back leaves the replay, which stays where it is", a
   assert.deepEqual(problems, []);
 });
 
-test("the replay of a war in one system is among its planets", async () => {
-  serveCampaign({ next_games: [PLAN], battles: WAR.filter(({ place }) => place.startsWith(START)).toReversed() });
+test("the replay only says that a system falls when all of its planets do", async () => {
+  // Five planets, of which three are more than half.
+  const battles = [1, 2, 3, 4, 5].map((planet, index) => battle({
+    id: `planet-${planet}`, place: `${START}.${planet}`, outcome: "side_a", ...CONFIRMED,
+    reported_at: 1_798_400_000 + index * 86_400, confirmed_at: 1_798_400_100 + index * 86_400,
+  }));
+  serveCampaign({ next_games: [PLAN], battles: battles.toReversed() });
   await page.goto(`${address}${GALAXY}/replay`);
-  await planets();
-  assert.equal(await label("Next game").count(), 0);
-  const held = () => label("Firstlight I").first().locator(".flag").evaluate((flag) => flag.style.background);
-  assert.equal(await held(), "");
-  await slider().fill("1");
-  await event().getByText("You take Firstlight I").waitFor();
-  assert.equal(await held(), "rgb(88, 178, 255)");
+  await stars();
+  await event().getByText("5 games in 1 system").waitFor();
   await slider().fill("3");
-  await event().getByText("Bram takes Firstlight I from you").waitFor();
-  assert.equal(await held(), "rgb(255, 138, 92)");
+  await event().getByText("You take Firstlight III").waitFor();
+  assert.equal(await page.getByText("Firstlight falls").count(), 0);
+  assert.deepEqual(await beads(), { held: Array(3).fill("#58b2ff"), here: 2 });
+  await slider().fill("5");
+  await heading("Firstlight falls", 1).waitFor();
+  await event().getByText("You hold all 5 planets now").waitFor();
+  await inspect("replay-falls");
   assert.deepEqual(problems, []);
 });
 

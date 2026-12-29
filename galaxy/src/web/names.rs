@@ -36,15 +36,8 @@ pub struct Mark {
     pub address: Address,
     pub name: String,
     pub colour: String,
-    pub planets: Option<Planets>,
-}
-
-/// Who holds the planets of a system, as dots below its name.
-pub struct Planets {
-    /// The colours of the holders.
-    pub colours: Vec<Option<String>>,
-    /// The place in the list of the planet that is fought over, and the colour that it had before.
-    pub fought: Option<(usize, Option<String>)>,
+    /// The colours of those who hold the planets of the system, as beads below its name.
+    pub planets: Option<Vec<Option<String>>>,
 }
 
 struct Name {
@@ -57,7 +50,8 @@ struct Name {
     dotted: bool,
     size: Vec2,
     shown: bool,
-    crowded: bool,
+    /// The class of a dotted one that has to go to the left of its star, or has no room at all.
+    side: &'static str,
 }
 
 pub struct Names {
@@ -66,6 +60,8 @@ pub struct Names {
     marks: Vec<Mark>,
     chosen: Option<Address>,
     only_marks: bool,
+    /// Hides all of them.
+    pub quiet: bool,
     pointed: Option<Address>,
     setting: Arc<Setting>,
     regions: Vec<Region>,
@@ -125,6 +121,7 @@ impl Names {
             marks: Vec::new(),
             chosen: None,
             only_marks: false,
+            quiet: false,
             pointed: None,
             setting: Arc::default(),
             regions: Vec::new(),
@@ -168,20 +165,16 @@ impl Names {
         Ok(element)
     }
 
-    fn write_planets(&self, element: &HtmlElement, planets: &Planets) -> Result<(), JsValue> {
+    fn write_planets(
+        &self,
+        element: &HtmlElement,
+        planets: &[Option<String>],
+    ) -> Result<(), JsValue> {
         let row = self.document.create_element("i")?;
-        for (index, colour) in planets.colours.iter().enumerate() {
+        for colour in planets {
             let dot: HtmlElement = self.document.create_element("i")?.unchecked_into();
             if let Some(colour) = colour {
                 dot.style().set_property("--by", colour)?;
-            }
-            if let Some((fought, was)) = &planets.fought
-                && *fought == index
-            {
-                dot.set_class_name("fought");
-                if let Some(was) = was {
-                    dot.style().set_property("--was", was)?;
-                }
             }
             row.append_child(&dot)?;
         }
@@ -253,10 +246,10 @@ impl Names {
             self.give(camera, sight, shape, count);
         }
         let mut taken = Taken(Vec::with_capacity(self.list.len() + self.regions.len()));
-        let chosen = self.chosen;
+        let (chosen, quiet) = (self.chosen, self.quiet);
         let put = |name: &mut Name, taken: &mut Taken| {
             let offset = (name.position - camera.eye).as_vec3();
-            let spot = camera.place(offset).filter(|spot| {
+            let spot = camera.place(offset).filter(|_| !quiet).filter(|spot| {
                 let inside = spot.cmpgt(Vec2::ZERO) & spot.cmplt(camera.screen.size);
                 let low = *spot + Vec2::new(BESIDE, -name.size.y / 2.0);
                 // Half a name at the edge of a phone says nothing.
@@ -265,12 +258,20 @@ impl Names {
                 let room = inside.all()
                     && whole
                     && taken.take(low, name.size, name.always && (chosen || !name.dotted));
-                if name.dotted && inside.all() && name.crowded == room {
-                    name.crowded = !room;
-                    let _ = name
-                        .element
-                        .class_list()
-                        .toggle_with_force("crowded", !room);
+                if name.dotted && inside.all() {
+                    let low = *spot - Vec2::new(BESIDE + name.size.x, name.size.y / 2.0);
+                    let side = match room {
+                        true => "",
+                        false if low.x > 0.0 && taken.take(low, name.size, false) => "left",
+                        false => "crowded",
+                    };
+                    if name.side != side {
+                        name.side = side;
+                        let classes = name.element.class_list();
+                        for one in ["left", "crowded"] {
+                            let _ = classes.toggle_with_force(one, one == side);
+                        }
+                    }
                 }
                 inside.all() && (room || name.dotted)
             });
@@ -374,7 +375,7 @@ impl Names {
             always: false,
             dotted: planets.is_some(),
             shown: false,
-            crowded: false,
+            side: "",
         })
     }
 }

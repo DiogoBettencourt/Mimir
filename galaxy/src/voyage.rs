@@ -29,10 +29,12 @@ const CURVE: f64 = 1.3;
 /// The closest that a view of several stars gets, so that the view does not take one of them for
 /// the one to stay with.
 const CLOSEST_MAP: f64 = 40.0;
-/// Pixels between the stars of such a view and its edges. Names need more room at the sides.
-const FRAME: Vec2 = Vec2::new(64.0, 44.0);
-/// The longest flight from one of them to the next, in seconds.
-const HOP: f64 = 1.9;
+/// Pixels between the stars of such a view and its edges.
+const FRAME: Vec2 = Vec2::splat(44.0);
+/// The names on the right of the stars need more.
+const NAMES: f32 = 56.0;
+/// Seconds that the flight to such a view takes.
+pub const WIDE: f64 = 1.9;
 
 /// The way between two views that looks equally fast all the time, at any scale.
 #[derive(Debug, Clone, Copy)]
@@ -138,18 +140,19 @@ pub fn overview(screen: Screen) -> View {
     }
 }
 
-/// The closest view from above in which all of the places can be seen, turned like `view`. With a
-/// `middle`, the view is about that place, and otherwise about what is between them.
-pub fn around(places: &[DVec3], middle: Option<DVec3>, view: &View, screen: Screen) -> View {
+/// The closest view from above in which all of the places can be seen, turned like `view`.
+pub fn around(places: &[DVec3], view: &View, screen: Screen) -> View {
     let camera = Camera::new(view, screen);
     let axes = [camera.right, camera.up, camera.ahead].map(|axis| axis.as_dvec3());
     let [top, right, bottom, left] = screen.covered;
     let free = screen.size - Vec2::new(left + right, top + bottom);
-    let half = (free / 2.0 - FRAME).max(FRAME) / camera.scale();
+    let aside = Vec2::X * NAMES / 2.0;
+    let half = (free / 2.0 - FRAME - aside).max(FRAME) / camera.scale();
+    let aside = f64::from(aside.x / camera.scale());
     let (wide, tall) = (f64::from(half.x), f64::from(half.y));
 
     let average = places.iter().sum::<DVec3>() / places.len().max(1) as f64;
-    let mut focus = middle.unwrap_or(average);
+    let mut focus = average;
     let mut distance = CLOSEST_MAP;
     // Along the disc, so that the view stays about the disc.
     let along = DVec3::new(axes[2].x, 0.0, axes[2].z).normalize();
@@ -160,10 +163,11 @@ pub fn around(places: &[DVec3], middle: Option<DVec3>, view: &View, screen: Scre
         let seen = |place: &DVec3| DVec3::from_array(axes.map(|axis| (*place - focus).dot(axis)));
         distance = CLOSEST_MAP;
         for spot in places.iter().map(seen) {
-            let needed = (spot.x.abs() / wide).max(spot.y.abs() / tall) - spot.z;
+            let across = (spot.x / (wide - aside)).max(-spot.x / (wide + aside));
+            let needed = across.max(spot.y.abs() / tall) - spot.z;
             distance = distance.max(needed);
         }
-        if middle.is_some() || places.is_empty() {
+        if places.is_empty() {
             break;
         }
         let (mut low, mut high) = (DVec3::MAX, DVec3::MIN);
@@ -172,7 +176,7 @@ pub fn around(places: &[DVec3], middle: Option<DVec3>, view: &View, screen: Scre
             (low, high) = (low.min(spot), high.max(spot));
         }
         let between = (low + high) / 2.0;
-        focus += axes[0] * between.x + along * between.y;
+        focus += axes[0] * (between.x + aside * distance) + along * between.y;
     }
     View {
         focus,
@@ -209,11 +213,12 @@ impl Voyage {
         self.star.is_some()
     }
 
-    pub fn resize(&mut self, screen: Screen) {
-        if screen != self.screen {
-            self.screen = screen;
-            self.changed = true;
-        }
+    /// Whether anything changed.
+    pub fn resize(&mut self, screen: Screen) -> bool {
+        let changes = screen != self.screen;
+        self.screen = screen;
+        self.changed |= changes;
+        changes
     }
 
     /// Draws the next picture even if nothing moves.
@@ -239,44 +244,33 @@ impl Voyage {
         self.fly(overview(self.screen));
     }
 
-    /// Shows several stars at once, from the side where they fill the screen best. With one `at` which
-    /// something happens, flies there, and stays so far away that the closest of the others and
-    /// some space around it can be seen too. The flatter the stars lie, the lower the view can be.
-    pub fn show(&mut self, all: &[Address], at: Option<Address>, steep: f64) {
-        let middle = at.map(position);
-        let turned = |yaw: f32, pitch: f32| View {
-            yaw,
-            pitch,
+    /// Shows several places at once, from the side where they fill the screen best. The flatter they
+    /// lie, the lower the view can be.
+    pub fn show(&mut self, places: &[DVec3]) {
+        let (mut low, mut high) = (DVec3::MAX, DVec3::MIN);
+        for place in places {
+            (low, high) = (low.min(*place), high.max(*place));
+        }
+        let size = (high - low).max(DVec3::ONE);
+        let level = (size.y / size.x.max(size.z) * 2.5).min(1.0) as f32;
+        let sides = (0..16).map(|side| View {
+            yaw: side as f32 * TAU / 16.0,
+            pitch: 0.95 + 0.45 * level,
             ..self.view
-        };
-        let level = (steep * 2.5).min(1.0) as f32;
-        let places: Vec<_> = all.iter().map(|one| position(*one)).collect();
-        let pitch = 0.95 + 0.45 * level;
-        let sides = (0..16).map(|side| turned(side as f32 * TAU / 16.0, pitch));
-        let views = sides.map(|view| around(&places, None, &view, self.screen));
-        let wide = views.min_by(|one, other| one.distance.total_cmp(&other.distance));
-        let mut wide = wide.unwrap_or(self.view);
-        wide.distance = wide.distance.min(FURTHEST_WAR);
-        let view = match middle {
-            None => wide,
-            Some(middle) => {
-                let others = all.iter().filter(|one| Some(**one) != at);
-                let others = others.map(|one| position(*one));
-                let away = |place: &DVec3| place.distance_squared(middle);
-                let closest = others.min_by(|one, other| away(one).total_cmp(&away(other)));
-                let view = turned(self.view.yaw + 0.35, 0.62 + 0.75 * level);
-                let view = around(closest.as_slice(), Some(middle), &view, self.screen);
-                View {
-                    // Clearly closer than the view of all of them, even if it is far to the next.
-                    distance: (view.distance * 1.6).min(wide.distance * 0.6),
-                    ..view
-                }
-            }
-        };
-        self.star = middle;
+        });
+        let views = sides.map(|view| around(places, &view, self.screen));
+        let best = views.min_by(|one, other| one.distance.total_cmp(&other.distance));
+        let mut best = best.unwrap_or(self.view);
+        best.distance = best.distance.min(FURTHEST_WAR);
+        self.shoot(best, WIDE);
+    }
+
+    /// Flies to a view in that many seconds.
+    pub fn shoot(&mut self, view: View, seconds: f64) {
+        self.star = None;
         self.fly(view);
         if let Some(flight) = &mut self.flight {
-            flight.duration = flight.duration.min(HOP);
+            flight.duration = seconds;
         }
     }
 
@@ -405,7 +399,8 @@ impl Voyage {
                 flight.from.yaw += turn as f32;
                 flight.to.yaw += turn as f32;
             } else {
-                self.view.distance = (self.view.distance * closer).max(CLOSEST_MAP);
+                let least = CLOSEST_MAP.min(self.view.distance);
+                self.view.distance = (self.view.distance * closer).max(least);
             }
             self.view.yaw += turn as f32;
             self.changed = true;
@@ -478,13 +473,13 @@ mod tests {
                     yaw,
                     ..overview(screen)
                 };
-                let view = around(&places, None, &view, screen);
+                let view = around(&places, &view, screen);
                 let camera = Camera::new(&view, screen);
                 let spots =
                     places.map(|place| camera.place((place - camera.eye).as_vec3()).unwrap());
                 let [top, right, bottom, left] = screen.covered;
                 let low = Vec2::new(left, top) + FRAME;
-                let high = screen.size - Vec2::new(right, bottom) - FRAME;
+                let high = screen.size - Vec2::new(right + NAMES, bottom) - FRAME;
                 let slack = Vec2::splat(3.0);
                 assert!(
                     spots.iter().all(|spot| spot.cmpge(low - slack).all()
@@ -500,33 +495,28 @@ mod tests {
     }
 
     #[test]
-    fn a_view_of_one_event_shows_the_closest_other_place() {
-        let shape = Shape::new();
-        let stars = [
-            DVec3::new(-20_000.0, 5.0, 9_000.0),
-            DVec3::new(-20_300.0, 5.0, 9_100.0),
-            DVec3::new(25_000.0, 5.0, -9_000.0),
-        ];
-        let stars = stars.map(|place| nearest(&shape, place).unwrap());
+    fn a_shot_arrives_in_time_and_leaves_the_star_alone() {
         let mut voyage = Voyage::new(SCREEN, false);
-        voyage.show(&stars, Some(stars[0]), 0.0);
-        for _ in 0..(HOP * 60.0) as usize + 2 {
-            voyage.advance(1.0 / 60.0);
+        let view = View {
+            focus: DVec3::new(-20_000.0, 5.0, 9_000.0),
+            distance: 0.4,
+            yaw: 2.0,
+            pitch: 0.3,
+        };
+        voyage.floats = true;
+        for wait in [0.8, 1.6] {
+            voyage.shoot(view, wait);
+            for _ in 0..(wait * 60.0) as usize + 2 {
+                voyage.advance(1.0 / 60.0);
+            }
+            assert!(!voyage.is_flying() && !voyage.is_at_star());
+            assert!((0.38..0.401).contains(&voyage.view.distance));
         }
-        assert!(!voyage.is_flying());
-        let camera = voyage.camera();
-        let spot = |star| camera.place((position(star) - camera.eye).as_vec3());
-        assert!(spot(stars[0]).unwrap().distance(SCREEN.middle()) < 0.1);
-        let other = spot(stars[1]).unwrap();
-        assert!(other.cmpgt(Vec2::ZERO).all() && other.cmplt(SCREEN.size).all());
-        assert!(voyage.view.distance < 5_000.0, "{}", voyage.view.distance);
-        assert!(!voyage.wants_star());
         // Nothing breaks when there is only one place, or none.
-        voyage.show(&stars[..1], Some(stars[0]), 1.0);
-        voyage.show(&stars[..1], None, 0.0);
-        voyage.show(&[], None, 0.0);
+        voyage.show(&[view.focus]);
+        voyage.show(&[]);
         voyage.advance(9.0);
-        assert!(voyage.view.focus.is_finite() && !voyage.wants_star());
+        assert!(voyage.view.focus.is_finite());
     }
 
     #[test]

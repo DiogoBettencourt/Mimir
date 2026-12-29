@@ -6,29 +6,16 @@ use crate::campaign::Open;
 use crate::components::{BACK, Icon, NEXT, PAUSE, PLAY, count};
 use crate::games;
 use crate::map3d::wants_calm;
-use ::galaxy::replay::{Moment, Turn, battlefields, most_fought, most_taken, turns};
-use ::galaxy::war::Fought;
+use ::galaxy::place::Place;
+use ::galaxy::replay::{Moment, Turn, battlefields, most_fought, most_taken};
+use ::galaxy::war::{Fought, Side};
 use leptos::prelude::*;
 use leptos_router::components::A;
 use shared::Battle;
 use std::time::Duration;
 
-/// How long the film may take, in seconds. A longer war plays faster, down to this part of the time.
-const WHOLE: f64 = 100.0;
-const FASTEST: f64 = 0.5;
 /// How long the title before the first game shows.
 const OPENING: f64 = 3.2;
-
-/// How long a game shows, in seconds.
-fn beat(turns: bool, taken: bool, among_planets: bool) -> f64 {
-    // Among planets, the view goes to another one for most games.
-    let more = if among_planets { 1.8 } else { 0.0 };
-    match (turns, taken) {
-        (true, _) => 5.2,
-        (false, true) => 2.3 + more,
-        (false, false) => 1.7 + more,
-    }
-}
 
 /// The report of a game that counts.
 fn report(open: Open, fought: &Fought) -> Option<Battle> {
@@ -70,10 +57,10 @@ fn Player() -> impl IntoView {
         playing,
         ended,
         ready,
+        beats,
         ..
     } = open.galaxy;
     let last = Memo::new(move |_| war.with(|war| war.games.len()));
-    let turning = Memo::new(move |_| war.with(|war| turns(&war.games)));
     let go = move |to: usize| {
         let game = war.with_untracked(|war| {
             let fought = war.games.get(to.checked_sub(1)?)?;
@@ -92,22 +79,6 @@ fn Player() -> impl IntoView {
     ended.set(false);
     playing.set(moment.with_untracked(Option::is_none) && !wants_calm());
 
-    // All beats together, to play a long war faster.
-    let pace = Memo::new(move |_| {
-        let taken = war.with(|war| war.games.iter().map(|game| game.taken).collect::<Vec<_>>());
-        let among_planets = open.galaxy.place.with(Option::is_some);
-        let beats = turning.with(|turning| {
-            let beats = turning.iter().zip(taken);
-            beats
-                .map(|(turn, taken)| beat(turn.is_some(), taken, among_planets))
-                .collect::<Vec<_>>()
-        });
-        let faster = (WHOLE / beats.iter().sum::<f64>()).clamp(FASTEST, 1.0);
-        beats
-            .into_iter()
-            .map(|beat| beat * faster)
-            .collect::<Vec<_>>()
-    });
     let waiting = StoredValue::new(None::<TimeoutHandle>);
     let stop = move || {
         if let Some(Some(waiting)) = waiting.try_update_value(Option::take) {
@@ -123,8 +94,8 @@ fn Player() -> impl IntoView {
         // It has shown this one already when it goes on after a pause.
         let seconds = match before.flatten() == Some(step) {
             true => 0.3,
-            false => pace.with(|pace| match step.checked_sub(1) {
-                Some(game) => pace.get(game).copied().unwrap_or_default(),
+            false => beats.with(|beats| match step.checked_sub(1) {
+                Some(game) => beats.get(game).map_or(0.0, |beat| beat.lasts),
                 None => OPENING,
             }),
         };
@@ -156,10 +127,7 @@ fn Player() -> impl IntoView {
     let now = Memo::new(move |_| {
         let game = step.get().checked_sub(1).filter(|_| !ended.get())?;
         let fought = war.with(|war| war.games.get(game).cloned())?;
-        Some((
-            fought,
-            turning.with(|turning| turning.get(game).cloned().flatten()),
-        ))
+        Some((fought, beats.with(|beats| beats.get(game)?.turn.clone())))
     });
     let said = move || match step.get() {
         0 => "Before the first game".to_owned(),
@@ -170,7 +138,7 @@ fn Player() -> impl IntoView {
         }
     };
     let marks = move || {
-        let turning = turning.get();
+        let beats = beats.get();
         let marks = war.with(|war| {
             let marks = war.games.iter().map(|game| {
                 let winner = game.winner().filter(|_| game.taken);
@@ -179,34 +147,24 @@ fn Player() -> impl IntoView {
             marks.collect::<Vec<_>>()
         });
         let all = marks.len();
-        let marks = marks.into_iter().zip(turning).zip(1..);
-        let marks = marks.map(|((colour, turn), game)| {
+        let marks = marks.into_iter().zip(beats).zip(1..);
+        let marks = marks.map(|((colour, beat), game)| {
             let left = format!("{}%", 100.0 * game as f64 / all as f64);
-            view! { <i class:big=turn.is_some() style:left=left style:--by=colour></i> }
+            view! { <i class:big=beat.turn.is_some() style:left=left style:--by=colour></i> }
         });
         marks.collect_view()
     };
     // Everything is new for each game, because what stays would not move again.
     let shown = move || [now.with(|now| format!("{} {} {now:?}", step.get(), ended.get()))];
-    // The view of the planets does not know which game shows, so the blast lies over it.
-    let blast = move || {
-        let among_planets = open.galaxy.place.with(Option::is_some);
-        let (fought, turn) = now.get().filter(|_| among_planets)?;
-        let by = fought
-            .winner()
-            .map_or("var(--ink)", |winner| colour(open, &winner.player));
-        // The view only shakes again when the name of its movement changes.
-        let odd = step.get() % 2 == 1;
-        Some(view! {
-            <div class="blast" class:big=turn.is_some() class:odd=odd style:--by=by aria-hidden="true"><b></b><i></i><i></i></div>
-        })
+    let hit = move || {
+        let meets = beats.with(|beats| beats.get(step.get().checked_sub(1)?).map(|one| one.meets));
+        format!("{}s", meets.unwrap_or_default())
     };
     view! {
-        <div class="film" class:playing=playing>
-            <For each=shown key=|shown| shown.clone() children=move |_| untrack(blast) />
+        <div class="film" class:playing=playing style:--hit=hit>
             <div class="told" aria-live=move || if playing.get() { "off" } else { "polite" }>
                 <For each=shown key=|shown| shown.clone() children=move |_| match now.get_untracked() {
-                    Some((fought, turn)) => told(open, &fought, turn).into_any(),
+                    Some((fought, turn)) => view! { {told(open, &fought, turn)}{worlds(open, &fought)} }.into_any(),
                     None if ended.get_untracked() => view! { <Ending /> }.into_any(),
                     None => view! { <Opening /> }.into_any(),
                 } />
@@ -292,7 +250,7 @@ fn Ending() -> impl IntoView {
             view! { <li><span>"Fought over the most"</span><b>{name}</b><span>{count(games, "game")}</span></li> }
         });
         let taken = taken.map(|(place, times)| {
-            let name = name_of(open, place);
+            let name = planet(open, place);
             view! { <li><span>"Changed hands the most"</span><b>{name}</b><span>{count(times, "time")}</span></li> }
         });
         view! { {fought}{taken} }
@@ -313,9 +271,18 @@ fn does(open: Open, player: &str, you: &str, others: &str) -> String {
     format!("{} {word}", named(open, player))
 }
 
+/// The name of a planet, which says what it is if its system has the same name.
+fn planet(open: Open, place: Place) -> String {
+    let name = name_of(open, place);
+    match name == name_of(open, system_of(place.system)) {
+        true => format!("the planet {name}"),
+        false => name,
+    }
+}
+
 /// What a game did, in a few words.
 fn title(open: Open, fought: &Fought) -> String {
-    let place = name_of(open, fought.place);
+    let place = planet(open, fought.place);
     match (fought.winner(), &fought.before) {
         (None, _) => format!("A draw over {place}"),
         (Some(winner), _) if fought.taken => {
@@ -355,19 +322,17 @@ fn told(open: Open, fought: &Fought, turn: Option<Turn>) -> impl IntoView + use<
     };
     let (title, about) = match &turn {
         Turn::First => ("The war begins".to_owned(), taken),
-        Turn::Falls(Some(old)) => {
-            let takes = does(open, &by, "take", "takes");
-            let about = format!("{takes} the whole system from {}", from(old));
-            (format!("{system} falls"), about)
-        }
-        Turn::Falls(None) => {
+        Turn::Falls => {
             let holds = does(open, &by, "hold", "holds");
-            let about = format!("{holds} the whole system now");
+            let war = open.galaxy.war;
+            let planets = war.with(|war| war.system(fought.place.system).planets.len());
+            let about = format!("{holds} all {planets} planets now");
             (format!("{system} falls"), about)
         }
-        Turn::Slips(old) => {
-            let loses = does(open, old, "lose", "loses");
-            (format!("{loses} {system}"), taken)
+        Turn::Breaks(_) => {
+            let breaks = does(open, &by, "break", "breaks");
+            let about = format!("{taken}, who held the whole system");
+            (format!("{breaks} into {system}"), about)
         }
         Turn::Lead => {
             let takes = does(open, &by, "take", "takes");
@@ -383,7 +348,7 @@ fn told(open: Open, fought: &Fought, turn: Option<Turn>) -> impl IntoView + use<
         }
         Turn::Latest => ("The latest battle".to_owned(), own.clone()),
         Turn::Back => {
-            let place = name_of(open, fought.place);
+            let place = planet(open, fought.place);
             let returns = does(open, &by, "return", "returns");
             (format!("{returns} to {place}"), taken)
         }
@@ -401,6 +366,29 @@ fn told(open: Open, fought: &Fought, turn: Option<Turn>) -> impl IntoView + use<
         </div>
     }
     .into_any()
+}
+
+/// All planets of the system where a game was, with who holds them, and the one of the game.
+fn worlds(open: Open, fought: &Fought) -> impl IntoView + use<> {
+    let system = fought.place.system;
+    let Galaxy { war, step, .. } = open.galaxy;
+    let beads = war.with_untracked(|war| {
+        let moment = Moment::after(&war.games[..step.get_untracked()]);
+        let numbers = 1..=war.system(system).planets.len() as u8;
+        let beads = numbers.map(|number| {
+            let place = Place {
+                system,
+                planet: Some(number),
+            };
+            let colour = |side: &Side| colour(open, &side.player);
+            let here = place == fought.place;
+            let was = fought.before.as_ref().filter(|_| here).map(colour);
+            let by = moment.planet(place).map(colour);
+            view! { <i class:here=here style:--by=by style:--was=was></i> }
+        });
+        beads.collect_view()
+    });
+    view! { <p class="worlds" aria-hidden="true"><span>{name_of(open, system_of(system))}</span>{beads}</p> }
 }
 
 /// How the planets that anyone took are divided at that moment, as one bar.
@@ -446,7 +434,7 @@ fn Power() -> impl IntoView {
     };
     view! {
         <div class="power" aria-hidden="true">{parts}<i style:flex-grow=move || free().to_string()></i></div>
-        <ul class="holds" aria-label="Planets held">{names}</ul>
+        <ul class="holds" aria-label="Planets held"><li aria-hidden="true">"Planets"</li>{names}</ul>
     }
 }
 
