@@ -125,9 +125,9 @@ async fn for_member(
         (Method::Delete, ["invites", id]) => {
             invite::cancel(database, Some(member.campaign_id()), id).await
         }
-        (Method::Put, ["next-game"]) => game::plan(request, database, member).await,
-        (Method::Delete, ["next-game"]) => game::call_off(database, member).await,
-        (Method::Put, ["next-game", id, "mission"]) => {
+        (Method::Put, ["next-games"]) => game::plan(request, database, member).await,
+        (Method::Delete, ["next-games", id]) => game::call_off(database, member, id).await,
+        (Method::Put, ["next-games", id, "mission"]) => {
             library::choose(request, database, member, id).await
         }
         (Method::Post, ["battles"]) => game::report(request, database, member).await,
@@ -151,7 +151,6 @@ async fn for_member(
             team::edit_operative(request, database, member, id).await
         }
         (Method::Delete, ["operatives", id]) => team::remove_operative(database, member, id).await,
-        (Method::Get, ["map"]) => campaign::map(database, member).await,
         (Method::Get, ["galaxy"]) => galaxy::list(database, member).await,
         (Method::Post, ["galaxy"]) => galaxy::add(request, database, member).await,
         (Method::Delete, ["galaxy", number]) => galaxy::take_back(database, member, number).await,

@@ -4,8 +4,8 @@
 use crate::api::{self, Library, Problem};
 use crate::board::{Board, BuildBoard, Piece, inches};
 use crate::campaign::{Open, STORIES};
+use crate::components::count;
 use crate::components::{Icon, Load, NEXT, Screen, Sending};
-use crate::planets::count;
 use crate::terrain::{Changes, RemoveFrom};
 use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
@@ -289,8 +289,8 @@ fn About(loaded: Loaded, way: Way) -> impl IntoView {
     };
     // The game may have been played or called off by now.
     let game = campaign.and_then(|campaign| {
-        let game = campaign.next_game?;
-        (Some(&game.id) == way.game.as_ref()).then_some(game)
+        let mut games = campaign.next_games.into_iter();
+        games.find(|game| Some(&game.id) == way.game.as_ref())
     });
     let is_playing = game.is_some();
     let attach = game.map(|game| {

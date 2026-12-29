@@ -1,8 +1,9 @@
-//! The Kill Team game that a campaign plays next.
+//! The Kill Team games that players fight next.
 
 use crate::api;
 use crate::campaign::Open;
-use crate::components::{Emblem, Sending};
+use crate::components::Sending;
+use crate::galaxy::{self, Flag, PlaceField};
 use crate::missions::MissionOf;
 use crate::play::mine_in;
 use leptos::ev::SubmitEvent;
@@ -11,31 +12,21 @@ use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_query_map};
 use shared::{CampaignDetails, GamePlan, NextGame, User};
 
-/// One side of a game: a kill team, or only a faction if the game is from before there were teams.
+/// One side of a game.
 pub struct Side {
+    /// The name of the kill team.
     pub name: String,
-    /// As an `Emblem` takes it.
-    pub emblem: Option<(usize, String)>,
-    /// Its page.
+    /// The ID of the player who leads it in this game.
+    pub player: String,
+    /// The page of the kill team.
     pub address: String,
 }
 
-pub fn side(open: Open, faction: &str, team: Option<&str>) -> Side {
-    let found = open.faction(faction);
-    let emblem = found
-        .as_ref()
-        .map(|(index, faction)| (*index, faction.colour.clone()));
-    match team.and_then(|id| open.team(id)) {
-        Some(team) => Side {
-            name: team.name,
-            emblem,
-            address: open.address(&format!("/teams/{}", team.id)),
-        },
-        None => Side {
-            name: found.map(|(_, faction)| faction.name).unwrap_or_default(),
-            emblem,
-            address: open.address(&format!("/factions/{faction}")),
-        },
+pub fn side(open: Open, player: &str, team: &str) -> Side {
+    Side {
+        name: open.team(team).map(|team| team.name).unwrap_or_default(),
+        player: player.to_owned(),
+        address: open.address(&format!("/teams/{team}")),
     }
 }
 
@@ -45,18 +36,23 @@ pub fn sides(open: Open, game: &NextGame) -> String {
     format!("{one} against {other}")
 }
 
-pub fn fighters(open: Open, game: &NextGame) -> [Side; 2] {
+fn fighters(open: Open, game: &NextGame) -> [Side; 2] {
     [
-        side(open, &game.side_a_id, game.team_a_id.as_deref()),
-        side(open, &game.side_b_id, game.team_b_id.as_deref()),
+        side(open, &game.player_a_id, &game.team_a_id),
+        side(open, &game.player_b_id, &game.team_b_id),
     ]
 }
 
-/// Whether the campaign has what a game needs.
+/// Whether the campaign has what a game needs: kill teams of two players.
 pub fn can_play(open: Open) -> bool {
-    open.teams.with(|teams| teams.len() >= 2)
-        && open.map.with_untracked(|map| !map.planets.is_empty())
+    open.teams.with(|teams| {
+        let first = teams.first();
+        first.is_some_and(|first| teams.iter().any(|team| team.owner_id != first.owner_id))
+    })
 }
+
+pub const NEEDED: &str =
+    "A game is between kill teams of two players. Add yours, and invite a friend who adds theirs.";
 
 /// Instead of a form about a game, while there is nobody to play it.
 #[component]
@@ -65,25 +61,48 @@ pub fn NobodyToPlay(title: &'static str) -> impl IntoView {
     view! {
         <article>
             <h1>{title}</h1>
-            <p class="lead">"A game is between two kill teams. Add them first."</p>
-            <div class="doit"><A href=open.address("/edit-team") attr:class="button main">"Add a kill team"</A></div>
+            <p class="lead">{NEEDED}</p>
+            <div class="doit">
+                <A href=open.address("/edit-team") attr:class="button main">"Add a kill team"</A>
+                <A href=open.address("/players") attr:class="button quiet">"Invite a friend"</A>
+            </div>
         </article>
     }
 }
 
-/// The teams that a form about a game starts with: the player's own, and the other one if there is
-/// no choice. Where nothing is clear, the player chooses.
+/// The teams that a form about a game starts with: the player's own, and that of another player if
+/// there is no choice. Where nothing is clear, the player chooses.
 pub fn likely_teams(open: Open) -> (String, String) {
     let me = expect_context::<User>().id;
     let teams = open.teams.get_untracked();
-    let mine = teams.iter().find(|team| team.owner_id == me);
-    let mine = mine.map(|team| team.id.clone()).unwrap_or_default();
-    let mut others = teams.into_iter().filter(|team| team.id != mine);
-    let other = match (others.next(), others.next()) {
-        (Some(only), None) => only.id,
-        _ => String::new(),
+    let (mine, others): (Vec<_>, Vec<_>) = teams.into_iter().partition(|team| team.owner_id == me);
+    let mine = mine.into_iter().next();
+    let mut others = others.into_iter();
+    let other = others.next().filter(|_| others.next().is_none());
+    let id = |team: Option<shared::Team>| team.map(|team| team.id).unwrap_or_default();
+    (id(mine), id(other))
+}
+
+/// The players who lead two teams, if both are chosen.
+pub fn players(
+    open: Open,
+    one: RwSignal<String>,
+    other: RwSignal<String>,
+) -> Option<[galaxy::Side; 2]> {
+    let side = |id: String| {
+        let player = open.team(&id)?.owner_id;
+        Some(galaxy::Side { player, team: id })
     };
-    (mine, other)
+    Some([side(one.get())?, side(other.get())?])
+}
+
+/// The game that two players fight next.
+pub fn planned(open: Open, players: [&str; 2]) -> Option<NextGame> {
+    open.next_games.with(|games| {
+        let mut games = games.iter();
+        let found = games.find(|game| players.iter().all(|player| game.has_player(player)));
+        found.cloned()
+    })
 }
 
 /// Whether both sides are chosen, and not the same.
@@ -98,7 +117,8 @@ pub fn Sides(one: RwSignal<String>, other: RwSignal<String>) -> impl IntoView {
     let teams = open.teams.get_untracked();
     let field = |id: &'static str, label: &'static str, value: RwSignal<String>| {
         let teams = teams.iter().map(|team| {
-            view! { <option value=team.id.clone()>{team.name.clone()}</option> }
+            let name = format!("{}, led by {}", team.name, open.player(&team.owner_id));
+            view! { <option value=team.id.clone()>{name}</option> }
         });
         view! {
             <div class="field">
@@ -110,92 +130,142 @@ pub fn Sides(one: RwSignal<String>, other: RwSignal<String>) -> impl IntoView {
             </div>
         }
     };
-    let same = move || one.with(|one| !one.is_empty() && other.with(|other| one == other));
     view! {
         {field("one", "One side", one)}
         {field("other", "The other side", other)}
-        {move || same().then(|| view! { <p class="wrong" role="alert">"Choose two different kill teams."</p> })}
     }
 }
 
-/// The next game at the top of the overview.
+/// A next game with what players can do about it.
 #[component]
-pub fn Next(game: NextGame) -> impl IntoView {
+pub fn Next(
+    game: NextGame,
+    /// Whether the page is about something else, such as the planet.
+    #[prop(optional)]
+    small: bool,
+) -> impl IntoView {
     let open = expect_context::<Open>();
-    let planet = open.planet_name(&game.planet_id);
-    let factions = [&game.side_a_id, &game.side_b_id].map(|id| open.faction(id));
-    let mut factions = factions
-        .map(|found| found.map(|(_, faction)| faction.name))
-        .into_iter();
     let rows = fighters(open, &game).map(|side| {
-        // Only a side without a team already has the name of its faction.
-        let faction = factions.next().flatten().filter(|name| name != &side.name);
+        let led = format!("Led by {}", open.player(&side.player));
         view! {
             <li>
                 <A href=side.address attr:class="row">
-                    <Emblem of=side.emblem />
-                    <span><b>{side.name}</b>{faction.map(|name| view! { <small>{format!("For {name}")}</small> })}</span>
+                    <Flag of=side.player />
+                    <span><b>{side.name}</b><small>{led}</small></span>
                 </A>
             </li>
         }
     });
     // Before the game, playing it comes first.
-    let plays = mine_in(open, &game).is_some();
-    let record = if plays { "button quiet" } else { "button main" };
+    let mine = mine_in(open, &game);
+    let play = mine.as_ref().map(|team| {
+        let address = open.address(&format!("/play?team={}", team.id));
+        view! { <A href=address attr:class="button main">"Play this game"</A> }
+    });
+    let record = if mine.is_some() {
+        "button quiet"
+    } else {
+        "button main"
+    };
+    let change = mine.is_some().then(|| {
+        let address = open.address(&format!("/next-game?next={}", game.id));
+        view! { <A href=address attr:class="button quiet">"Change the plan"</A> }
+    });
     let form = Sending::default();
+    let id = game.id.clone();
     let call_off = move |_| {
+        let (id, gone) = (id.clone(), id.clone());
         form.send(
-            async move { api::call_off_game(&open.id()).await },
-            move |()| open.details.update(|details| details.next_game = None),
+            async move { api::call_off_game(&open.id(), &id).await },
+            move |()| {
+                open.details
+                    .update(|details| details.next_games.retain(|game| game.id != gone));
+            },
         );
     };
     view! {
-        <p class="kind">
-            "Next game, at "
-            <A href=open.address(&format!("/planets/{}", game.planet_id))>{planet}</A>
-        </p>
-        <h1>{sides(open, &game)}</h1>
+        {match small {
+            true => view! { <h2>{format!("Next game: {}", sides(open, &game))}</h2> }.into_any(),
+            false => view! {
+                <p class="kind"><span>"Next game, at "{galaxy::link(open, &game.place)}</span></p>
+                <h1>{sides(open, &game)}</h1>
+            }
+            .into_any(),
+        }}
         <ul class="fighters">{rows.collect_view()}</ul>
         <MissionOf game=game.id.clone() mission=game.mission_id.clone() />
         {form.problem()}
         <div class="doit">
-            {plays.then(|| view! { <A href=open.address("/play") attr:class="button main">"Play this game"</A> })}
-            <A href=open.address("/record") attr:class=record>"Record the result"</A>
-            <A href=open.address("/next-game") attr:class="button quiet">"Change the plan"</A>
+            {play}
+            <A href=open.address(&format!("/record?next={}", game.id)) attr:class=record>"Record the result"</A>
+            {change}
             <button type="button" class="quiet" on:click=call_off disabled=form.busy>"Call it off"</button>
         </div>
     }
 }
 
-/// Where the next game is, and who fights.
+/// A next game in a list.
+pub fn row(open: Open, game: &NextGame) -> impl IntoView + use<> {
+    let about = format!("At {}", galaxy::name(open, &game.place));
+    let (address, sides) = (
+        open.address(&format!("/galaxy/{}", game.place)),
+        sides(open, game),
+    );
+    view! {
+        <li>
+            <A href=address attr:class="row">
+                <span><b>{sides}</b><small>{about}</small></span>
+            </A>
+        </li>
+    }
+}
+
+/// Where two players fight next, and with which teams.
 #[component]
 pub fn Plan() -> impl IntoView {
     let open = expect_context::<Open>();
     Effect::new(move |_| open.set_title("Next game"));
-    let map = open.map.get_untracked();
     if !untrack(|| can_play(open)) {
         return view! { <NobodyToPlay title="Next game" /> }.into_any();
     }
-    let before = open
-        .details
-        .with_untracked(|details| details.next_game.clone());
-    // The page of a planet leads here with the planet in the address.
-    let asked = use_query_map().with_untracked(|query| query.get("planet"));
-    let asked = asked.filter(|id| map.planets.iter().any(|planet| &planet.id == id));
-    let (planned, one, other) = match before {
-        Some(game) => (
-            Some(game.planet_id),
-            game.team_a_id.unwrap_or_default(),
-            game.team_b_id.unwrap_or_default(),
-        ),
+    // The page of a planet leads here with the planet in the address, and a plan with its ID.
+    let query = use_query_map().get_untracked();
+    let before = query.get("next").and_then(|id| {
+        let games = open.next_games.get_untracked();
+        games.into_iter().find(|game| game.id == id)
+    });
+    let (place, one, other) = match before {
+        Some(game) => (game.place, game.team_a_id, game.team_b_id),
         None => {
             let (one, other) = likely_teams(open);
-            (None, one, other)
+            (query.get("place").unwrap_or_default(), one, other)
         }
     };
-    let planet = asked.or(planned);
-    let planet = RwSignal::new(planet.unwrap_or_else(|| map.planets[0].id.clone()));
-    let (one, other) = (RwSignal::new(one), RwSignal::new(other));
+    let (place, one, other) = (
+        RwSignal::new(place),
+        RwSignal::new(one),
+        RwSignal::new(other),
+    );
+    let me = StoredValue::new(expect_context::<User>().id);
+    // The rules say it before the player sends anything.
+    let refused = Memo::new(move |_| {
+        let place = place.with(|place| place.parse().ok())?;
+        let sides = players(open, one, other)?;
+        let players = sides.each_ref().map(|side| side.player.as_str());
+        me.with_value(|me| {
+            let war = open.galaxy.war;
+            war.with(|war| war.can_plan(me, place, players).err())
+        })
+    });
+    let replaces = move || {
+        let sides = players(open, one, other)?;
+        let [one, other] = sides.each_ref().map(|side| side.player.as_str());
+        let game = planned(open, [one, other]).filter(|_| one != other)?;
+        let at = galaxy::name(open, &game.place);
+        Some(
+            view! { <p class="hint">{format!("These two players plan to fight at {at}. This takes its place.")}</p> },
+        )
+    };
 
     let form = Sending::default();
     let navigate = use_navigate();
@@ -203,7 +273,7 @@ pub fn Plan() -> impl IntoView {
         event.prevent_default();
         let navigate = navigate.clone();
         let plan = GamePlan {
-            planet_id: planet.get_untracked(),
+            place: place.get_untracked(),
             team_a_id: one.get_untracked(),
             team_b_id: other.get_untracked(),
         };
@@ -217,22 +287,20 @@ pub fn Plan() -> impl IntoView {
             navigate(&open.address(""), Default::default());
         });
     };
-    let planets = map.planets.iter().map(|planet| {
-        view! { <option value=planet.id.clone()>{planet.name.clone()}</option> }
-    });
-    let planets = planets.collect_view();
+    let ready = move || {
+        are_two(one, other) && !place.with(String::is_empty) && refused.with(Option::is_none)
+    };
     view! {
         <article>
             <h1>"Next game"</h1>
-            <p class="lead">"Where do you fight, and who against whom? You play it on the tabletop. Here, everyone sees it coming."</p>
+            <p class="lead">"Where do you fight, and with which kill teams? You play it on the tabletop. Here, everyone sees it coming."</p>
             <form on:submit=save>
-                <div class="field">
-                    <label for="planet">"Planet"</label>
-                    <select id="planet" bind:value=planet>{planets}</select>
-                </div>
+                <PlaceField place />
                 <Sides one other />
+                {replaces}
+                {move || refused.get().map(|why| view! { <p class="wrong" role="alert">{why}</p> })}
                 {form.problem()}
-                <button type="submit" class="main" disabled=move || form.busy.get() || !are_two(one, other)>"Plan this game"</button>
+                <button type="submit" class="main" disabled=move || form.busy.get() || !ready()>"Plan this game"</button>
             </form>
         </article>
     }

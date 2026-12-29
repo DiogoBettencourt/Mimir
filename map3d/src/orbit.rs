@@ -97,10 +97,10 @@ impl Orbit {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene::{bodies, tests::starter};
+    use crate::scene::tests::sample;
 
     fn orbits() -> Vec<(Orbit, f32)> {
-        let bodies = bodies(starter(), 0).into_iter();
+        let bodies = sample().into_iter();
         bodies.map(|body| (body.orbit, body.radius)).collect()
     }
 
@@ -114,8 +114,8 @@ mod tests {
     }
 
     #[test]
-    fn a_planet_starts_where_the_campaign_puts_it() {
-        for planet in starter().planets {
+    fn a_planet_starts_where_its_system_puts_it() {
+        for planet in sample().into_iter().map(|body| body.planet) {
             let start = Vec3::new(planet.x, planet.y, planet.z);
             let orbit = Orbit::through(start);
             assert!(place(&orbit, 0.0).distance(start) < 0.01);

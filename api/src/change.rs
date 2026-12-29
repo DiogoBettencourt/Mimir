@@ -5,6 +5,7 @@
 
 use crate::access::Member;
 use crate::error::{self, Result};
+use crate::galaxy;
 use crate::{now, secret};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -18,10 +19,6 @@ const PAGE: usize = 50;
 /// When a record was last changed. It changes along with everything else, so it does not count as
 /// a change of its own.
 const UPDATED_AT: &str = "updated_at";
-
-/// Who holds a planet: the faction, and the kill team that took it for the faction.
-const HOLDER: &str = "controller_id";
-const HOLDING_TEAM: &str = "holding_team_id";
 
 /// A row of a table, by column.
 pub type Row = Map<String, Value>;
@@ -62,12 +59,10 @@ fn table(kind: ChangeKind) -> &'static str {
     match kind {
         ChangeKind::Campaign => "campaigns",
         ChangeKind::Faction => "factions",
-        ChangeKind::System => "systems",
-        ChangeKind::Planet => "planets",
-        ChangeKind::Route => "routes",
         ChangeKind::LoreEntry => "lore_entries",
         ChangeKind::NextGame => "next_games",
         ChangeKind::Battle => "battles",
+        ChangeKind::Deed => "galaxy_entries",
         ChangeKind::Team => "teams",
         ChangeKind::Operative => "operatives",
     }
@@ -121,20 +116,11 @@ pub async fn row(
     id: &str,
 ) -> Result<Option<Row>> {
     let campaign = member.campaign_id();
-    let (condition, values): (&str, Vec<JsValue>) = match kind {
-        ChangeKind::Campaign => ("id = ? AND id = ?", vec![campaign.into(), id.into()]),
-        ChangeKind::Route => {
-            let (a, b) = id.split_once('.').ok_or_else(error::not_found)?;
-            (
-                "campaign_id = ? AND system_a_id = ? AND system_b_id = ?",
-                vec![campaign.into(), a.into(), b.into()],
-            )
-        }
-        _ => (
-            "campaign_id = ? AND id = ?",
-            vec![campaign.into(), id.into()],
-        ),
+    let condition = match kind {
+        ChangeKind::Campaign => "id = ? AND id = ?",
+        _ => "campaign_id = ? AND id = ?",
     };
+    let values = [campaign.into(), id.into()];
     let sql = format!("SELECT * FROM {} WHERE {condition}", table(kind));
     Ok(database
         .prepare(sql)
@@ -187,6 +173,9 @@ pub async fn apply(database: &D1Database, member: &Member, mut steps: Vec<Step>)
             has_not_fought(database, member, &step.id).await?;
         }
     }
+    let in_galaxy = steps.iter().filter(|step| step.kind == ChangeKind::Deed);
+    let in_galaxy = in_galaxy.map(|step| (step.old.as_ref(), step.new.as_ref()));
+    let last_deed = galaxy::check(database, member, in_galaxy.collect()).await?;
     let now = now();
     let together = match steps.len() {
         1 => JsValue::NULL,
@@ -218,6 +207,10 @@ pub async fn apply(database: &D1Database, member: &Member, mut steps: Vec<Step>)
                 all_old_values.push(Value::Object(old.clone()).to_string().into());
             }
         }
+    }
+    if let Some(state) = last_deed {
+        conditions.push(galaxy::UNCHANGED.to_owned());
+        all_old_values.extend([member.campaign_id().into(), state.into()]);
     }
     let condition = match conditions.is_empty() {
         true => String::new(),
@@ -440,14 +433,6 @@ fn undone(
         {
             None
         }
-        // A team holds a planet for its faction, so neither goes back without the other.
-        (Some(old), Some(new), Some(current))
-            if kind == ChangeKind::Planet
-                && !same(old.get(HOLDER), new.get(HOLDER))
-                && !same(new.get(HOLDING_TEAM), current.get(HOLDING_TEAM)) =>
-        {
-            None
-        }
         (Some(old), Some(new), Some(mut current)) => {
             for name in differences(&old, &new) {
                 if !same(current.get(&name), new.get(&name)) {
@@ -574,16 +559,16 @@ mod tests {
         let current = row(json!({ "name": "Reach", "x": 5, "updated_at": 3 }));
         let expected = row(json!({ "name": "Gate", "x": 5, "updated_at": 3 }));
         assert_eq!(
-            undone(ChangeKind::System, old.clone(), new.clone(), current),
+            undone(ChangeKind::Faction, old.clone(), new.clone(), current),
             Some(expected)
         );
 
         let again = row(json!({ "name": "Rim", "x": 1, "updated_at": 3 }));
         assert_eq!(
-            undone(ChangeKind::System, old.clone(), new.clone(), again),
+            undone(ChangeKind::Faction, old.clone(), new.clone(), again),
             None
         );
-        assert_eq!(undone(ChangeKind::System, old, new, None), None);
+        assert_eq!(undone(ChangeKind::Faction, old, new, None), None);
     }
 
     #[test]
@@ -591,32 +576,19 @@ mod tests {
         let thing = row(json!({ "name": "Gate" }));
         let other = row(json!({ "name": "Reach" }));
         assert_eq!(
-            undone(ChangeKind::System, None, thing.clone(), thing.clone()),
+            undone(ChangeKind::Faction, None, thing.clone(), thing.clone()),
             Some(None)
         );
         assert_eq!(
-            undone(ChangeKind::System, None, thing.clone(), other.clone()),
+            undone(ChangeKind::Faction, None, thing.clone(), other.clone()),
             None
         );
-        assert_eq!(undone(ChangeKind::System, None, thing.clone(), None), None);
+        assert_eq!(undone(ChangeKind::Faction, None, thing.clone(), None), None);
         assert_eq!(
-            undone(ChangeKind::System, thing.clone(), None, None),
+            undone(ChangeKind::Faction, thing.clone(), None, None),
             Some(thing.clone())
         );
-        assert_eq!(undone(ChangeKind::System, thing, None, other), None);
-    }
-
-    #[test]
-    fn a_planet_goes_back_to_a_faction_only_with_its_team() {
-        // From before there were teams.
-        let old = row(json!({ "controller_id": "one" }));
-        let new = row(json!({ "controller_id": "other" }));
-        let undo = |current| undone(ChangeKind::Planet, old.clone(), new.clone(), current);
-        let held = |faction: &str, team: Option<&str>| {
-            row(json!({ "controller_id": faction, "holding_team_id": team }))
-        };
-        assert_eq!(undo(held("other", None)), Some(held("one", None)));
-        assert_eq!(undo(held("other", Some("team"))), None);
+        assert_eq!(undone(ChangeKind::Faction, thing, None, other), None);
     }
 
     #[test]

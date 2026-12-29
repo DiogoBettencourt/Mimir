@@ -32,7 +32,7 @@ Out of scope:
 | Images | Cloudflare R2 |
 | Sign-in | Discord OAuth |
 
-The repository is a Cargo workspace with four crates: `shared` (types and rules), `web`, `map3d` and `api`.
+The repository is a Cargo workspace with five crates: `shared` (types and rules), `web`, `map3d` (the planets of a system), `galaxy` (the stars and who holds what) and `api`.
 
 Free-tier limits to design around:
 
@@ -55,16 +55,16 @@ The most important come first.
 ### Battles
 
 - Battles are Kill Team games, played on the tabletop. Afterwards, a player reports the planet, the teams, who won and what happened, on a phone at the table if they like.
-- Once another player confirms the report, it appears in the chronicle and on the pages of the planet, the teams and the operatives. If the winner took the planet, the map changes too.
+- Once another player confirms the report, it appears in the chronicle and on the pages of the planet, the teams and the operatives, and it counts in the [galaxy](#galaxy). Whether the winner takes the planet follows from the rules there.
 - Any player except the one who reported it can confirm a result, also someone who did not play. Nobody has to answer: until then the report waits, and changes nothing.
 - If a report is wrong, any player corrects or removes it. A correction is the word of the player who made it, so someone else has to confirm it. A confirmation can be taken back, which gives the planet back to who held it, unless a later game changed that again.
 - Battles can be reported at any time and in any number. The app does not say whose turn it is.
-- Players can plan the next game: a planet and two kill teams, without a date. It leads the campaign's overview, and on the map two fleets fight over the planet until the plan changes, is called off, or a game on that planet is reported.
+- Two players can plan their next game: a planet and two kill teams, without a date. It leads the campaign's overview, and two fleets fight over the planet until the plan changes, is called off, or these two players report a game.
 
 ### Teams
 
-- A team belongs to a player and fights for a faction. Two teams can fight for the same one, also against each other.
-- A team that takes a planet holds it for its faction.
+- A team belongs to a player and fights for a faction, which is only part of its story. Two teams can fight for the same one, also against each other.
+- A team that takes a planet stays there as its garrison. The planet belongs to the player.
 - A player can add a link to the KTDash roster when adding or editing a team, as a cross-reference. It is optional, and Mimir copies nothing from KTDash.
 - Each operative has a history: battles, kills, scars, nicknames and rivalries. A battle report can say who fought and what became of them. The fallen appear on a memorial.
 
@@ -83,7 +83,7 @@ The most important come first.
 ### Map
 
 - The place where the games happen: choosing a planet opens its battles and its story.
-- Planets coloured by the faction that holds them. Their pages also name the kill team that took them. A new campaign has one star system with many planets, enough for 4 players. Several systems, joined by warp routes, come with the [galaxy](#galaxy).
+- The map of a campaign is the [galaxy](#galaxy). Every player has a colour, which marks the planets and systems that they hold.
 - Each planet has lore and the history of its battles and rulers.
 - A replay slider shows past borders.
 
@@ -106,13 +106,11 @@ The lore gives the games a reason and remembers their results.
 ### Planet and system builder
 
 - Players design planets without code: name, type, look and size, with a 3D preview.
-- They put planets together into a star system, and choose who holds each one at the start.
-- For now, a campaign has one system.
-- In the [galaxy](#galaxy), every system has planets already. Players change them instead of starting from nothing, and only the holder of a planet or system can.
+- Every system has planets already. Players change them instead of starting from nothing, and only the holder of a planet or system can.
 
 ### Galaxy
 
-The long-term goal, after everything above works for one system.
+Every campaign has a galaxy of its own, with the same stars.
 
 - The galaxy has its full size, about 400 billion star systems, and every one can be fought over. They are made from a seed, and only what players do is stored.
 - Players hold planets and systems, with whichever of their kill teams took them, and write stories about both.
@@ -120,12 +118,13 @@ The long-term goal, after everything above works for one system.
 - Planets are won in games on the tabletop, not with moves in the app.
 - A campaign can have a setting: a file with zones, a rift and famous systems. Mimir comes with one of its own.
 - An idea to try: players travel by warp, so that they cannot fight anywhere at any time. A campaign can turn it off.
+- The app works without 3D too: lists and the search lead to every place.
 
-A [proof of concept](../galaxy/README.md) has all of this. Its [rules](../galaxy/README.md#rules) are a proposal, and the map of a campaign still belongs to factions.
+The [rules](../galaxy/README.md#rules) are a first version to play with.
 
 ### Campaign builder
 
-- Players create a campaign without code: its name, map, planets, factions and opening story.
+- Players create a campaign without code: its name, setting, factions and opening story.
 
 ### Mission builder
 
@@ -142,7 +141,7 @@ A [proof of concept](../galaxy/README.md) has all of this. Its [rules](../galaxy
 
 ### Look and feel
 
-- An atlas in near-black and off-white, with the map next to every page, and on a phone in a section of its own. [`web`](../web/README.md#rules-for-this-crate) has its rules. Sound that can be muted is an idea for later.
+- An atlas in near-black and off-white, with the galaxy next to every page. On a phone, it is over the pages about places and games. [`web`](../web/README.md#rules-for-this-crate) has its rules. Sound that can be muted is an idea for later.
 - Readable and usable on a phone first.
 
 ## To be decided
@@ -168,10 +167,10 @@ Sign-in, galaxy map, system view, planet page, codex, chronicle, team, operative
 
 ## 3D map
 
-- Orbit, zoom and click controls, with faction colours and warp routes.
+- Orbit, zoom and click controls, with player colours.
 - Planets are generated in the browser from a seed and a type: hive, death, ice, desert or forge.
 - Noise-based terrain, atmosphere and clouds, plus effects for storms and battle scars.
-- A plain 2D map is the fallback for weak devices.
+- Weak devices get lists of places and the search instead.
 
 ## Quality targets
 

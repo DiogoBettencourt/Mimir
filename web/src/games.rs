@@ -2,9 +2,9 @@
 
 use crate::api;
 use crate::campaign::Open;
-use crate::components::{Emblem, Sending};
-use crate::game::{NobodyToPlay, Side, Sides, are_two, can_play, likely_teams, side};
-use crate::planets::count;
+use crate::components::{Sending, count};
+use crate::galaxy::{self, Flag, PlaceField};
+use crate::game::{NobodyToPlay, Sides, are_two, can_play, likely_teams, planned, players, side};
 use crate::teams::full_name;
 use js_sys::{Date, Reflect};
 use leptos::ev::SubmitEvent;
@@ -18,25 +18,13 @@ const LATEST: usize = 5;
 
 /// How a game ended, such as `The Lamplighters beat Ninth Cog`.
 pub fn result(open: Open, battle: &Battle) -> String {
-    let [one, other] = fought(open, battle).map(|side| side.name);
+    let one = side(open, &battle.player_a_id, &battle.team_a_id).name;
+    let other = side(open, &battle.player_b_id, &battle.team_b_id).name;
     match battle.outcome {
         Outcome::SideA => format!("{one} beat {other}"),
         Outcome::SideB => format!("{other} beat {one}"),
         Outcome::Draw => format!("{one} and {other} drew"),
     }
-}
-
-fn fought(open: Open, battle: &Battle) -> [Side; 2] {
-    [
-        side(open, &battle.side_a_id, battle.team_a_id.as_deref()),
-        side(open, &battle.side_b_id, battle.team_b_id.as_deref()),
-    ]
-}
-
-/// The emblem of the winner, as an `Emblem` takes it.
-pub fn winner(open: Open, battle: &Battle) -> Option<(usize, String)> {
-    let (winner, _) = battle.winner_and_loser()?;
-    side(open, winner, None).emblem
 }
 
 /// A day, such as `28 December 2026`.
@@ -50,16 +38,15 @@ pub fn day(time: i64) -> String {
     date.to_locale_date_string("en-GB", &options).into()
 }
 
-/// Where and when a game was, or who reported it if nobody has confirmed it.
+/// Where and when a game was and what it changed, or who reported it if nobody has confirmed it.
 pub fn about(open: Open, battle: &Battle) -> String {
-    let planet = open.planet_name(&battle.planet_id);
-    match battle.is_confirmed() {
-        true => format!("At {planet}, {}", day(battle.reported_at)),
-        false => {
-            let reporter = open.player(&battle.reported_by_id);
-            format!("At {planet}, reported by {reporter}")
-        }
+    let planet = galaxy::name(open, &battle.place);
+    if !battle.is_confirmed() {
+        let reporter = open.player(&battle.reported_by_id);
+        return format!("At {planet}, reported by {reporter}");
     }
+    let taken = galaxy::taken(open, &battle.id).unwrap_or_default();
+    format!("At {planet}, {}{taken}", day(battle.reported_at))
 }
 
 /// A game in a list, also with what one of its fighters did, if that is what the list is about.
@@ -69,11 +56,11 @@ fn row(open: Open, battle: &Battle, did: Option<String>) -> impl IntoView + use<
         Some(did) => format!("{about}. {did}"),
         None => about,
     };
-    let (emblem, title) = (winner(open, battle), result(open, battle));
+    let (winner, title) = (battle.winner().map(str::to_owned), result(open, battle));
     view! {
         <li>
             <A href=open.address(&format!("/games/{}", battle.id)) attr:class="row">
-                <Emblem of=emblem />
+                <Flag of=winner />
                 <span><b>{title}</b><small>{about}</small></span>
             </A>
         </li>
@@ -118,7 +105,10 @@ fn fighters(open: Open, battle: &Battle) -> Option<AnyView> {
         let mut operatives = operatives.iter();
         let one = operatives.find(|one| one.id == fighter.operative_id)?;
         let team = open.team(&one.team_id)?;
-        let emblem = side(open, &team.faction_id, None).emblem;
+        let player = match battle.team_a_id == team.id {
+            true => battle.player_a_id.clone(),
+            false => battle.player_b_id.clone(),
+        };
         let address = open.address(&format!("/operatives/{}", one.id));
         let name = full_name(one);
         let did = match fighter.scar.is_empty() {
@@ -128,7 +118,7 @@ fn fighters(open: Open, battle: &Battle) -> Option<AnyView> {
         Some(view! {
             <li>
                 <A href=address attr:class="row">
-                    <Emblem of=emblem />
+                    <Flag of=player />
                     <span><b>{name}</b><small>{did}</small></span>
                 </A>
             </li>
@@ -188,7 +178,7 @@ pub fn Timeline() -> impl IntoView {
         let mut games: Vec<_> = games.take(LATEST).collect();
         games.reverse();
         let games = games.into_iter().map(|battle| {
-            let colour = winner(open, battle).map(|(_, colour)| colour);
+            let colour = battle.winner().map(|player| galaxy::colour(open, player));
             let address = open.address(&format!("/games/{}", battle.id));
             let (id, title) = (battle.id.clone(), result(open, battle));
             let here = move || current.with(|current| current.as_ref() == Some(&id));
@@ -204,9 +194,10 @@ pub fn Timeline() -> impl IntoView {
         if games.is_empty() {
             return None;
         }
-        let next = open.next_game.get().map(|game| {
-            let planet = open.planet_name(&game.planet_id);
-            view! { <li class="next"><A href=open.address("") exact=true>{format!("Next: {planet}")}</A></li> }
+        let next = open.next_games.get().into_iter().next().map(|game| {
+            let planet = galaxy::name(open, &game.place);
+            let address = open.address(&format!("/galaxy/{}", game.place));
+            view! { <li class="next"><A href=address>{format!("Next: {planet}")}</A></li> }
         });
         Some(view! {
             <section class="time" aria-label="The war so far">
@@ -249,29 +240,13 @@ fn Report(battle: Battle) -> impl IntoView {
     let title = result(open, &battle);
     let tab = title.clone();
     Effect::new(move |_| open.set_title(&tab));
-    let planet = open.planet_name(&battle.planet_id);
-    let changed = match &battle.new_holder_id {
-        Some(faction) => {
-            let winner = side(open, faction, battle.winning_team()).name;
-            let takes = if battle.is_confirmed() {
-                "took"
-            } else {
-                "takes"
-            };
-            let faction = side(open, faction, None).name;
-            match winner == faction {
-                true => format!("{winner} {takes} {planet}."),
-                false => format!("{winner} {takes} {planet} for {faction}."),
-            }
-        }
-        None => format!("{planet} stays with who held it."),
-    };
-    let at = open.address(&format!("/planets/{}", battle.planet_id));
+    let report = StoredValue::new(battle.clone());
+    let changed = move || report.with_value(|battle| galaxy::outcome(open, battle));
     let confirmed_by = battle.confirmed_by_id.as_ref().map(|id| open.player(id));
     let story = battle.story.clone();
     view! {
         <article>
-            <p class="kind"><Emblem of=winner(open, &battle) /><span>"Game at "<A href=at>{planet}</A></span></p>
+            <p class="kind"><Flag of=battle.winner().map(str::to_owned) /><span>"Game at "{galaxy::link(open, &battle.place)}</span></p>
             <h1>{title}</h1>
             {match battle.is_confirmed() {
                 true => ().into_any(),
@@ -384,41 +359,32 @@ pub fn Record() -> impl IntoView {
         None => "Record a game",
     };
     Effect::new(move |_| open.set_title(title));
-    let map = open.map.get_untracked();
     if !untrack(|| can_play(open)) {
         return view! { <NobodyToPlay title /> }.into_any();
     }
 
-    let place = asked("planet").filter(|id| map.planets.iter().any(|planet| &planet.id == id));
-    let plan = open.next_game.get_untracked();
-    let plan = plan.filter(|plan| place.as_ref().is_none_or(|place| place == &plan.planet_id));
-    let (planet, one, other) = match (&before, plan) {
+    let next = asked("next").and_then(|id| {
+        let games = open.next_games.get_untracked();
+        games.into_iter().find(|game| game.id == id)
+    });
+    let (place, one, other) = match (&before, next) {
         (Some(battle), _) => (
-            battle.planet_id.clone(),
-            battle.team_a_id.clone().unwrap_or_default(),
-            battle.team_b_id.clone().unwrap_or_default(),
+            battle.place.clone(),
+            battle.team_a_id.clone(),
+            battle.team_b_id.clone(),
         ),
-        (None, Some(plan)) => (
-            plan.planet_id,
-            plan.team_a_id.unwrap_or_default(),
-            plan.team_b_id.unwrap_or_default(),
-        ),
+        (None, Some(next)) => (next.place, next.team_a_id, next.team_b_id),
         (None, None) => {
             let (one, other) = likely_teams(open);
-            let place = place.unwrap_or_else(|| map.planets[0].id.clone());
-            (place, one, other)
+            (asked("place").unwrap_or_default(), one, other)
         }
     };
-    let (planet, one, other) = (
-        RwSignal::new(planet),
+    let (place, one, other) = (
+        RwSignal::new(place),
         RwSignal::new(one),
         RwSignal::new(other),
     );
     let outcome = RwSignal::new(before.as_ref().map(|battle| battle.outcome));
-    let takes = before
-        .as_ref()
-        .is_none_or(|battle| battle.outcome == Outcome::Draw || battle.new_holder_id.is_some());
-    let takes = RwSignal::new(takes);
     let story = before.as_ref().map(|battle| battle.story.clone());
     let story = RwSignal::new(story.unwrap_or_default());
     let is_new = before.is_none();
@@ -426,16 +392,16 @@ pub fn Record() -> impl IntoView {
     let fought = RwSignal::new(fought.unwrap_or_default());
     // The report that is on the server already. If the campaign does not load after a new one
     // is saved, pressing the button again must not record the game twice.
-    let saved = StoredValue::new(before.map(|battle| battle.id));
+    let saved = StoredValue::new(before.as_ref().map(|battle| battle.id.clone()));
+    let before = StoredValue::new(before);
 
     let report = move || {
         let outcome = outcome.get()?;
         Some(BattleReport {
-            planet_id: planet.get(),
+            place: place.get(),
             team_a_id: one.get(),
             team_b_id: other.get(),
             outcome,
-            takes_planet: outcome != Outcome::Draw && takes.get(),
             story: story.get(),
             // Without those of a team that was chosen before.
             fighters: {
@@ -479,17 +445,10 @@ pub fn Record() -> impl IntoView {
         });
     };
 
-    let planets = map.planets.iter().map(|planet| {
-        view! { <option value=planet.id.clone()>{planet.name.clone()}</option> }
-    });
-    let planets = planets.collect_view();
     // One of the three ways in which a game can end.
     let choice = move |value: Outcome, who: Option<RwSignal<String>>, otherwise: &'static str| {
-        let team = move || {
-            let team = open.team(&who?.get())?;
-            Some(side(open, &team.faction_id, Some(&team.id)))
-        };
-        let emblem = move || team().and_then(|team| team.emblem);
+        let team = move || open.team(&who?.get());
+        let flag = move || team().map(|team| team.owner_id);
         let name = move || match team() {
             Some(team) => team.name,
             None => otherwise.to_owned(),
@@ -500,64 +459,50 @@ pub fn Record() -> impl IntoView {
                     prop:checked=move || outcome.get() == Some(value)
                     on:change=move |_| outcome.set(Some(value))
                 />
-                {move || view! { <Emblem of=emblem() /> }}
+                {move || view! { <Flag of=flag() /> }}
                 <span>{name}</span>
             </label>
         }
     };
-    let holding = move || {
-        let report = report()?;
-        let id = report.planet_id.clone();
-        let (holder, held_by) = open.map.with(|map| {
-            let planet = map.planets.iter().find(|planet| planet.id == id)?;
-            Some((planet.holding_team_id.clone(), open.held_by(planet)))
-        })?;
-        let place = open.planet_name(&id);
-        let asked = BattleReport {
-            takes_planet: report.outcome != Outcome::Draw,
-            ..report
-        };
-        let name = |id: &str| open.team(id).map(|team| team.name);
-        Some(match asked.new_holder(holder.as_deref()).and_then(name) {
-            Some(name) => view! {
-                <label class="choice">
-                    <input type="checkbox" bind:checked=takes />
-                    <span>{format!("{name} now holds {place}")}</span>
-                </label>
-            }
-            .into_any(),
-            None => match held_by {
-                Some(name) => {
-                    view! { <p class="hint">{format!("{place} is still held by {name}.")}</p> }
-                        .into_any()
-                }
-                None => {
-                    view! { <p class="hint">{format!("Nobody holds {place} yet.")}</p> }.into_any()
-                }
-            },
+    // What the rules say about it, before the player sends anything. Players may have travelled on
+    // since a game that is only corrected.
+    let refused = Memo::new(move |_| {
+        let at = place.with(|place| place.parse().ok())?;
+        let sides = players(open, one, other)?;
+        let players = sides.each_ref().map(|side| side.player.as_str());
+        let same = before.with_value(|before| {
+            before.as_ref().is_some_and(|before| {
+                place.with(|place| place == &before.place)
+                    && [before.player_a_id.as_str(), &before.player_b_id] == players
+            })
+        });
+        open.galaxy.war.with(|war| match same {
+            true => war.can_count(at, players).err(),
+            false => war.can_fight(at, players).err(),
         })
-    };
-    // Typing the story does not have to draw this again.
-    let holding = {
-        let shown = Memo::new(move |_| (outcome.get(), planet.get(), one.get(), other.get()));
-        move || {
-            // Only a memo that is read finds out what it depends on.
-            shown.get();
-            untrack(holding)
-        }
-    };
-    let ends = Memo::new(move |_| {
-        let plan = open.next_game.get()?;
-        (is_new && planet.get() == plan.planet_id).then_some(())
     });
+    let changes = move || {
+        let place = place.with(|place| place.parse().ok())?;
+        let sides = players(open, one, other).filter(|_| refused.with(Option::is_none))?;
+        let text = match outcome.get() {
+            Some(outcome) => galaxy::preview(open, place, sides, outcome)?,
+            None => galaxy::stake(open, place),
+        };
+        Some(view! { <p class="hint" role="status">{text}</p> })
+    };
+    let ends = move || {
+        let sides = players(open, one, other).filter(|_| is_new)?;
+        let [one, other] = sides.each_ref().map(|side| side.player.as_str());
+        planned(open, [one, other]).filter(|_| one != other)
+    };
+    let ready = move || {
+        are_two(one, other) && !place.with(String::is_empty) && refused.with(Option::is_none)
+    };
     view! {
         <article>
             <h1>{title}</h1>
             <form on:submit=save>
-                <div class="field">
-                    <label for="planet">"Planet"</label>
-                    <select id="planet" bind:value=planet>{planets}</select>
-                </div>
+                <PlaceField place />
                 <Sides one other />
                 <fieldset>
                     <legend>"Who won?"</legend>
@@ -565,7 +510,8 @@ pub fn Record() -> impl IntoView {
                     {choice(Outcome::SideB, Some(other), "The other side")}
                     {choice(Outcome::Draw, None, "Nobody, it was a draw")}
                 </fieldset>
-                {holding}
+                {changes}
+                {move || refused.get().map(|why| view! { <p class="wrong" role="alert">{why}</p> })}
                 <WhoFought teams=[one, other] fought />
                 <div class="field">
                     <label for="story">"What will everyone remember?"</label>
@@ -573,12 +519,12 @@ pub fn Record() -> impl IntoView {
                     <p class="hint" id="story-hint">"Everyone in the campaign can read it. You can leave it empty."</p>
                 </div>
                 {form.problem()}
-                <button type="submit" class="main" disabled=move || form.busy.get() || !are_two(one, other)>
+                <button type="submit" class="main" disabled=move || form.busy.get() || !ready()>
                     {if is_new { "Record this game" } else { "Save the correction" }}
                 </button>
                 <p class="hint">
                     "It counts once another player confirms it."
-                    {move || ends.get().map(|()| " Recording it ends the plan for the next game.")}
+                    {move || ends().map(|_| " It also ends what these two players had planned.")}
                 </p>
             </form>
         </article>

@@ -1,7 +1,8 @@
 //! The chronicle: the games and the stories of a campaign as one history, and the places in it.
 
 use crate::campaign::{Open, STORIES};
-use crate::components::{Emblem, Icon};
+use crate::components::Icon;
+use crate::galaxy::Flag;
 use crate::games::{self, Waiting};
 use crate::stories;
 use leptos::prelude::*;
@@ -10,12 +11,12 @@ use shared::{Battle, Chapter, LoreSummary, chronicle, last_game};
 
 fn game(open: Open, battle: &Battle) -> AnyView {
     let address = open.address(&format!("/games/{}", battle.id));
-    let (emblem, story) = (games::winner(open, battle), battle.story.clone());
+    let (winner, story) = (battle.winner().map(str::to_owned), battle.story.clone());
     let (title, about) = (games::result(open, battle), games::about(open, battle));
     view! {
         <li>
             <A href=address attr:class="row">
-                <Emblem of=emblem />
+                <Flag of=winner />
                 <span>
                     <b>{title}</b>
                     <small>{about}</small>

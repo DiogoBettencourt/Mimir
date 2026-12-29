@@ -32,20 +32,13 @@ impl PlanetKind {
     }
 }
 
-/// A planet on the map. The same seed and kind always produce the same surface.
+/// A planet as the 3D map draws it. The same seed and kind always produce the same surface.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Planet {
-    pub id: String,
-    pub campaign_id: String,
-    pub system_id: String,
-    /// The faction that controls it, if any.
-    pub controller_id: Option<String>,
-    /// The kill team that took it for that faction, if one did.
-    pub holding_team_id: Option<String>,
     pub name: String,
     pub kind: PlanetKind,
     pub seed: u32,
-    /// Position relative to the star of its system.
+    /// Position relative to its star.
     pub x: f32,
     pub y: f32,
     pub z: f32,

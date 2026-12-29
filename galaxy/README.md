@@ -2,7 +2,7 @@
 
 Mimir's galaxy, written in Rust and compiled to WebAssembly: about 400 billion star systems, and a way to fly from all of them down to one. None of them is stored. Each comes from its address and one seed, and is the same on every device.
 
-> **Status: proof of concept.** [`index.html`](index.html) is a page to try it on.
+> **Status: started.** The galaxy is the map of every campaign in the app, and [`index.html`](index.html) is a page to try it on.
 
 ## How it works
 
@@ -28,7 +28,7 @@ Mimir's galaxy, written in Rust and compiled to WebAssembly: about 400 billion s
 
 **A finger may miss.** A tap on a name means that system. Otherwise, bright systems and those that players know count for more, and if several could be meant, the page asks which one. With a mouse, the system under it shows its name before a click.
 
-**A campaign only keeps what happened.** That is one list: games, changes to planets and systems, jumps, and the choice of a setting. [`war.rs`](src/war.rs) goes through the list and works out who holds what, with the same rules in the app and on the server. Taking something back means removing the last entry. A campaign with 200 games is a few kilobytes, however large the galaxy is.
+**A campaign only keeps what happened.** That is one list: games, changes to planets and systems, jumps, and the choice of a setting. [`war.rs`](src/war.rs) goes through the list and works out who holds what, with the same rules in the app and on the server. A game is in the list once another player has confirmed it. Taking something back removes its entry and counts the rest again. A campaign with 200 games is a few kilobytes, however large the galaxy is.
 
 **A setting lies on top.** It is a file with zones, a rift and systems that have a fixed place and name. See [below](#settings).
 
@@ -59,8 +59,8 @@ These are a first version to play with, and all their numbers are in `RULES`.
 - One win takes a planet that nobody holds. Taking one from another player needs two wins in a row there. A win of the holder starts the count again.
 - Whoever holds more than half of the planets of a system holds the system.
 - Only the holder of a planet changes its name, type, look and size. Only the holder of a system changes its name, its orbits and the number of its planets.
-- The player with fewer planets chooses where to fight.
-- With warp travel, a player can only choose a place in the system they are in. A jump goes up to 10,000 light years. Everyone starts with two jumps, and each game brings both players one more. A campaign can turn this off.
+- Two players plan their next game together, and the one with fewer planets chooses where.
+- With warp travel, a player can only choose a place in the system they are in. If nobody is behind, either of the two has to be there. The other one follows for the game. A jump goes up to 10,000 light years. Everyone starts with two jumps, and each game brings both players one more. A campaign can turn this off.
 
 `cargo run -p galaxy --release --example campaign` plays 2,000 campaigns of half a year, with 65 games each around a home system with five planets:
 

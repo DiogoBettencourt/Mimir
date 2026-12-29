@@ -130,7 +130,7 @@ mod tests {
     use super::*;
     use crate::{
         camera::{Insets, overview},
-        scene::{bodies, tests::starter},
+        scene::tests::sample,
     };
 
     fn placed(size: Vec2, name: Vec2, first: Option<usize>) -> Vec<Option<Vec2>> {
@@ -138,7 +138,7 @@ mod tests {
             size,
             insets: Insets::default(),
         };
-        let bodies = bodies(starter(), 0);
+        let bodies = sample();
         let camera = Camera::new(&overview(&bodies, &screen), &screen);
         let sizes = vec![name; bodies.len()];
         place(&bodies, &sizes, first, &mut Vec::new(), &camera, &screen)
@@ -163,7 +163,7 @@ mod tests {
             size: Vec2::new(390.0, 400.0),
             insets: Insets::default(),
         };
-        let bodies = bodies(starter(), 0);
+        let bodies = sample();
         let mut view = overview(&bodies, &screen);
         view.target = bodies[5].position;
         let name = Vec2::new(90.0, 18.0);
@@ -199,7 +199,7 @@ mod tests {
             size: Vec2::new(390.0, 400.0),
             insets: Insets::default(),
         };
-        let mut bodies = bodies(starter(), 0);
+        let mut bodies = sample();
         let camera = Camera::new(&overview(&bodies, &screen), &screen);
         let sizes = vec![Vec2::new(80.0, 16.0); bodies.len()];
         let (mut sides, mut jumps, mut hidden) = (Vec::new(), 0, 0);

@@ -10,14 +10,13 @@ mod change;
 mod chronicle;
 mod deeds;
 mod error;
+mod faction;
 mod game;
 mod health;
 mod lore;
-mod map;
 mod mission;
 mod planet;
 mod sheet;
-mod starter;
 mod team;
 mod terrain;
 
@@ -31,13 +30,13 @@ pub use change::{Change, ChangeAction, ChangeKind, ChangeSummary};
 pub use chronicle::{Chapter, chronicle, last_game};
 pub use deeds::{Deeds, Fate, Fighter};
 pub use error::{ApiError, ErrorCode};
+pub use faction::{Faction, starter_factions};
 pub use game::{Battle, BattleReport, GamePlan, NextGame, Outcome};
 pub use health::Health;
 pub use lore::{
     Holding, LONGEST_LORE, LONGEST_TITLE, LinkKind, LoreEdit, LoreEntry, LoreKind, LoreLink,
     LoreSummary, MOST_HOLDINGS, MOST_LINKS, Visibility, search_words,
 };
-pub use map::{CampaignMap, Faction, Route, System};
 pub use mission::{
     LARGEST_BOARD, LONGEST_TERM, Layout, LibraryChange, MOST_OBJECTIVES, MOST_PLACED, MOST_TURNS,
     MOST_ZONES, Mission, MissionChoice, MissionContent, MissionEdit, MissionKind, MissionSummary,
@@ -49,7 +48,6 @@ pub use sheet::{
     Sheet, SheetChoice, SheetContent, SheetDetails, SheetEdit, SheetSummary, SheetUse,
     SheetVersion, VersionSummary, Weapon,
 };
-pub use starter::starter_map;
 pub use team::{LONGEST_LINE, LONGEST_STORY, Operative, OperativeEdit, Team, TeamEdit};
 pub use terrain::{
     INCH, LONGEST_SIDE, Length, MOST_CORNERS, MOST_PIECES, Point, Shape, Size, Terrain,
