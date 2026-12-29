@@ -463,6 +463,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "galaxy"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "js-sys",
+ "map3d",
+ "shared",
+ "wasm-bindgen",
+ "web-sys",
+]
+
+[[package]]
 name = "generic-array"
 version = "0.14.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
