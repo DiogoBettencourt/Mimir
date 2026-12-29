@@ -2160,9 +2160,13 @@ const WAR = [
 const event = () => page.locator(".event");
 const slider = () => page.getByRole("slider", { name: "Game" });
 const standing = (name) => page.locator(".standings .row", { hasText: name }).locator("small").textContent();
-/** The colours of the planets of a system in the view, without those that nobody held. */
-const dots = (system) => page.locator(".dotted", { hasText: system }).first().locator("i > i")
-  .evaluateAll((all) => all.map((one) => one.style.getPropertyValue("--by")).filter(Boolean));
+/** Waits until the planets of a system in the view have these colours. The view writes its names again in its next picture. */
+const dotsAre = (system, colours) => page.waitForFunction(([system, colours]) => {
+  const name = [...document.querySelectorAll(".dotted")].find((one) => one.textContent === system);
+  if (!name) return false;
+  const found = [...name.querySelectorAll("i > i")].map((one) => one.style.getPropertyValue("--by"));
+  return found.length > 0 && found.filter(Boolean).join() === colours.join();
+}, [system, colours]);
 
 test("the war plays back game by game, and shows who held what then", async () => {
   // A report that nobody confirmed is not part of it.
@@ -2172,8 +2176,8 @@ test("the war plays back game by game, and shows who held what then", async () =
   await stars();
   await event().getByText("Nobody holds anything yet.").waitFor();
   assert.equal(await slider().getAttribute("max"), "5");
+  await dotsAre("Firstlight", []);
   assert.equal(await page.locator(".dotted").count(), 2);
-  assert.deepEqual(await dots("Firstlight"), []);
   await inspect("replay-start");
 
   await page.getByRole("button", { name: "One game on" }).tap();
@@ -2181,13 +2185,13 @@ test("the war plays back game by game, and shows who held what then", async () =
   await event().getByText("Game 1 of 5").waitFor();
   assert.deepEqual([await standing("Ansel"), await standing("Bram")], ["1 planet", "No planets yet"]);
   await page.waitForFunction(() => document.querySelector(".dotted.chosen .fought"));
-  assert.deepEqual(await dots("Firstlight"), ["#58b2ff"]);
+  await dotsAre("Firstlight", ["#58b2ff"]);
 
   await slider().fill("4");
   await event().getByText("Bram took Firstlight I from you.").waitFor();
   assert.deepEqual([await standing("Ansel"), await standing("Bram")], ["No planets yet", "2 planets"]);
   assert.match(await slider().getAttribute("aria-valuetext"), /^Game 4 of 5: Ninth Cog beat/);
-  assert.deepEqual(await dots("Firstlight"), ["#ff8a5c"]);
+  await dotsAre("Firstlight", ["#ff8a5c"]);
   await inspect("replay");
   await page.setViewportSize(PHONE);
 
