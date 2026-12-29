@@ -1949,12 +1949,16 @@ test("shows which star a mouse points at, and lets a finger choose", async () =>
   await stars();
   const pointed = page.locator(".galaxy-names .pointed b");
   tries = 0;
-  while (!(await pointed.count())) {
+  let under;
+  while (!under) {
     assert.ok((tries += 1) < 40, "The mouse never pointed at a star.");
     await page.mouse.move(300 + tries * 11, 420 + tries * 5);
     await page.waitForTimeout(150);
+    if (!(await pointed.count())) continue;
+    // On a slow computer, this can still be the star at the place before.
+    await page.waitForTimeout(1500);
+    [under] = await pointed.allTextContents();
   }
-  const under = await pointed.textContent();
   await page.mouse.down();
   await page.mouse.up();
   await heading(under, 1).waitFor();

@@ -99,8 +99,13 @@ struct App {
     finger: bool,
     /// Whether the page offers stars to choose from.
     offers: bool,
-    /// Where the mouse is, until the star under it has been found.
+    /// Where the mouse is.
     mouse: Option<Vec2>,
+    /// The star under the mouse may be another one, because the mouse, the view or the stars did
+    /// something.
+    unsure: bool,
+    /// The next picture only shows another star as the one under the mouse.
+    pointing: bool,
     limits: &'static Limits,
     covered: [f32; 4],
     selected: Option<Address>,
@@ -178,6 +183,8 @@ pub fn open(place: &Element, calm: bool) -> Result<(), JsValue> {
         finger: false,
         offers: false,
         mouse: None,
+        unsure: false,
+        pointing: false,
         limits,
         covered: [0.0; 4],
         selected: None,
@@ -491,7 +498,7 @@ impl App {
             self.voyage.settle(address);
             self.select(Some(address));
         }
-        if !moved {
+        if !moved && !self.hand.is_down() {
             self.point();
         }
         let Some(renderer) = &mut self.renderer else {
@@ -517,6 +524,8 @@ impl App {
         renderer.draw(&camera, &self.sight.batches, reach, size, ratio, steps)?;
         self.names
             .place(now, &camera, &self.sight, &self.shape, self.limits.names);
+        // Names move when a star is pointed at. Looking again after that could go on forever.
+        self.unsure |= !std::mem::take(&mut self.pointing);
 
         if !self.drawn {
             self.drawn = true;
@@ -623,13 +632,15 @@ impl App {
 
     /// Shows which system a click would choose.
     fn point(&mut self) {
-        let Some(place) = self.mouse.take() else {
+        let Some(place) = self.mouse.filter(|_| self.unsure) else {
             return;
         };
+        self.unsure = false;
         let meant = self.meant(place, MOUSE).first().copied();
         if self.names.point(meant) {
             let shape = if meant.is_some() { "pointer" } else { "" };
             let _ = self.canvas.style().set_property("cursor", shape);
+            self.pointing = true;
             self.voyage.touch();
         }
     }
@@ -666,8 +677,9 @@ impl App {
             if let Some(gesture) = app.hand.slide(id(&event), place(&event)) {
                 app.follow(gesture);
             }
-            if event.pointer_type() == "mouse" && !app.hand.is_down() {
+            if event.pointer_type() == "mouse" {
                 app.mouse = Some(place(&event));
+                app.unsure = true;
             }
         })?;
         self.on("pointerleave", |app, _: PointerEvent| {
