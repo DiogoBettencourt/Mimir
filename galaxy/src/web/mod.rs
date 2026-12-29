@@ -259,14 +259,14 @@ pub fn visit(address: &str, distance: Option<f64>) -> bool {
     visited.flatten().is_some()
 }
 
-/// Shows several systems at once, by their addresses, from close enough that they fill the view.
+/// Shows several systems at once, by their addresses with spaces between them, from close enough that they fill the view.
 /// With one `at` which something happens, flies there and rings it, without selecting it. Without
 /// any systems, the view stays where it is, and only the system that is selected has a ring.
 #[wasm_bindgen]
-pub fn show(addresses: Vec<String>, at: Option<String>) {
-    let read = |one: String| one.parse::<Address>().ok();
-    let all: Vec<_> = addresses.into_iter().filter_map(read).collect();
-    let at = at.and_then(read);
+pub fn show(addresses: &str, at: &str) {
+    let read = |one: &str| one.parse::<Address>().ok();
+    let all: Vec<_> = addresses.split(' ').filter_map(read).collect();
+    let at = read(at);
     with_app(|app| {
         app.names
             .choose(at.or(app.selected.filter(|_| all.is_empty())));

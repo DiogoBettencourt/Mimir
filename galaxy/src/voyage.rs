@@ -148,48 +148,35 @@ pub fn around(places: &[DVec3], middle: Option<DVec3>, view: &View, screen: Scre
     let half = (free / 2.0 - FRAME).max(FRAME) / camera.scale();
     let (wide, tall) = (f64::from(half.x), f64::from(half.y));
 
-    let low = places
-        .iter()
-        .copied()
-        .reduce(DVec3::min)
-        .unwrap_or_default();
-    let high = places
-        .iter()
-        .copied()
-        .reduce(DVec3::max)
-        .unwrap_or_default();
-    let mut focus = middle.unwrap_or((low + high) / 2.0);
+    let average = places.iter().sum::<DVec3>() / places.len().max(1) as f64;
+    let mut focus = middle.unwrap_or(average);
     let mut distance = CLOSEST_MAP;
+    // Along the disc, so that the view stays about the disc.
+    let along = DVec3::new(axes[2].x, 0.0, axes[2].z).normalize();
+    let along = along / along.dot(axes[1]);
     // What is closer to the eye looks further from the middle, so the best middle is not the
     // average. A few steps come close enough.
     for _ in 0..12 {
-        let seen = places
-            .iter()
-            .map(|place| axes.map(|axis| (*place - focus).dot(axis)));
-        let seen: Vec<_> = seen.collect();
-        let needed = seen
-            .iter()
-            .map(|[x, y, depth]| (x.abs() / wide).max(y.abs() / tall) - depth);
-        distance = needed.fold(CLOSEST_MAP, f64::max).min(FURTHEST);
-        if middle.is_some() || seen.is_empty() {
+        let seen = |place: &DVec3| DVec3::from_array(axes.map(|axis| (*place - focus).dot(axis)));
+        distance = CLOSEST_MAP;
+        for spot in places.iter().map(seen) {
+            let needed = (spot.x.abs() / wide).max(spot.y.abs() / tall) - spot.z;
+            distance = distance.max(needed);
+        }
+        if middle.is_some() || places.is_empty() {
             break;
         }
-        let between = |axis: usize| {
-            let spots = seen
-                .iter()
-                .map(|one| one[axis] / (distance + one[2]).max(1e-9));
-            let (low, high) = spots.fold((f64::MAX, f64::MIN), |(low, high), spot| {
-                (low.min(spot), high.max(spot))
-            });
-            (low + high) / 2.0 * distance
-        };
-        // Along the disc, so that the view stays about the disc.
-        let along = DVec3::new(axes[2].x, 0.0, axes[2].z).normalize();
-        focus += axes[0] * between(0) + along * (between(1) / along.dot(axes[1]));
+        let (mut low, mut high) = (DVec3::MAX, DVec3::MIN);
+        for spot in places.iter().map(seen) {
+            let spot = spot * distance / (distance + spot.z);
+            (low, high) = (low.min(spot), high.max(spot));
+        }
+        let between = (low + high) / 2.0;
+        focus += axes[0] * between.x + along * between.y;
     }
     View {
         focus,
-        distance,
+        distance: distance.min(FURTHEST),
         yaw: view.yaw,
         pitch: 0.85,
     }
@@ -254,14 +241,17 @@ impl Voyage {
     /// Shows several stars at once. With one `at` which something happens, flies there, and stays so
     /// far away that the closest of the others can be seen too.
     pub fn show(&mut self, all: &[Address], at: Option<Address>) {
-        let places = all.iter().filter(|one| Some(**one) != at);
-        let mut places: Vec<_> = places.map(|one| position(*one)).collect();
         let middle = at.map(position);
-        if let Some(middle) = middle {
-            let away = |place: &DVec3| place.distance_squared(middle);
-            places.sort_unstable_by(|one, other| away(one).total_cmp(&away(other)));
-            places.truncate(1);
-        }
+        let places: Vec<_> = match middle {
+            None => all.iter().map(|one| position(*one)).collect(),
+            Some(middle) => {
+                let others = all.iter().filter(|one| Some(**one) != at);
+                let others = others.map(|one| position(*one));
+                let away = |place: &DVec3| place.distance_squared(middle);
+                let closest = others.min_by(|one, other| away(one).total_cmp(&away(other)));
+                closest.into_iter().collect()
+            }
+        };
         self.star = middle;
         self.fly(around(&places, middle, &self.view, self.screen));
         if let Some(flight) = &mut self.flight {

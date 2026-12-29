@@ -51,7 +51,7 @@ extern "C" {
     #[wasm_bindgen(method, catch)]
     fn visit(this: &Stars, address: &str) -> Result<bool, JsValue>;
     #[wasm_bindgen(method, catch)]
-    fn show(this: &Stars, addresses: Vec<String>, at: Option<String>) -> Result<(), JsValue>;
+    fn show(this: &Stars, addresses: &str, at: &str) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch)]
     fn home(this: &Stars) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch, js_name = setSetting)]
@@ -372,7 +372,8 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
                     .checked_sub(1)
                     .filter(|game| game + 1 < last);
                 let at = game.map(|game| war.games[game].place.system.to_string());
-                (systems.map(|one| one.to_string()).collect(), at)
+                let systems: Vec<_> = systems.map(|one| one.to_string()).collect();
+                (systems.join(" "), at.unwrap_or_default())
             })
         })
     });
@@ -383,7 +384,7 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
             && (shows || before == Some(true))
         {
             let (systems, at) = scene.unwrap_or_default();
-            let _ = stars.show(systems, at);
+            let _ = stars.show(&systems, &at);
         }
         shows
     });

@@ -112,7 +112,7 @@ Measured on 29 December 2026 on a cloud machine with 4 virtual processors and **
 | Going back to an earlier game in the replay | 0.4 µs in a campaign with 20 games, 3 µs with 200 and 12 µs with 2,000. Counting such a campaign again takes 0.1, 0.5 and 2.7 ms |
 | Playing the replay, 22 games in 7 systems | 7.4 ms for all code in a frame, on a processor slowed down four times and with the stars of a phone. A flight to one star took 10.9 ms there. With those of a computer and at full speed, 3.3 and 3.8 ms |
 | Start | 50 ms for the map of the galaxy |
-| Download | 373 kB, or 150 kB compressed with gzip |
+| Download | 370 kB, or 158 kB compressed with gzip |
 
 ## Build
 
