@@ -407,6 +407,8 @@ fn records_match_the_tables() {
         .unwrap()
         .iter()
         .map(|row| row["name"].as_str().unwrap())
+        // Its record is in the `galaxy` crate, and the tests of the server cover it.
+        .filter(|name| *name != "galaxy_entries")
         .collect();
     assert_eq!(existing, BTreeSet::from(tables));
 }
