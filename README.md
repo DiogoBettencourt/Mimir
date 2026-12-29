@@ -270,6 +270,7 @@ Mimir is open source, and everyone is welcome to suggest ideas and add features,
 | Only the author of a story decides who reads it, also by an undo | Otherwise the player it is shared with could show it to everyone |
 | Undo refuses if the same field was changed again | Undoing silently over someone's later edit would lose it. Undoing the later change first is always possible |
 | Terrain and missions belong to no campaign, and every player sees all of them | The same pieces are on the table in every campaign, and a good mission is worth playing again |
+| A battle keeps a copy of its mission, with the shapes of the pieces | The history should show the board that was on the table, whatever happens to missions and terrain later |
 | Terrain and missions have a change log of their own | The other log belongs to a campaign, and undoing a change there must not touch another one |
 | Pieces from the boxes start with made-up sizes, marked as not measured | No source gives the real sizes, and without any nobody could try a board before measuring everything |
 | Database IDs are random text | Numbers that count up would reveal how many hidden entries exist |

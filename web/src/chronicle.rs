@@ -12,7 +12,10 @@ use shared::{Battle, Chapter, LoreSummary, chronicle, last_game};
 fn game(open: Open, battle: &Battle) -> AnyView {
     let address = open.address(&format!("/games/{}", battle.id));
     let (winner, story) = (battle.winner().map(str::to_owned), battle.story.clone());
-    let (title, about) = (games::result(open, battle), games::about(open, battle));
+    let (title, mut about) = (games::result(open, battle), games::about(open, battle));
+    if let Some(mission) = &battle.mission_name {
+        about = format!("{about}. Mission: {mission}");
+    }
     view! {
         <li>
             <A href=address attr:class="row">

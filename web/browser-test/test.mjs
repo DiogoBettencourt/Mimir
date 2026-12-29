@@ -840,7 +840,7 @@ test("a team uses a sheet, and its operatives have their stats", async () => {
 const battle = (changes) => ({
   id: "battle", campaign_id: "war", place: PLACE, player_a_id: "user", team_a_id: "lamps", player_b_id: "other", team_b_id: "rust",
   outcome: "side_b", story: "The lamps went out.\nNobody ran.", fighters: null,
-  reported_by_id: "other", reported_at: 1_798_400_000, confirmed_by_id: null, confirmed_at: null, ...changes,
+  reported_by_id: "other", reported_at: 1_798_400_000, confirmed_by_id: null, confirmed_at: null, mission_name: null, ...changes,
 });
 const CONFIRMED = { confirmed_by_id: "user", confirmed_at: 1_798_400_100 };
 
@@ -886,7 +886,7 @@ test("a player records the planned game, which ends the plan", async () => {
   await page.getByText("This counts once another player confirms it.").waitFor();
   assert.equal(again, 0);
   assert.deepEqual(sent, {
-    place: PLACE, team_a_id: "rust", team_b_id: "lamps", outcome: "side_a", story: "The lamps went out.", fighters: [],
+    place: PLACE, team_a_id: "rust", team_b_id: "lamps", outcome: "side_a", story: "The lamps went out.", fighters: [], has_mission: true,
   });
   assert.equal(await page.getByRole("button", { name: "Confirm the result" }).count(), 0);
   await inspect("reported");
@@ -2086,5 +2086,68 @@ test("the next game can have a mission", async () => {
   await page.getByRole("link", { name: "Missions" }).tap();
   await page.getByRole("link", { name: "Campaign" }).tap();
   await heading("Ember war", 1).waitFor();
+  assert.deepEqual(problems, []);
+});
+
+test("a game shows the mission it was played with, as it was that day", async () => {
+  const layout = {
+    ...EMPTY_BOARD, zones: [{ side: "a", x: 150, y: 1100, width: 300, depth: 2200 }], objectives: [{ x: 1500, y: 1100 }],
+    pieces: [{ terrain_id: "bunker", x: 900, y: 700, turn: 30 }, { terrain_id: "ruin", x: 2100, y: 1500, turn: 0 }, { terrain_id: "ruin", x: 900, y: 1700, turn: 90 }],
+  };
+  const { missions: [mission], terrain } = serveMissions(layout);
+  const kept = { mission: { ...mission }, terrain: terrain.slice(0, 2) };
+  api["GET campaigns/war/battles/battle/mission"] = (response) => send(response, 200, kept);
+
+  // A plan with a mission says that it stays with the game, unless they played something else.
+  serveCampaign({ next_games: [{ ...PLAN, mission_id: "lamp" }] });
+  await page.goto(`${address}/campaigns/war`);
+  await page.getByRole("link", { name: "Record the result" }).tap();
+  const planned = page.getByRole("checkbox", { name: "It was played with the mission you planned" });
+  assert.ok(await planned.isChecked());
+  await page.getByRole("radio", { name: "The Lamplighters" }).check();
+  await inspect("record-mission");
+  const sent = [];
+  const battles = [battle({ ...CONFIRMED, mission_name: "The last lamp" })];
+  api["POST campaigns/war/battles"] = async (response, request) => {
+    sent.push(await bodyOf(request));
+    serveCampaign({ battles });
+    send(response, 200, battles[0]);
+  };
+  await page.getByRole("button", { name: "Record this game" }).tap();
+
+  const row = page.getByRole("link", { name: "The last lamp The mission, as it was that day" });
+  await row.waitFor();
+  assert.equal(sent[0].has_mission, true);
+  await inspect("game-with-mission");
+  await row.tap();
+  await heading("The last lamp", 1).waitFor();
+  await page.getByText("Rescue · A flooded market · 30 × 22″ · 4 turns").waitFor();
+  await page.getByText("The water rises").waitFor();
+  await page.getByText("Dashed pieces were not measured then.").waitFor();
+  await heading("On the board", 2).waitFor();
+  assert.equal(await page.locator(".board .piece").count(), 3);
+  // Nothing here can be changed, or concerns what the group owns now.
+  assert.equal(await page.getByText("You own").count(), 0);
+  assert.equal(await page.getByRole("link", { name: "Change the board" }).count(), 0);
+  await inspect("played-mission");
+  await page.locator("main").getByRole("link", { name: "Ninth Cog beat The Lamplighters" }).tap();
+  await row.waitFor();
+  await section("Chronicle").tap();
+  await page.getByText(/2026.*Mission: The last lamp/).waitFor();
+
+  // A correction can take the mission off.
+  serveCampaign({ battles: [battle({ mission_name: "The last lamp" })] });
+  api["PUT campaigns/war/battles/battle"] = async (response, request) => {
+    sent.push(await bodyOf(request));
+    serveCampaign({ battles: [battle({ reported_by_id: "user" })] });
+    response.writeHead(204).end();
+  };
+  await page.goto(`${address}/campaigns/war/games/battle`);
+  await page.getByRole("link", { name: "Correct it" }).tap();
+  await page.getByRole("checkbox", { name: "It was played with the mission “The last lamp”" }).uncheck();
+  await page.getByRole("button", { name: "Save the correction" }).tap();
+  await page.getByText("This counts once another player confirms it.").waitFor();
+  assert.equal(sent[1].has_mission, false);
+  assert.equal(await row.count(), 0);
   assert.deepEqual(problems, []);
 });
