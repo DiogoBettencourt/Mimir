@@ -146,6 +146,7 @@ pub fn full_name(one: &Person) -> String {
 #[component]
 pub fn Team() -> impl IntoView {
     let open = expect_context::<Open>();
+    let me = expect_context::<User>().id;
     let params = use_params_map();
     let team = Memo::new(move |_| open.team(&params.with(|params| params.get("team"))?));
     move || {
@@ -209,6 +210,9 @@ pub fn Team() -> impl IntoView {
                     {move || score().map(|score| view! { <div><dt>"Games won"</dt><dd>{score}</dd></div> })}
                 </dl>
                 <div class="doit">
+                    {(team.owner_id == me && team.sheet_id.is_some()).then(|| view! {
+                        <A href=open.address(&format!("/play?team={}", team.id)) attr:class="button main">"Play with this team"</A>
+                    })}
                     <A href=open.address(&format!("/edit-team?team={}", team.id)) attr:class="button quiet">"Edit this team"</A>
                 </div>
                 {held}
@@ -219,7 +223,10 @@ pub fn Team() -> impl IntoView {
                     let living = people().filter(|one| Deeds::of(&one.id, &battles).fell.is_none());
                     living.map(|one| person(open, &one, &battles)).collect_view()
                 }}</ul>
-                <Recruit team=team.id.clone() sheet=team.sheet_id.clone() />
+                <details open=untrack(|| people().next().is_none())>
+                    <summary>"Add operatives"</summary>
+                    <Recruit team=team.id.clone() sheet=team.sheet_id.clone() />
+                </details>
                 {match team.sheet_id.clone() {
                     Some(sheet) => view! { <TeamRules team=team.id.clone() sheet /> }.into_any(),
                     None => view! {
