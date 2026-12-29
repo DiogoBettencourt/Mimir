@@ -434,7 +434,7 @@ input[type="range"] { padding: 0; accent-color: var(--ink); }
 .building:focus { outline: none; }
 .building svg g { cursor: grab; }
 /* The frame of the chosen thing, with the handle that turns or stretches it. */
-.around { position: absolute; border: 1px dashed rgb(243 238 230 / 55%); pointer-events: none; }
+.around { position: absolute; z-index: 2; border: 1px dashed rgb(243 238 230 / 55%); pointer-events: none; }
 .turn, .stretch { position: absolute; display: grid; place-items: center; width: 48px; height: 48px; pointer-events: auto; touch-action: none; cursor: grab; }
 .turn { bottom: 100%; left: calc(50% - 24px); }
 .turn.below { top: 100%; bottom: auto; }
