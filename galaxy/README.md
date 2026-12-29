@@ -20,7 +20,7 @@ Mimir's galaxy, written in Rust and compiled to WebAssembly: about 400 billion s
 
 **The galaxy is the same to the last bit.** Devices differ in the last digits of functions such as `exp` and `sin`, and one digit can decide whether a star exists. [`exact.rs`](src/exact.rs) uses only operations that the IEEE standard makes exact. A test compares a number made from thousands of stars between a normal program and a browser.
 
-**Planets come from the address too.** Each system has 3, 5 or 7 of them, with a type, a look, a size and an orbit. The number is always odd, so two players never hold half each. An address with a number behind it, such as `DHH5-ZZQ1-M04T.3`, is one planet.
+**Planets come from the address too.** Each system has 3, 5 or 7 of them, with a type, a look, a size and an orbit. The number is odd, so two players cannot hold half each. Only famous systems of a setting can have an even number. An address with a number behind it, such as `DHH5-ZZQ1-M04T.3`, is one planet.
 
 **A campaign only keeps what happened.** That is one list: games, changes to planets and systems, jumps, and the choice of a setting. [`war.rs`](src/war.rs) goes through the list and works out who holds what, with the same rules in the app and on the server. Taking something back means removing the last entry. A campaign with 200 games is a few kilobytes, however large the galaxy is.
 
@@ -75,7 +75,7 @@ A setting is a JSON file that a player imports on the page of the galaxy. [`sett
 | `home` | The name of the landmark where everyone starts |
 | `zones` | Each has a `name`, a `colour` such as `#58b2ff`, and an `outline`, a list of points. It can have a `label`, the point for its name, `kinds`, the types of planets it has more of, and `starts` and `ends`, the parts that names of systems there are made of. Where zones overlap, the first one counts |
 | `rifts` | Each has a `name`, a `colour`, a `width` and a `path`, a list of points |
-| `landmarks` | Systems with a fixed `name` and `planets` with a name and a type. Each has a place, `at`. The import finds the star there and writes down its `address` instead |
+| `landmarks` | Systems with a fixed `name` and up to 11 `planets` with a name and a type, from the star outwards. Each has a place, `at`. The import finds the star there and writes down its `address` instead |
 
 A point is `[east, south]` in light years from the middle. The disc reaches about 60,000 in each direction.
 

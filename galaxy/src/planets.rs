@@ -5,8 +5,9 @@ use shared::{CampaignMap, Planet, PlanetKind, System};
 
 use crate::{address::Address, exact::mix, names};
 
-/// How many planets a system can have. The number is always odd, so that two players never share one
-/// evenly, and with fewer than three, one game would decide who holds it.
+/// How many planets a system can have. The seed makes an odd number, so that two players cannot share
+/// one evenly. Only famous systems can have an even number. With fewer than three, one game would
+/// decide who holds it.
 pub const FEWEST: usize = 3;
 pub const MOST: usize = 11;
 /// How far a planet can be from its star, and how large it can be, in the units of the 3D map.
@@ -97,17 +98,15 @@ impl StarSystem {
         }
     }
 
-    /// Adds planets, two at a time, until there are enough.
+    /// Adds planets until there are enough.
     pub fn ensure(&mut self, address: Address, count: usize) {
         while self.planets.len() < count {
-            for _ in 0..2 {
-                let Some(orbit) = self.free_orbit(address) else {
-                    return;
-                };
-                let mut orbits = self.orbits();
-                orbits.push(orbit);
-                *self = self.reshaped(address, self.name.clone(), &orbits);
-            }
+            let Some(orbit) = self.free_orbit(address) else {
+                return;
+            };
+            let mut orbits = self.orbits();
+            orbits.push(orbit);
+            *self = self.reshaped(address, self.name.clone(), &orbits);
         }
         // New planets take the free orbits, which can be further in. The names still count outwards.
         let names: Vec<_> = self.planets.iter().map(|one| one.name.clone()).collect();
@@ -147,8 +146,8 @@ impl StarSystem {
             return Err("Every planet needs a name of 1 to 40 letters.");
         }
         let count = self.planets.len();
-        if !(FEWEST..=MOST).contains(&count) || count.is_multiple_of(2) {
-            return Err("A system has 3, 5, 7, 9 or 11 planets, so that nobody holds half of it.");
+        if !(FEWEST..=MOST).contains(&count) {
+            return Err("A system has 3 to 11 planets.");
         }
         let within = |value: f32, (low, high): (f32, f32)| (low..=high).contains(&value);
         let fits = |one: &Design| {

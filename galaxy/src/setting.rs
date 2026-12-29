@@ -10,7 +10,13 @@ use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use shared::PlanetKind;
 
-use crate::{address::Address, exact::mix, names, planets::StarSystem, stars};
+use crate::{
+    address::Address,
+    exact::mix,
+    names,
+    planets::{MOST, StarSystem},
+    stars,
+};
 
 /// The setting of a campaign that has not imported another one.
 static STANDARD: LazyLock<Arc<Setting>> = LazyLock::new(|| {
@@ -282,9 +288,9 @@ impl Setting {
         if self
             .landmarks
             .iter()
-            .any(|one| one.address.is_none() || one.planets.len() > 7)
+            .any(|one| one.address.is_none() || one.planets.len() > MOST)
         {
-            return Err("Every landmark needs a star, and has at most 7 planets.");
+            return Err("Every landmark needs a star, and has at most 11 planets.");
         }
         let home = self.home.as_ref();
         if home.is_some_and(|home| !self.landmarks.iter().any(|one| &one.name == home)) {
@@ -494,14 +500,16 @@ mod tests {
             ("The Lamp", "Wick")
         );
         assert!(system.checked().is_ok());
-        for landmark in &Setting::standard().landmarks {
+        let standard = Setting::standard();
+        let counts = [7, 8, 10].into_iter().cycle();
+        for (landmark, count) in standard.landmarks.iter().zip(counts) {
             let mut setting = Setting::clone(&Setting::standard());
             setting.landmarks = vec![Landmark {
-                planets: vec![setting_planet(); 7],
+                planets: vec![setting_planet(); count],
                 ..landmark.clone()
             }];
             let system = setting.system(landmark.address.unwrap());
-            assert_eq!(system.planets.len(), 7);
+            assert_eq!(system.planets.len(), count);
             assert!(
                 system
                     .planets

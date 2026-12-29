@@ -416,6 +416,10 @@ impl War {
                     .get(&system)
                     .ok_or("Nobody was here yet.")?
                     .claims;
+                // An odd number stays odd, so that two players cannot hold half each.
+                if self.system(system).planets.len() % 2 != orbits.len() % 2 {
+                    return Err("Planets are added and removed two at a time.");
+                }
                 if claims
                     .keys()
                     .any(|planet| usize::from(*planet) > orbits.len())

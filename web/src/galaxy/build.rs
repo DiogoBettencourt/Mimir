@@ -340,7 +340,7 @@ fn SystemForm(system: Address) -> impl IntoView {
                     <button type="button" class="quiet" on:click=grow disabled=move || !can_grow.get()>"Add two planets"</button>
                     <button type="button" class="quiet" on:click=shrink disabled=move || !can_shrink.get()>"Remove the last two"</button>
                 </div>
-                <p class="hint">"The number stays odd, so that two players never hold half each. You have to hold more than half of the planets afterwards too, and planets that someone holds stay."</p>
+                <p class="hint">"Planets come and go in pairs, so that two players rarely hold half each. You have to hold more than half of the planets afterwards too, and planets that someone holds stay."</p>
             </div>
             <End form wrong=touching(draft) again />
         </form>
