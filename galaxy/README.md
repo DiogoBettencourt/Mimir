@@ -47,7 +47,7 @@ Measured on 29 December 2026 on a cloud machine with 4 virtual processors and **
 | Drawn at once | About 250,000 stars on a computer and 90,000 on a phone, in one call |
 | Memory for the stars | 7 MB on a computer and 2.2 MB on a phone, and as much again on the graphics chip. It does not grow |
 | Start | 50 ms for the map of the galaxy |
-| Download | 238 kB, or 88 kB compressed with gzip |
+| Download | 226 kB, or 88 kB compressed with gzip |
 
 ## Build
 
