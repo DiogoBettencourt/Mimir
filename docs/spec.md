@@ -65,7 +65,7 @@ The most important come first.
 
 - A team belongs to a player and fights for a faction. Two teams can fight for the same one, also against each other.
 - A team that takes a planet holds it for its faction.
-- Each team can link to its KTDash roster. The link stays for now.
+- A player can add a link to the KTDash roster when adding or editing a team, as a cross-reference. It is optional, and Mimir copies nothing from KTDash.
 - Each operative has a history: battles, kills, scars, nicknames and rivalries. A battle report can say who fought and what became of them. The fallen appear on a memorial.
 
 ### Stats and rules
@@ -75,7 +75,6 @@ The most important come first.
 - Only names are needed, so a sheet can be filled in as games are played.
 - A sheet belongs to a player instead of a campaign. Teams in all of their campaigns can use it.
 - Everyone who shares a campaign with that player can read it, use it for a team there, and copy it. Only the player who filled it in changes it, because it can be in use in campaigns that the others do not know about. This is the one exception to the rule that players can edit everything they see.
-- For a game, a player opens a page to play from. It shows only their own team, to read and not to edit: the stats of each operative who is alive, the weapons, abilities and unique actions of the one they press, and the ploys and equipment. It was made for a phone at the table, so whether it stays is open.
 - A sheet also opens to be read. The ways to change it show after its player chooses to edit it.
 - To save typing, a rule is written once for all operatives or weapons that have it, an operative or a weapon can start as a copy of another one, and a team can start a sheet from the roles of its operatives.
 - An operative of a team is linked to an entry of the sheet. Its name, story and history stay its own.
