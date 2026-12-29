@@ -261,24 +261,21 @@ pub fn light(colour: u32) -> Vec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene::tests::starter;
+    use crate::scene::tests::sample;
     use std::collections::HashSet;
 
     #[test]
-    fn a_new_campaign_shows_every_look_once() {
-        let map = starter();
-        let looks: HashSet<_> = map
-            .planets
-            .iter()
-            .map(|planet| std::ptr::from_ref(Look::of(planet)))
-            .collect();
+    fn the_test_page_shows_every_look_once() {
+        let bodies = sample();
+        let looks = bodies.iter().map(|body| std::ptr::from_ref(body.look));
+        let looks: HashSet<_> = looks.collect();
         let all = [&FORGE[..], &HIVE, &DESERT, &DEATH, &ICE].concat().len();
-        assert_eq!((looks.len(), map.planets.len()), (all, all));
+        assert_eq!((looks.len(), bodies.len()), (all, all));
     }
 
     #[test]
     fn every_seed_has_a_look_and_a_ground() {
-        let mut planet = starter().planets.remove(0);
+        let mut planet = sample().remove(0).planet;
         for kind in PlanetKind::ALL {
             for seed in [0, 1, GROUNDS, u32::MAX] {
                 (planet.kind, planet.seed) = (kind, seed);

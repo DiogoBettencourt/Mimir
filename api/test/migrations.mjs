@@ -1,5 +1,5 @@
-// Checks that what is in the database stays when a migration makes a table anew. Uses the SQLite in
-// Node.js, the engine behind D1.
+// Checks what a migration does to a database that is in use. Uses the SQLite in Node.js, the engine
+// behind D1.
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -8,36 +8,36 @@ import { test } from "node:test";
 
 const MIGRATIONS = new URL("../migrations/", import.meta.url);
 
-test("games from before there were kill teams stay as they were", () => {
+test("a campaign from before the galaxy still opens, without its old planets", () => {
   const database = new DatabaseSync(":memory:");
   const files = readdirSync(MIGRATIONS).sort();
-  const first = files.findIndex((file) => file.startsWith("0007"));
+  const last = files.findIndex((file) => file.startsWith("0015"));
   const apply = (names) => names.forEach((file) => database.exec(readFileSync(new URL(file, MIGRATIONS), "utf8")));
-  apply(files.slice(0, first));
+  apply(files.slice(0, last));
   database.exec(`
     INSERT INTO users VALUES ('ansel', '1', 'Ansel', 1), ('bram', '2', 'Bram', 1);
     INSERT INTO campaigns (id, name, template, created_at) VALUES ('war', 'Ember war', 'conquest', 1);
     INSERT INTO memberships VALUES ('war', 'ansel', 1), ('war', 'bram', 1);
     INSERT INTO factions VALUES ('one', 'war', 'One', '#ffffff'), ('other', 'war', 'Other', '#000000');
-    INSERT INTO systems VALUES ('star', 'war', 'Star', 0, 0, 0);
-    INSERT INTO planets VALUES ('planet', 'war', 'star', 'one', 'Hoarfall', 'ice', 1, 0, 0, 1, 1);
-    INSERT INTO next_games VALUES ('next', 'war', 'planet', 'one', 'other');
-    INSERT INTO battles VALUES
-      ('z', 'war', 'planet', 'one', 'other', 'side_a', 'one', 'First', 'ansel', 5, 'bram', 6),
-      ('a', 'war', 'planet', 'other', 'one', 'draw', NULL, 'Second', 'bram', 5, NULL, NULL);
+    INSERT INTO systems VALUES ('star', 'war', 'Star', 0, 0, 0), ('end', 'war', 'End', 1, 0, 0);
+    INSERT INTO routes VALUES ('war', 'end', 'star');
+    INSERT INTO teams (id, campaign_id, faction_id, owner_id, name, kind, story, created_at) VALUES
+      ('lamps', 'war', 'one', 'ansel', 'The Lamplighters', '', '', 1), ('cogs', 'war', 'other', 'bram', 'Ninth Cog', '', '', 1);
+    INSERT INTO planets VALUES ('planet', 'war', 'star', 'one', 'Hoarfall', 'ice', 1, 0, 0, 1, 1, 'lamps');
+    INSERT INTO next_games (id, campaign_id, planet_id, side_a_id, side_b_id, team_a_id, team_b_id) VALUES
+      ('next', 'war', 'planet', 'one', 'other', 'lamps', 'cogs');
+    INSERT INTO battles (id, campaign_id, planet_id, side_a_id, side_b_id, outcome, story, reported_by_id, reported_at) VALUES
+      ('game', 'war', 'planet', 'one', 'other', 'draw', 'First', 'ansel', 5);
+    INSERT INTO changes (id, campaign_id, user_id, made_at, kind, thing_id, new) VALUES
+      ('change', 'war', 'ansel', 5, 'battle', 'game', '{}');
+    INSERT INTO lore_entries (id, campaign_id, author_id, kind, title, body, visibility, links, created_at, updated_at) VALUES
+      ('tale', 'war', 'ansel', 'story', 'Tale', 'Text', 'public', '[{"kind":"planet","id":"planet"},{"kind":"team","id":"lamps"}]', 1, 1);
   `);
-  const all = () => ["planets", "next_games", "battles"].map((table) =>
-    database.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all());
-  const before = all();
-  apply(files.slice(first));
-  all().forEach((rows, table) => {
-    assert.equal(rows.length, before[table].length);
-    rows.forEach((row, index) => {
-      const old = before[table][index];
-      // The same, in the same order, and nothing in the new columns.
-      for (const [column, value] of Object.entries(row)) assert.equal(value, old[column] ?? null, column);
-      assert.deepEqual(Object.keys(old).filter((column) => !(column in row)), []);
-    });
-  });
+  apply(files.slice(last));
+  const all = (table) => database.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all();
+  assert.deepEqual(all("teams").map(({ name }) => name), ["The Lamplighters", "Ninth Cog"]);
+  assert.deepEqual(all("factions").length, 2);
+  assert.deepEqual(JSON.parse(all("lore_entries")[0].links), [{ kind: "team", id: "lamps" }]);
+  for (const table of ["next_games", "battles", "changes", "galaxy_entries"]) assert.deepEqual(all(table), [], table);
   assert.deepEqual(database.prepare("PRAGMA foreign_key_check").all(), []);
 });

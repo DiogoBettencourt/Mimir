@@ -3,8 +3,8 @@
 
 use super::{act, address_of, name_of, system_of};
 use crate::campaign::Open;
+use crate::components::Missing;
 use crate::components::Sending;
-use crate::planets::Missing;
 use ::galaxy::address::Address;
 use ::galaxy::place::Place;
 use ::galaxy::planets::{DISTANCE, Design, FEWEST, LONGEST_NAME, MOST, RADIUS, StarSystem};
@@ -25,7 +25,7 @@ pub fn Build() -> impl IntoView {
     let me = StoredValue::new(expect_context::<User>().id);
     move || {
         let Some(place) = galaxy.place.get() else {
-            return view! { <Missing what="star system" galaxy=true /> }.into_any();
+            return view! { <Missing what="star system" /> }.into_any();
         };
         // Not again when something changes, because that would throw away what the player did.
         let allowed = me.with_value(|me| {

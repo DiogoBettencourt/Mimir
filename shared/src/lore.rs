@@ -57,7 +57,6 @@ pub enum Visibility {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LinkKind {
-    Planet,
     Faction,
     Team,
     Operative,
@@ -272,7 +271,7 @@ mod tests {
 
     fn link(id: &str) -> LoreLink {
         LoreLink {
-            kind: LinkKind::Planet,
+            kind: LinkKind::Place,
             id: id.into(),
         }
     }

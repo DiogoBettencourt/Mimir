@@ -418,6 +418,10 @@ impl App {
         }
         place.append_child(&self.canvas)?;
         place.append_child(self.names.element())?;
+        // As the first time, also for the page, which waits until there is a picture.
+        self.drawn = false;
+        self.selected = None;
+        self.names.choose(None);
         self.resume()
     }
 

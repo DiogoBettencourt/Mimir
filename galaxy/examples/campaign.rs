@@ -103,14 +103,14 @@ fn campaign(seed: u64, players: usize, skill: f64, bold: f64, sum: &mut Sum) {
             player: player.into(),
             team: "team".into(),
         });
-        let story = String::new();
+        war.can_plan(&chooser, place, pair)
+            .expect("the rules allow it");
         let deed = Deed::Fight {
+            battle: game.to_string(),
             place,
             sides,
             winner,
-            story,
         };
-        let deed = war.checked(pair[0], deed).expect("the rules allow it");
         war.add(&Entry {
             number: game as u32 + 1,
             player: pair[0].into(),

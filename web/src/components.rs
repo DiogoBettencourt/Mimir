@@ -70,6 +70,14 @@ const EMBLEMS: [&str; 4] = [
     "M50 4l9 27 17-19-5 27 23-9-17 21 19 7-24 5 7 23-20-13-9 23-9-23-20 13 7-23-24-5 19-7L6 30l23 9-5-27 17 19Z",
 ];
 
+/// A number with its word, such as `1 planet` or `2 planets`.
+pub fn count(number: usize, word: &str) -> String {
+    match number {
+        1 => format!("1 {word}"),
+        _ => format!("{number} {word}s"),
+    }
+}
+
 /// The sign of a faction by its place in the list and its colour, or an empty ring for nobody.
 #[component]
 pub fn Emblem(of: Option<(usize, String)>) -> impl IntoView {
@@ -227,5 +235,36 @@ pub fn Remove(
             </button>
         </div>
         {form.problem()}
+    }
+}
+
+/// Says that nothing is at the address of a kill team, a place or the like, and leads to the rest.
+#[component]
+pub fn Missing(
+    what: &'static str,
+    /// Whether to lead to the kill teams instead of the galaxy.
+    #[prop(optional)]
+    teams: bool,
+    /// Whether to lead to the stories.
+    #[prop(optional)]
+    stories: bool,
+) -> impl IntoView {
+    let open = expect_context::<Open>();
+    Effect::new(move |_| open.set_title("Not found"));
+    let (place, name) = match (teams, stories) {
+        (true, _) => ("teams", "Go to its kill teams"),
+        (_, true) => ("stories", "Go to its stories"),
+        _ => ("galaxy", "Go to the galaxy"),
+    };
+    let missing = match place {
+        "galaxy" => format!("There is no such {what}."),
+        _ => format!("This campaign has no such {what}."),
+    };
+    view! {
+        <article>
+            <h1>"Not found"</h1>
+            <p class="lead">{missing}</p>
+            <div class="doit"><A href=open.address(&format!("/{place}")) attr:class="button quiet">{name}</A></div>
+        </article>
     }
 }
