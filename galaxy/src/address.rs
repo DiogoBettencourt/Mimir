@@ -19,7 +19,7 @@ pub const DEEPEST: u8 = 13;
 const SEED: u64 = 0x4D69_6D69_7220_0001;
 
 /// A cube of space.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Cell(u64);
 
 impl Cell {
@@ -90,7 +90,7 @@ fn side(level: u8) -> f64 {
 }
 
 /// The address of one system.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Address {
     pub cell: Cell,
     pub index: u16,

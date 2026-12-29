@@ -1,0 +1,855 @@
+//! Who holds what in the galaxy, and the rules by which that changes.
+//!
+//! A campaign keeps a list of what its players did, and nothing else. [`War`] goes through that
+//! list from the start, so the server and every device come to the same result, and taking back the
+//! last thing needs no rules of its own. All numbers of the rules are in [`RULES`].
+
+use std::collections::{BTreeMap, HashMap};
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    address::Address,
+    place::Place,
+    planets::{MOST, Orbit, StarSystem},
+    stars,
+};
+use shared::PlanetKind;
+
+/// The numbers of the game. Another number changes how the whole campaign so far is counted.
+pub struct Rules {
+    /// Wins that it takes to get a planet that nobody holds.
+    pub wins_for_free: u8,
+    /// Wins that it takes to get a planet that another player holds. The holder must not win there
+    /// in between.
+    pub wins_for_held: u8,
+    /// Whether players have to travel until someone changes that.
+    pub warp: bool,
+    /// How far one jump goes, in light years.
+    pub jump: f64,
+    /// Jumps that a player starts with, and gets for each game, won or lost.
+    pub first_jumps: u32,
+    pub jumps_per_game: u32,
+    /// Where everyone starts: a bright star in a spiral arm.
+    pub home: &'static str,
+}
+
+pub const RULES: Rules = Rules {
+    wins_for_free: 1,
+    wins_for_held: 2,
+    warp: true,
+    jump: 10_000.0,
+    first_jumps: 2,
+    jumps_per_game: 1,
+    home: "DBBJ-009P-P00E",
+};
+
+/// The longest text about a game.
+pub const LONGEST_STORY: usize = 2000;
+
+pub fn home() -> Address {
+    RULES.home.parse().expect("a test checks it")
+}
+
+/// A player with the kill team that they play a game with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Side {
+    pub player: String,
+    pub team: String,
+}
+
+/// Something that a player does in the galaxy.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Deed {
+    /// Says where two players fight next.
+    Plan {
+        place: Place,
+        sides: [Side; 2],
+    },
+    /// Two players do not fight as they planned.
+    CallOff {
+        players: [String; 2],
+    },
+    /// A game was played.
+    Fight {
+        place: Place,
+        sides: [Side; 2],
+        /// The place of the winner in `sides`, or nothing for a draw.
+        winner: Option<u8>,
+        #[serde(default)]
+        story: String,
+    },
+    /// Changes a planet, which only its holder does.
+    Design {
+        place: Place,
+        name: String,
+        kind: PlanetKind,
+        seed: u32,
+        radius: f32,
+    },
+    /// Changes a system, which only its holder does: its name, and where its planets are. More
+    /// orbits than before bring new planets, and fewer take the last ones away.
+    Build {
+        system: Address,
+        name: String,
+        orbits: Vec<Orbit>,
+    },
+    Travel {
+        to: Address,
+    },
+    /// Turns the rules about travelling on or off for everyone.
+    Warp {
+        on: bool,
+    },
+}
+
+/// A deed as the campaign keeps it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Entry {
+    /// Counts from 1 in each campaign.
+    pub number: u32,
+    pub player: String,
+    /// In seconds since 1970.
+    pub at: i64,
+    pub deed: Deed,
+}
+
+/// What a player sends: the deed, and how many entries they knew of. If there are more by now, the
+/// rules may say something else, so the player has to look again.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NewEntry {
+    pub known: u32,
+    pub deed: Deed,
+}
+
+/// A planet that a player holds.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Claim {
+    /// The player, and the kill team that took the planet, which is its garrison.
+    pub holder: Side,
+    /// The number of the entry that took it.
+    pub since: u32,
+    /// Who attacks it, and how many games in a row they won here.
+    pub siege: Option<(String, u8)>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Touched {
+    /// The system as players have changed it, and who did last.
+    pub changed: Option<(String, StarSystem)>,
+    /// By the numbers of the planets, which count from 1.
+    pub claims: BTreeMap<u8, Claim>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Traveller {
+    pub at: Address,
+    pub jumps: u32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Plan {
+    pub place: Place,
+    pub sides: [Side; 2],
+}
+
+/// What a game changed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fought {
+    /// The number of its entry.
+    pub entry: u32,
+    pub at: i64,
+    pub place: Place,
+    pub sides: [Side; 2],
+    pub winner: Option<u8>,
+    pub story: String,
+    /// Who held the planet before.
+    pub before: Option<Side>,
+    /// Whether the winner took it with this game.
+    pub taken: bool,
+    /// Who held the whole system before and after, if that changed.
+    pub system: Option<[Option<String>; 2]>,
+}
+
+impl Fought {
+    pub fn winner(&self) -> Option<&Side> {
+        self.sides.get(usize::from(self.winner?))
+    }
+}
+
+/// The galaxy as the players have made it. Whatever is not in here is as the seed made it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct War {
+    pub systems: BTreeMap<Address, Touched>,
+    pub travellers: HashMap<String, Traveller>,
+    pub plans: Vec<Plan>,
+    /// The first one comes first.
+    pub games: Vec<Fought>,
+    pub warp: bool,
+    /// How many entries it is made from.
+    pub entries: u32,
+}
+
+impl Default for War {
+    fn default() -> Self {
+        Self {
+            systems: BTreeMap::new(),
+            travellers: HashMap::new(),
+            plans: Vec::new(),
+            games: Vec::new(),
+            warp: RULES.warp,
+            entries: 0,
+        }
+    }
+}
+
+impl War {
+    pub fn of<'a>(entries: impl IntoIterator<Item = &'a Entry>) -> Self {
+        let mut war = Self::default();
+        for entry in entries {
+            war.add(entry);
+        }
+        war
+    }
+
+    /// The system as players changed it, or as the seed made it.
+    pub fn system(&self, address: Address) -> StarSystem {
+        let changed = self
+            .systems
+            .get(&address)
+            .and_then(|one| one.changed.as_ref());
+        changed.map_or_else(|| StarSystem::at(address), |(_, design)| design.clone())
+    }
+
+    pub fn claim(&self, place: Place) -> Option<&Claim> {
+        self.systems.get(&place.system)?.claims.get(&place.planet?)
+    }
+
+    /// The player who holds most of the planets of a system, and with that the system.
+    pub fn holder(&self, system: Address) -> Option<&str> {
+        let claims = &self.systems.get(&system)?.claims;
+        let planets = self.system(system).planets.len();
+        claims.values().find_map(|claim| {
+            let player = claim.holder.player.as_str();
+            let held = claims.values().filter(|one| one.holder.player == player);
+            (held.count() * 2 > planets).then_some(player)
+        })
+    }
+
+    pub fn planets(&self, player: &str) -> usize {
+        let claims = self.systems.values().flat_map(|one| one.claims.values());
+        claims.filter(|claim| claim.holder.player == player).count()
+    }
+
+    pub fn systems(&self, player: &str) -> usize {
+        let held = self.systems.keys();
+        held.filter(|one| self.holder(**one) == Some(player))
+            .count()
+    }
+
+    pub fn traveller(&self, player: &str) -> Traveller {
+        let start = || Traveller {
+            at: home(),
+            jumps: RULES.first_jumps,
+        };
+        self.travellers.get(player).cloned().unwrap_or_else(start)
+    }
+
+    /// Who of two players says where they fight: the one with fewer planets, so that whoever is
+    /// behind can choose a planet that is worth it. Nobody if they have the same number.
+    pub fn chooser<'a>(&self, one: &'a str, other: &'a str) -> Option<&'a str> {
+        match self.planets(one).cmp(&self.planets(other)) {
+            std::cmp::Ordering::Less => Some(one),
+            std::cmp::Ordering::Equal => None,
+            std::cmp::Ordering::Greater => Some(other),
+        }
+    }
+
+    /// Whether two players may fight at a place, and if not, why.
+    pub fn can_fight(&self, place: Place, players: [&str; 2]) -> Result<(), &'static str> {
+        let Some(planet) = place.planet else {
+            return Err("Choose a planet to fight for.");
+        };
+        if usize::from(planet) > self.system(place.system).planets.len() {
+            return Err("This planet does not exist.");
+        }
+        if players[0] == players[1] {
+            return Err("A game is between two different players.");
+        }
+        if let Some(claim) = self.claim(place)
+            && !players.contains(&claim.holder.player.as_str())
+        {
+            return Err("Only the player who holds this planet can defend it.");
+        }
+        let here = |player: &str| self.traveller(player).at == place.system;
+        // The other one follows for this game, wherever they are. So two players can always meet.
+        let there = match self.chooser(players[0], players[1]) {
+            Some(chooser) => here(chooser),
+            None => players.into_iter().any(here),
+        };
+        if self.warp && !there {
+            return Err(
+                "The player who chooses where to fight has to be in this system. Travel there first, or fight where they are.",
+            );
+        }
+        Ok(())
+    }
+
+    /// Jumps from where a player is.
+    pub fn jumps(&self, player: &str, to: Address) -> u32 {
+        let from = self.traveller(player).at;
+        let distance = stars::position(from).distance(stars::position(to));
+        (distance / RULES.jump).ceil() as u32
+    }
+
+    /// Whether a player may change a planet, and if not, why. Whoever takes a planet shapes it.
+    pub fn can_design(&self, player: &str, place: Place) -> Result<(), &'static str> {
+        match self.claim(place) {
+            Some(claim) if claim.holder.player == player => Ok(()),
+            _ => Err("Only the player who holds this planet can change it."),
+        }
+    }
+
+    /// Whether a player may change a system as a whole, and if not, why.
+    pub fn can_build(&self, player: &str, system: Address) -> Result<(), &'static str> {
+        match self.holder(system) {
+            Some(holder) if holder == player => Ok(()),
+            _ => Err("Only the player who holds this system can change it."),
+        }
+    }
+
+    /// Whether a player may do something now. Returns it with tidy text, or says why not.
+    pub fn checked(&self, player: &str, deed: Deed) -> Result<Deed, &'static str> {
+        let mine = |sides: &[Side; 2]| match sides.iter().any(|side| side.player == player) {
+            true => Ok(()),
+            false => Err("Only the two players of a game can do this."),
+        };
+        let players =
+            |sides: &[Side; 2]| -> [String; 2] { sides.each_ref().map(|side| side.player.clone()) };
+        match deed {
+            Deed::Plan { place, sides } => {
+                mine(&sides)?;
+                let both = players(&sides);
+                self.can_fight(place, both.each_ref().map(String::as_str))?;
+                if let Some(chooser) = self.chooser(&both[0], &both[1])
+                    && chooser != player
+                {
+                    return Err("The player with fewer planets chooses where you fight next.");
+                }
+                Ok(Deed::Plan { place, sides })
+            }
+            Deed::CallOff { players } => match players.iter().any(|one| one == player) {
+                true => Ok(Deed::CallOff { players }),
+                false => Err("Only the two players of a game can do this."),
+            },
+            Deed::Fight {
+                place,
+                sides,
+                winner,
+                story,
+            } => {
+                mine(&sides)?;
+                let both = players(&sides);
+                self.can_fight(place, both.each_ref().map(String::as_str))?;
+                if winner.is_some_and(|winner| winner > 1) {
+                    return Err("Choose who won.");
+                }
+                let story = story.trim().to_owned();
+                if story.chars().count() > LONGEST_STORY {
+                    return Err("The story can have at most 2000 letters.");
+                }
+                Ok(Deed::Fight {
+                    place,
+                    sides,
+                    winner,
+                    story,
+                })
+            }
+            Deed::Design {
+                place,
+                name,
+                kind,
+                seed,
+                radius,
+            } => {
+                self.can_design(player, place)?;
+                let deed = Deed::Design {
+                    place,
+                    name: name.trim().to_owned(),
+                    kind,
+                    seed,
+                    radius,
+                };
+                self.designed(&deed).checked()?;
+                Ok(deed)
+            }
+            Deed::Build {
+                system,
+                name,
+                orbits,
+            } => {
+                self.can_build(player, system)?;
+                // Before anything is made from them.
+                if orbits.len() > MOST {
+                    return Err("A system has at most 11 planets.");
+                }
+                let claims = &self
+                    .systems
+                    .get(&system)
+                    .ok_or("Nobody was here yet.")?
+                    .claims;
+                if claims
+                    .keys()
+                    .any(|planet| usize::from(*planet) > orbits.len())
+                {
+                    return Err("A planet that someone holds stays.");
+                }
+                let held = claims
+                    .values()
+                    .filter(|claim| claim.holder.player == player);
+                if held.count() * 2 <= orbits.len() {
+                    return Err("With that many planets, you would not hold the system any more.");
+                }
+                let deed = Deed::Build {
+                    system,
+                    name: name.trim().to_owned(),
+                    orbits,
+                };
+                self.designed(&deed).checked()?;
+                Ok(deed)
+            }
+            Deed::Travel { to } => {
+                if !self.warp {
+                    return Err("Travelling is turned off. You can fight anywhere.");
+                }
+                let traveller = self.traveller(player);
+                if traveller.at == to {
+                    return Err("You are there already.");
+                }
+                if self.jumps(player, to) > traveller.jumps {
+                    return Err(
+                        "That is too far for the jumps you have. Every game brings one more.",
+                    );
+                }
+                Ok(Deed::Travel { to })
+            }
+            Deed::Warp { on } => Ok(Deed::Warp { on }),
+        }
+    }
+
+    /// Counts an entry that was checked when it was made. It does not check again, so that a
+    /// campaign still opens after the rules have changed.
+    pub fn add(&mut self, entry: &Entry) {
+        self.entries = entry.number;
+        match &entry.deed {
+            Deed::Plan { place, sides } => {
+                self.forget_plan(sides.each_ref().map(|side| side.player.as_str()));
+                self.plans.push(Plan {
+                    place: *place,
+                    sides: sides.clone(),
+                });
+            }
+            Deed::CallOff { players } => self.forget_plan(players.each_ref().map(String::as_str)),
+            Deed::Fight {
+                place,
+                sides,
+                winner,
+                story,
+            } => {
+                self.forget_plan(sides.each_ref().map(|side| side.player.as_str()));
+                for side in sides {
+                    let mut traveller = self.traveller(&side.player);
+                    traveller.jumps += RULES.jumps_per_game;
+                    self.travellers.insert(side.player.clone(), traveller);
+                }
+                let holder = |war: &Self| war.holder(place.system).map(str::to_owned);
+                let before = (self.claim(*place).cloned(), holder(self));
+                let taken = self.fight(entry.number, *place, sides, *winner);
+                let after = holder(self);
+                self.games.push(Fought {
+                    entry: entry.number,
+                    at: entry.at,
+                    place: *place,
+                    sides: sides.clone(),
+                    winner: *winner,
+                    story: story.clone(),
+                    before: before.0.map(|claim| claim.holder),
+                    taken,
+                    system: (before.1 != after).then_some([before.1, after]),
+                });
+            }
+            Deed::Design { place, .. } => {
+                let changed = self.designed(&entry.deed);
+                self.change(place.system, &entry.player, changed);
+            }
+            Deed::Build { system, .. } => {
+                let changed = self.designed(&entry.deed);
+                self.change(*system, &entry.player, changed);
+            }
+            Deed::Travel { to } => {
+                let cost = self.jumps(&entry.player, *to);
+                let traveller = Traveller {
+                    at: *to,
+                    jumps: self.traveller(&entry.player).jumps.saturating_sub(cost),
+                };
+                self.travellers.insert(entry.player.clone(), traveller);
+            }
+            Deed::Warp { on } => self.warp = *on,
+        }
+    }
+
+    /// Returns whether the winner took the planet.
+    fn fight(&mut self, number: u32, place: Place, sides: &[Side; 2], winner: Option<u8>) -> bool {
+        let winner = winner.and_then(|winner| sides.get(usize::from(winner)));
+        let (Some(winner), Some(planet)) = (winner, place.planet) else {
+            // A draw changes nothing, also not how often someone won before.
+            return false;
+        };
+        let claims = &mut self.systems.entry(place.system).or_default().claims;
+        let claim = claims.get_mut(&planet);
+        let (needed, held) = match claim {
+            Some(claim) if claim.holder.player == winner.player => {
+                claim.siege = None;
+                return false;
+            }
+            Some(claim) => (RULES.wins_for_held, Some(claim)),
+            None => (RULES.wins_for_free, None),
+        };
+        if let Some(claim) = held {
+            let wins = match &claim.siege {
+                Some((attacker, wins)) if *attacker == winner.player => wins + 1,
+                _ => 1,
+            };
+            if wins < needed {
+                claim.siege = Some((winner.player.clone(), wins));
+                return false;
+            }
+        }
+        claims.insert(
+            planet,
+            Claim {
+                holder: winner.clone(),
+                since: number,
+                siege: None,
+            },
+        );
+        true
+    }
+
+    /// The system as it is after a deed that changes it.
+    fn designed(&self, deed: &Deed) -> StarSystem {
+        match deed {
+            Deed::Design {
+                place,
+                name,
+                kind,
+                seed,
+                radius,
+            } => {
+                let mut system = self.system(place.system);
+                let index = usize::from(place.planet.unwrap_or(1)) - 1;
+                if let Some(planet) = system.planets.get_mut(index) {
+                    planet.name = name.clone();
+                    (planet.kind, planet.seed, planet.radius) = (*kind, *seed, *radius);
+                }
+                system
+            }
+            Deed::Build {
+                system,
+                name,
+                orbits,
+            } => self.system(*system).reshaped(*system, name.clone(), orbits),
+            _ => unreachable!("other deeds change no system"),
+        }
+    }
+
+    fn change(&mut self, system: Address, player: &str, changed: StarSystem) {
+        self.systems.entry(system).or_default().changed = Some((player.to_owned(), changed));
+    }
+
+    fn forget_plan(&mut self, players: [&str; 2]) {
+        self.plans.retain(|plan| {
+            !plan
+                .sides
+                .iter()
+                .all(|side| players.contains(&side.player.as_str()))
+        });
+    }
+}
+
+/// Whether a player may take back an entry: the last one, by whoever made it, or by either player
+/// of a game.
+pub fn can_take_back(last: &Entry, player: &str) -> bool {
+    let played = match &last.deed {
+        Deed::Fight { sides, .. } => sides.iter().any(|side| side.player == player),
+        _ => false,
+    };
+    played || last.player == player
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{shape::Shape, sight};
+    use glam::DVec3;
+
+    fn side(player: &str) -> Side {
+        Side {
+            player: player.into(),
+            team: format!("team of {player}"),
+        }
+    }
+
+    /// A campaign that keeps its entries, as the server does.
+    #[derive(Default)]
+    struct Table {
+        entries: Vec<Entry>,
+        war: War,
+    }
+
+    impl Table {
+        fn deed(&mut self, player: &str, deed: Deed) -> Result<(), &'static str> {
+            let entry = Entry {
+                number: self.war.entries + 1,
+                player: player.into(),
+                at: 0,
+                deed: self.war.checked(player, deed)?,
+            };
+            self.war.add(&entry);
+            self.entries.push(entry);
+            assert_eq!(War::of(&self.entries), self.war);
+            Ok(())
+        }
+
+        fn fight(
+            &mut self,
+            planet: u8,
+            players: [&str; 2],
+            winner: Option<u8>,
+        ) -> Result<(), &str> {
+            let fight = Deed::Fight {
+                place: at(planet),
+                sides: players.map(side),
+                winner,
+                story: String::new(),
+            };
+            self.deed(players[0], fight)
+        }
+
+        fn holder(&self, planet: u8) -> Option<&str> {
+            let claim = self.war.claim(at(planet))?;
+            Some(&claim.holder.player)
+        }
+    }
+
+    fn at(planet: u8) -> Place {
+        Place {
+            system: home(),
+            planet: Some(planet),
+        }
+    }
+
+    #[test]
+    fn everyone_starts_at_a_star_that_exists() {
+        let shape = Shape::new();
+        let near = sight::nearest(&shape, DVec3::new(-19_000.0, 0.0, 14_000.0));
+        assert_eq!(near.unwrap().to_string(), RULES.home);
+        assert!(stars::find(&shape, home()).is_some());
+    }
+
+    #[test]
+    fn one_win_takes_a_free_planet_and_two_in_a_row_a_held_one() {
+        let mut table = Table::default();
+        table.fight(1, ["ada", "bram"], None).unwrap();
+        assert_eq!(table.holder(1), None);
+        table.fight(1, ["ada", "bram"], Some(0)).unwrap();
+        assert_eq!(table.holder(1), Some("ada"));
+
+        table.fight(1, ["bram", "ada"], Some(0)).unwrap();
+        assert_eq!(table.holder(1), Some("ada"));
+        // The defence breaks the siege.
+        table.fight(1, ["bram", "ada"], Some(1)).unwrap();
+        table.fight(1, ["bram", "ada"], Some(0)).unwrap();
+        assert_eq!(table.holder(1), Some("ada"));
+        // A draw does not.
+        table.fight(1, ["bram", "ada"], None).unwrap();
+        table.fight(1, ["bram", "ada"], Some(0)).unwrap();
+        assert_eq!(table.holder(1), Some("bram"));
+        let last = table.war.games.last().unwrap();
+        assert!(last.taken);
+        assert_eq!(last.before, Some(side("ada")));
+    }
+
+    #[test]
+    fn most_planets_hold_the_system() {
+        let mut table = Table::default();
+        table.war.warp = false;
+        let planets = table.war.system(home()).planets.len() as u8;
+        let needed = planets / 2 + 1;
+        for planet in 1..=needed {
+            assert_eq!(table.war.holder(home()), None);
+            let fight = Deed::Fight {
+                place: at(planet),
+                sides: ["ada", "bram"].map(side),
+                winner: Some(0),
+                story: String::new(),
+            };
+            let number = table.war.entries + 1;
+            table.war.add(&Entry {
+                number,
+                player: "ada".into(),
+                at: 0,
+                deed: fight,
+            });
+        }
+        assert_eq!(table.war.holder(home()), Some("ada"));
+        assert_eq!(
+            (table.war.planets("ada"), table.war.systems("ada")),
+            (needed.into(), 1)
+        );
+        let last = table.war.games.last().unwrap();
+        assert_eq!(last.system, Some([None, Some("ada".into())]));
+    }
+
+    #[test]
+    fn only_the_holder_defends_and_only_players_of_a_game_report_it() {
+        let mut table = Table::default();
+        table.fight(1, ["ada", "bram"], Some(0)).unwrap();
+        assert!(table.fight(1, ["bram", "cleo"], Some(0)).is_err());
+        assert!(table.fight(200, ["bram", "ada"], Some(0)).is_err());
+        assert!(table.fight(2, ["ada", "ada"], Some(0)).is_err());
+        let sides = ["ada", "bram"].map(side);
+        let story = String::new();
+        let fight = Deed::Fight {
+            place: at(2),
+            sides,
+            winner: None,
+            story,
+        };
+        assert!(table.deed("cleo", fight).is_err());
+    }
+
+    #[test]
+    fn whoever_is_behind_plans_the_next_game() {
+        let mut table = Table::default();
+        let plan = |player: &str, other: &str| Deed::Plan {
+            place: at(2),
+            sides: [player, other].map(side),
+        };
+        table.deed("ada", plan("ada", "bram")).unwrap();
+        table.deed("bram", plan("bram", "ada")).unwrap();
+        assert_eq!(table.war.plans.len(), 1);
+        table.fight(1, ["ada", "bram"], Some(0)).unwrap();
+        assert!(table.war.plans.is_empty());
+        assert_eq!(table.war.chooser("ada", "bram"), Some("bram"));
+        assert!(table.deed("ada", plan("ada", "bram")).is_err());
+        table.deed("bram", plan("bram", "ada")).unwrap();
+        let players = ["ada", "bram"].map(str::to_owned);
+        table.deed("ada", Deed::CallOff { players }).unwrap();
+        assert!(table.war.plans.is_empty());
+    }
+
+    #[test]
+    fn a_journey_costs_jumps_and_games_bring_them() {
+        let mut table = Table::default();
+        let shape = Shape::new();
+        let from = stars::position(home());
+        let away = |distance: f64| sight::nearest(&shape, from + DVec3::X * distance).unwrap();
+        let (near, far) = (away(9_000.0), away(25_000.0));
+        assert_eq!(
+            (table.war.jumps("ada", near), table.war.jumps("ada", far)),
+            (1, 3)
+        );
+        assert!(table.deed("ada", Deed::Travel { to: far }).is_err());
+        table.fight(1, ["ada", "bram"], Some(1)).unwrap();
+        table.deed("ada", Deed::Travel { to: far }).unwrap();
+        assert_eq!(table.war.traveller("ada"), Traveller { at: far, jumps: 0 });
+        assert!(table.deed("ada", Deed::Travel { to: home() }).is_err());
+
+        // Ada is behind, so they fight where Ada is, and Bram comes along.
+        assert!(table.fight(2, ["ada", "bram"], Some(1)).is_err());
+        let there = Place {
+            system: far,
+            planet: Some(1),
+        };
+        assert_eq!(table.war.can_fight(there, ["ada", "bram"]), Ok(()));
+        table.deed("bram", Deed::Warp { on: false }).unwrap();
+        table.fight(2, ["ada", "bram"], Some(1)).unwrap();
+        assert!(table.deed("ada", Deed::Travel { to: near }).is_err());
+    }
+
+    #[test]
+    fn whoever_holds_a_planet_shapes_it() {
+        let mut table = Table::default();
+        let deed = Deed::Design {
+            place: at(1),
+            name: " Lantern Hold ".into(),
+            kind: PlanetKind::Ice,
+            seed: 4012,
+            radius: 1.0,
+        };
+        assert!(table.deed("ada", deed.clone()).is_err());
+        table.fight(1, ["ada", "bram"], Some(0)).unwrap();
+        assert!(table.deed("bram", deed.clone()).is_err());
+        let before = table.war.system(home());
+        table.deed("ada", deed).unwrap();
+        let after = table.war.system(home());
+        assert_eq!(after.planets[0].name, "Lantern Hold");
+        assert_eq!(after.planets[0].kind, PlanetKind::Ice);
+        assert_eq!(after.planets[0].distance, before.planets[0].distance);
+        assert_eq!(after.planets[1..], before.planets[1..]);
+    }
+
+    #[test]
+    fn whoever_holds_a_system_builds_it() {
+        let mut table = Table::default();
+        table.war.warp = false;
+        let before = table.war.system(home());
+        let count = before.planets.len();
+        let build = |orbits: Vec<Orbit>| Deed::Build {
+            system: home(),
+            name: "Reach".into(),
+            orbits,
+        };
+        table.war = War::default();
+        assert!(table.deed("ada", build(before.orbits())).is_err());
+        // Ada wins every time, and Bram, who has fewer planets, is at home too.
+        for planet in 1..=(count / 2 + 1) as u8 {
+            table.fight(planet, ["ada", "bram"], Some(0)).unwrap();
+        }
+        assert!(table.deed("bram", build(before.orbits())).is_err());
+        table.deed("ada", build(before.orbits())).unwrap();
+        assert_eq!(table.war.system(home()).name, "Reach");
+        // Two more planets than Ada can still hold most of, an even number, and a held one less.
+        let mut more = before.clone();
+        for _ in 0..2 {
+            let mut orbits = more.orbits();
+            orbits.push(more.free_orbit(home()).unwrap());
+            more = more.reshaped(home(), "Reach".into(), &orbits);
+            assert!(table.deed("ada", build(orbits)).is_err());
+        }
+        assert!(
+            table
+                .deed("ada", build(before.orbits()[..2].to_vec()))
+                .is_err()
+        );
+        table
+            .fight((count / 2 + 2) as u8, ["ada", "bram"], Some(0))
+            .unwrap();
+        table.deed("ada", build(more.orbits())).unwrap();
+        assert_eq!(table.war.system(home()).planets.len(), count + 2);
+        assert_eq!(table.war.holder(home()), Some("ada"));
+    }
+
+    #[test]
+    fn only_the_last_entry_is_taken_back_by_those_it_is_about() {
+        let mut table = Table::default();
+        table.fight(1, ["ada", "bram"], Some(0)).unwrap();
+        let last = table.entries.last().unwrap();
+        assert!(can_take_back(last, "ada") && can_take_back(last, "bram"));
+        assert!(!can_take_back(last, "cleo"));
+        let json = serde_json::to_string(last).unwrap();
+        assert_eq!(&serde_json::from_str::<Entry>(&json).unwrap(), last);
+    }
+}

@@ -9,11 +9,14 @@ pub mod exact;
 pub mod gesture;
 pub mod kind;
 pub mod names;
+pub mod place;
+pub mod planets;
 pub mod pool;
 pub mod shape;
 pub mod sight;
 pub mod stars;
 pub mod voyage;
+pub mod war;
 
 #[cfg(all(target_arch = "wasm32", feature = "page"))]
 mod web;
