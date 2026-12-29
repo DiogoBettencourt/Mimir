@@ -254,7 +254,7 @@ mod tests {
     use super::*;
     use crate::{
         camera::{Insets, Screen, close_up},
-        scene::{bodies, tests::starter},
+        scene::tests::sample,
     };
     use glam::Vec2;
 
@@ -265,7 +265,7 @@ mod tests {
 
     #[test]
     fn ships_stay_outside_the_planet_and_face_it() {
-        let bodies = bodies(starter(), 0);
+        let bodies = sample();
         let body = &bodies[WAR.planet];
         for time in [0.0, 600.0] {
             for ship in ships(&WAR, body, time) {
@@ -279,7 +279,7 @@ mod tests {
 
     #[test]
     fn shots_reach_the_side_of_the_planet_that_can_be_seen() {
-        let bodies = bodies(starter(), 0);
+        let bodies = sample();
         let body = &bodies[WAR.planet];
         let screen = Screen {
             size: Vec2::new(400.0, 800.0),

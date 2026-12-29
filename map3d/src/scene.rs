@@ -3,7 +3,7 @@
 use std::f32::consts::TAU;
 
 use glam::{Mat3, Vec3};
-use shared::{CampaignMap, Planet};
+use shared::Planet;
 
 use crate::{
     look::{Look, Ring, ground},
@@ -71,18 +71,6 @@ impl Body {
     }
 }
 
-/// The planets of one system. A `system` that does not exist has none.
-pub fn bodies(map: CampaignMap, system: usize) -> Vec<Body> {
-    let Some(system) = map.systems.get(system) else {
-        return Vec::new();
-    };
-    map.planets
-        .into_iter()
-        .filter(|planet| planet.system_id == system.id)
-        .map(Body::new)
-        .collect()
-}
-
 /// Radius of the dial around the system.
 pub fn rim(bodies: &[Body]) -> f32 {
     let furthest = bodies.iter().map(|body| body.orbit.furthest());
@@ -129,31 +117,11 @@ pub fn stars() -> Vec<[f32; 7]> {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use std::convert::Infallible;
 
-    /// The map of a new campaign.
-    pub fn starter() -> CampaignMap {
-        let mut count = 0;
-        let Ok(map) = shared::starter_map("campaign", || {
-            count += 1;
-            Ok::<_, Infallible>(format!("id-{count}"))
-        });
-        map
-    }
-
-    #[test]
-    fn the_test_page_shows_a_new_campaign() {
-        let sample = include_str!("../sample.json").trim_end();
-        let map = serde_json::to_string(&starter()).unwrap();
-        assert!(sample == map, "sample.json should be:\n{map}");
-    }
-
-    #[test]
-    fn only_the_planets_of_the_system_are_there() {
-        let mut map = starter();
-        map.planets[0].system_id = "elsewhere".to_owned();
-        assert_eq!(bodies(map.clone(), 0).len(), 11);
-        assert_eq!(bodies(map, 1).len(), 0);
+    /// The planets on the test page.
+    pub fn sample() -> Vec<Body> {
+        let planets: Vec<Planet> = serde_json::from_str(include_str!("../sample.json")).unwrap();
+        planets.into_iter().map(Body::new).collect()
     }
 
     #[test]

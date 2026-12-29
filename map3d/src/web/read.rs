@@ -1,8 +1,8 @@
-//! Reads a campaign's map with the browser's own JSON parser. A parser in this crate would add a
+//! Reads the planets of a system with the browser's own JSON parser. A parser in this crate would add a
 //! third to the size of the whole map.
 
 use js_sys::{Array, JSON, Reflect};
-use shared::{CampaignMap, Faction, Planet, PlanetKind, Route, System};
+use shared::{Planet, PlanetKind};
 use wasm_bindgen::{JsCast, JsValue};
 
 use crate::{fleet::War, look::light};
@@ -21,67 +21,22 @@ impl Fields {
     fn number(&self, name: &str) -> Result<f64, String> {
         self.get(name)?.as_f64().ok_or_else(|| missing(name))
     }
-
-    fn place(&self) -> Result<[f32; 3], String> {
-        let [x, y, z] = ["x", "y", "z"].map(|name| self.number(name));
-        Ok([x? as f32, y? as f32, z? as f32])
-    }
-
-    fn list<T>(
-        &self,
-        name: &str,
-        read: fn(&Fields) -> Result<T, String>,
-    ) -> Result<Vec<T>, String> {
-        let list: Array = self.get(name)?.dyn_into().map_err(|_| missing(name))?;
-        list.iter().map(|item| read(&Fields(item))).collect()
-    }
 }
 
 fn missing(name: &str) -> String {
-    format!("The campaign's map has no usable {name}.")
+    format!("The map has no usable {name}.")
 }
 
-pub fn campaign_map(json: &str) -> Result<CampaignMap, String> {
-    let map = Fields(JSON::parse(json).map_err(|_| "The campaign's map is not JSON.")?);
-    Ok(CampaignMap {
-        factions: map.list("factions", faction)?,
-        systems: map.list("systems", system)?,
-        planets: map.list("planets", planet)?,
-        routes: map.list("routes", route)?,
-    })
-}
-
-fn faction(from: &Fields) -> Result<Faction, String> {
-    Ok(Faction {
-        id: from.text("id")?,
-        campaign_id: from.text("campaign_id")?,
-        name: from.text("name")?,
-        colour: from.text("colour")?,
-    })
-}
-
-fn system(from: &Fields) -> Result<System, String> {
-    let [x, y, z] = from.place()?;
-    Ok(System {
-        id: from.text("id")?,
-        campaign_id: from.text("campaign_id")?,
-        name: from.text("name")?,
-        x,
-        y,
-        z,
-    })
+pub fn planets(json: &str) -> Result<Vec<Planet>, String> {
+    let list = JSON::parse(json).ok().and_then(|list| list.dyn_into().ok());
+    let list: Array = list.ok_or("The map is not a list of planets.")?;
+    list.iter().map(|item| planet(&Fields(item))).collect()
 }
 
 fn planet(from: &Fields) -> Result<Planet, String> {
-    let [x, y, z] = from.place()?;
+    let number = |name| from.number(name).map(|number| number as f32);
     let kind = from.text("kind")?;
     Ok(Planet {
-        id: from.text("id")?,
-        campaign_id: from.text("campaign_id")?,
-        system_id: from.text("system_id")?,
-        controller_id: from.get("controller_id")?.as_string(),
-        // The map shows only the faction.
-        holding_team_id: None,
         name: from.text("name")?,
         kind: match kind.as_str() {
             "hive" => PlanetKind::Hive,
@@ -92,18 +47,10 @@ fn planet(from: &Fields) -> Result<Planet, String> {
             _ => return Err(missing("kind")),
         },
         seed: from.number("seed")? as u32,
-        x,
-        y,
-        z,
-        radius: from.number("radius")? as f32,
-    })
-}
-
-fn route(from: &Fields) -> Result<Route, String> {
-    Ok(Route {
-        campaign_id: from.text("campaign_id")?,
-        system_a_id: from.text("system_a_id")?,
-        system_b_id: from.text("system_b_id")?,
+        x: number("x")?,
+        y: number("y")?,
+        z: number("z")?,
+        radius: number("radius")?,
     })
 }
 
