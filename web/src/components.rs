@@ -181,6 +181,10 @@ impl Sending {
         });
     }
 
+    pub fn fail(self, why: String) {
+        self.problem.set(Some(why));
+    }
+
     pub fn problem(self) -> impl IntoView {
         move || {
             let text = self.problem.get()?;

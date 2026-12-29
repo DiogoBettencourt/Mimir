@@ -3,8 +3,8 @@
 // thousands of light years.
 in vec3 ray;
 uniform vec3 eye;
-uniform sampler2D map, noise;
-uniform float steps, most;
+uniform sampler2D map, noise, zones;
+uniform float steps, most, zoned;
 out vec4 o;
 
 const float DISC = 2.6;
@@ -66,5 +66,15 @@ void main() {
     // Eyes get used to the bright middle: inside the disc, everything around them is light.
     float inside = smoothstep(4.5, .5, abs(eye.y)) * smoothstep(45., 12., length(eye.xz));
     vec3 seen = 1. - exp(-light * mix(.85, .3, inside));
+    // The zones of the setting lie flat in the middle of the disc, for a view from outside.
+    float down = -eye.y / (abs(d.y) < 1e-4 ? 1e-4 : d.y);
+    if (zoned > 0. && down > 0.) {
+        vec2 p = eye.xz + d.xz * down;
+        vec4 zone = texture(zones, p / 131.072 + .5);
+        // A rift is stronger than anything else, and frayed.
+        float torn = smoothstep(.62, 1., zone.a), frayed = texture(noise, p * .06).g + texture(noise, p * .17).r - .5;
+        float strength = min(zone.a, .6) * .3 + torn * max(frayed - .1, 0.) * .95;
+        seen += zone.rgb * strength * zoned * smoothstep(57., 44., length(p));
+    }
     o = vec4(sqrt(seen) + (shift - .5) / 255., 1.);
 }

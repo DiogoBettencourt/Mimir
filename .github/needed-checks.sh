@@ -31,7 +31,7 @@ while IFS= read -r file; do
     map3d/load.js) needs=(map web) ;;
     map3d/src/* | map3d/sample.json) needs=(rust map web) ;;
     # The web app and the server ask the galaxy where systems are.
-    galaxy/src/* | galaxy/load.js) needs=(rust map server web) ;;
+    galaxy/src/* | galaxy/settings/* | galaxy/load.js) needs=(rust map server web) ;;
     galaxy/examples/*) needs=(rust) ;;
     galaxy/index.html) needs=(map) ;;
     web/src/*) needs=(rust web) ;;

@@ -71,20 +71,44 @@ impl Dice {
 impl StarSystem {
     /// The system as it is until a player changes it.
     pub fn at(address: Address) -> Self {
-        let name = names::system(address);
+        Self::in_zone(address, &names::system(address), &[])
+    }
+
+    /// The same system with another name, and with planets of some kinds, unless there are none.
+    pub fn in_zone(address: Address, name: &str, kinds: &[PlanetKind]) -> Self {
         let mut dice = Dice::of(address, 0);
         // 3, 5 or 7, mostly 5.
         let count = 3 + 2 * ((dice.roll() + dice.roll()) * 1.5) as usize;
         let mut distance = dice.between((3.3, 4.6));
         let planets = (0..count).map(|index| {
             let share = index as f32 / count as f32;
-            let mut planet = planet(address, &name, index, share);
+            let mut planet = planet(address, name, index, share);
+            if !kinds.is_empty() {
+                let roll = Dice::of(address, index + 201).roll();
+                planet.kind = kinds[(roll * kinds.len() as f32) as usize];
+            }
             planet.distance = hundredths(distance);
             distance += Dice::of(address, index + 101).between((2.85, 4.2));
             planet
         });
-        let planets = planets.collect();
-        Self { name, planets }
+        Self {
+            name: name.to_owned(),
+            planets: planets.collect(),
+        }
+    }
+
+    /// Adds planets, two at a time, until there are enough.
+    pub fn ensure(&mut self, address: Address, count: usize) {
+        while self.planets.len() < count {
+            for _ in 0..2 {
+                let Some(orbit) = self.free_orbit(address) else {
+                    return;
+                };
+                let mut orbits = self.orbits();
+                orbits.push(orbit);
+                *self = self.reshaped(address, self.name.clone(), &orbits);
+            }
+        }
     }
 
     /// The system with another name and other orbits. With more orbits than planets, the rest gets

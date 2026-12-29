@@ -1,12 +1,14 @@
 //! The view next to the pages: the galaxy, and the planets of a system once the view is close
 //! enough. The galaxy is drawn by the `galaxy` crate, and planets by `map3d`.
 
-use super::{Star, address_of, colour, name_of, system_of};
+use super::{Star, act, address_of, colour, name_of, system_of};
 use crate::campaign::{Open, PHONE};
 use crate::components::{BACK, Icon};
 use crate::space::{Map3d, load_map, wants_calm};
 use ::galaxy::address::Address;
 use ::galaxy::place::Place;
+use ::galaxy::setting::Setting;
+use ::galaxy::war::Deed;
 use js_sys::Reflect;
 use leptos::ev::Custom;
 use leptos::html;
@@ -48,6 +50,10 @@ extern "C" {
     fn visit(this: &Stars, address: &str) -> Result<bool, JsValue>;
     #[wasm_bindgen(method, catch)]
     fn home(this: &Stars) -> Result<(), JsValue>;
+    #[wasm_bindgen(method, catch, js_name = setSetting)]
+    fn set_setting(this: &Stars, setting: &str, zoned: bool) -> Result<(), JsValue>;
+    #[wasm_bindgen(method, catch)]
+    fn closest(this: &Stars, east: f64, south: f64) -> Result<Option<String>, JsValue>;
     #[wasm_bindgen(method, catch)]
     fn measure(this: &Stars) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch)]
@@ -196,6 +202,43 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
         {
             Ok(()) => opened.set(true),
             Err(_) => problem.set(true),
+        }
+    });
+    // Before the names of anything.
+    let setting = Memo::new(move |_| {
+        let setting = galaxy.war.with(|war| war.setting.clone());
+        setting.to_lines()
+    });
+    Effect::new(move |_| {
+        let (setting, zoned) = (setting.get(), galaxy.zoned.get());
+        if let (true, Some(stars)) = (opened.get(), stars.get_untracked()) {
+            let _ = stars.set_setting(&setting, zoned);
+        }
+    });
+    Effect::new(move |_| {
+        let (Some(text), true) = (galaxy.import.get(), opened.get()) else {
+            return;
+        };
+        galaxy.import.set(None);
+        let Some(stars) = stars.get_untracked() else {
+            return;
+        };
+        let wrong = |why| format!("This is not the file of a setting: {why}.");
+        let setting = serde_json::from_str::<Setting>(&text).map_err(wrong);
+        let setting = setting.and_then(|setting| {
+            setting.settled(|at| {
+                let found = stars.closest(at.x.into(), at.y.into()).ok()??;
+                found.parse().ok()
+            })
+        });
+        match setting {
+            Ok(setting) => {
+                let deed = Deed::Setting {
+                    setting: Some(Box::new(setting)),
+                };
+                act(open, galaxy.importing, deed, move || galaxy.home.notify());
+            }
+            Err(why) => galaxy.importing.fail(why),
         }
     });
     let visit = move |system: Address| {

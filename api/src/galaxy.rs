@@ -10,8 +10,8 @@ use crate::error::{Result, conflict, invalid, not_found};
 use crate::now;
 use crate::team::done;
 
-/// More than anyone sends: a system of twelve planets with long names.
-const LONGEST_DEED: usize = 12_000;
+/// More than anyone sends: a setting with many zones and landmarks.
+const LONGEST_DEED: usize = 100_000;
 
 #[derive(Deserialize)]
 struct Row {

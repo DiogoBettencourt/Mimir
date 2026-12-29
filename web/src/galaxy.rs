@@ -17,9 +17,11 @@ use crate::stories::StoriesAbout;
 use ::galaxy::address::Address;
 use ::galaxy::place::Place;
 use ::galaxy::planets::StarSystem;
+use ::galaxy::setting::Setting;
 use ::galaxy::stars;
 use ::galaxy::war::{Deed, Entry, Fought, RULES, Side, War, can_take_back};
 use leptos::ev::SubmitEvent;
+use leptos::html;
 use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::{use_location, use_navigate, use_params_map, use_query_map};
@@ -46,6 +48,11 @@ pub struct Galaxy {
     home: Trigger,
     measure: Trigger,
     measured: RwSignal<String>,
+    /// Whether the zones show.
+    zoned: RwSignal<bool>,
+    /// A setting that a player wants to import, as the text of its file.
+    import: RwSignal<Option<String>>,
+    importing: Sending,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -75,6 +82,9 @@ impl Galaxy {
             home: Trigger::new(),
             measure: Trigger::new(),
             measured: RwSignal::new(String::new()),
+            zoned: RwSignal::new(true),
+            import: RwSignal::new(None),
+            importing: Sending::default(),
         }
     }
 }
@@ -276,6 +286,7 @@ fn TakeBack() -> impl IntoView {
             Deed::Build { .. } => "the last change to a system",
             Deed::Travel { .. } => "the last journey",
             Deed::Warp { .. } => "the last change to warp travel",
+            Deed::Setting { .. } => "the last change of the setting",
         };
         let undo = move |_| {
             let request = async move {
@@ -411,9 +422,9 @@ pub fn Overview() -> impl IntoView {
                 )
             });
             let builder = touched
-                .changed
+                .changed_by
                 .as_ref()
-                .map(|(one, _)| format!(", changed by {}", named(open, one).replace("You", "you")));
+                .map(|one| format!(", changed by {}", named(open, one).replace("You", "you")));
             let about = [Some(held), holder, builder]
                 .into_iter()
                 .flatten()
@@ -423,7 +434,7 @@ pub fn Overview() -> impl IntoView {
         let rows: Vec<_> = rows.collect();
         match rows.is_empty() {
             true => view! {
-                <ul>{system_row(open, ::galaxy::war::home(), "Everyone starts here. Nobody holds a planet yet".to_owned())}</ul>
+                <ul>{system_row(open, war.home(), "Everyone starts here. Nobody holds a planet yet".to_owned())}</ul>
             }.into_any(),
             false => view! { <ul>{rows}</ul> }.into_any(),
         }
@@ -466,6 +477,7 @@ pub fn Overview() -> impl IntoView {
                 <button type="submit" class="quiet">"Go there"</button>
             </form>
             <Show when=move || wrong.get()><p class="wrong" role="alert">"This is not the address of a star system."</p></Show>
+            <SettingChoice />
             <h2>"Warp travel"</h2>
             <p>{move || match warp() {
                 true => format!(
@@ -482,6 +494,55 @@ pub fn Overview() -> impl IntoView {
             </div>
             <p class="hint" role="status">{galaxy.measured}</p>
         </article>
+    }
+}
+
+/// The setting of the campaign: its zones, and importing another one.
+#[component]
+fn SettingChoice() -> impl IntoView {
+    let open = expect_context::<Open>();
+    let galaxy = open.galaxy;
+    let form = galaxy.importing;
+    let name = move || galaxy.war.with(|war| war.setting.name.clone());
+    let is_standard = Memo::new(move |_| galaxy.war.with(|war| war.setting == Setting::standard()));
+    let zones = move || {
+        galaxy.war.with(|war| war.setting.zones.clone()).into_iter().map(|zone| view! {
+        <li><i class="flag" style:background=zone.colour aria-hidden="true"></i>{zone.name}</li>
+    }).collect_view()
+    };
+    let input = NodeRef::<html::Input>::new();
+    let chosen = move |_| {
+        let file = input
+            .get_untracked()
+            .and_then(|input| input.files()?.get(0));
+        let Some(file) = file else { return };
+        leptos::task::spawn_local(async move {
+            let text = wasm_bindgen_futures::JsFuture::from(file.text()).await;
+            galaxy
+                .import
+                .try_set(text.ok().and_then(|text| text.as_string()));
+            // The same file can be chosen again after it was changed.
+            if let Some(Some(input)) = input.try_get_untracked() {
+                input.set_value("");
+            }
+        });
+    };
+    let usual = move |_| act(open, form, Deed::Setting { setting: None }, || ());
+    view! {
+        <h2>"Setting"</h2>
+        <p>{move || format!("This galaxy is {}.", name())}</p>
+        <ul class="zones">{zones}</ul>
+        <div class="doit">
+            <button type="button" class="quiet" on:click=move |_| galaxy.zoned.update(|zoned| *zoned = !*zoned)>
+                {move || if galaxy.zoned.get() { "Hide the zones" } else { "Show the zones" }}
+            </button>
+            <label class="button quiet">"Import a setting"<input class="unseen" type="file" accept=".json,application/json" node_ref=input on:change=chosen /></label>
+            <Show when=move || !is_standard.get()>
+                <button type="button" class="quiet" on:click=usual disabled=form.busy>"Use the usual setting"</button>
+            </Show>
+        </div>
+        <p class="hint">"A setting is a file with zones, a rift and famous systems. Everyone in the campaign sees it. Systems where someone has fought stay as they are."</p>
+        {form.problem()}
     }
 }
 
@@ -552,6 +613,12 @@ fn SystemPage(system: Address) -> impl IntoView {
         star.and_then(|star| star.kind)
             .unwrap_or_else(|| "Star system".to_owned())
     };
+    let zone = move || {
+        let zone = galaxy
+            .war
+            .with(|war| Some(war.setting.zone(system)?.name.clone()))?;
+        Some(view! { <div><dt>"Zone"</dt><dd>{zone}</dd></div> })
+    };
     let form = Sending::default();
     let holder = {
         move || {
@@ -570,7 +637,7 @@ fn SystemPage(system: Address) -> impl IntoView {
     };
     let builder = move || {
         galaxy.war.with(|war| {
-            let (player, _) = war.systems.get(&system)?.changed.as_ref()?;
+            let player = war.systems.get(&system)?.changed_by.as_ref()?;
             Some(view! { <div><dt>"Last changed by"</dt><dd>{named(open, player)}</dd></div> })
         })
     };
@@ -647,6 +714,7 @@ fn SystemPage(system: Address) -> impl IntoView {
             <dl class="facts">
                 <div><dt>"Held by"</dt><dd>{holder}</dd></div>
                 {builder}
+                {zone}
                 <div><dt>"Address"</dt><dd class="address">{system.to_string()}</dd></div>
             </dl>
             <h2>"Planets"</h2>

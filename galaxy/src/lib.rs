@@ -12,6 +12,7 @@ pub mod names;
 pub mod place;
 pub mod planets;
 pub mod pool;
+pub mod setting;
 pub mod shape;
 pub mod sight;
 pub mod stars;

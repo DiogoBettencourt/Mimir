@@ -1,17 +1,32 @@
 //! Names next to the brightest stars, next to the selected one, and next to marked systems.
 
+use std::sync::Arc;
+
 use glam::{DVec3, Vec2};
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{Document, Element, HtmlElement};
 
 use crate::{
-    address::Address, camera::Camera, names::system, shape::Shape, sight::Sight, stars::position,
+    address::Address, camera::Camera, setting::Setting, shape::Shape, sight::Sight, stars::position,
 };
 
 /// Milliseconds after which other stars can get names.
 const PAUSE: f64 = 350.0;
 /// Stars that are fainter than this get none.
 const BRIGHT: f32 = 24.0;
+
+/// Pixels between two names.
+const APART: Vec2 = Vec2::new(6.0, 2.0);
+/// How far from the galaxy the view has to be for the names of zones, in light years.
+const OUTSIDE: f64 = 9_000.0;
+
+/// The name of a zone, which lies flat on the map.
+struct Region {
+    element: HtmlElement,
+    position: DVec3,
+    size: Vec2,
+    shown: bool,
+}
 
 /// A system that always shows its name.
 pub struct Mark {
@@ -35,9 +50,50 @@ pub struct Names {
     place: HtmlElement,
     marks: Vec<Mark>,
     chosen: Option<Address>,
+    setting: Arc<Setting>,
+    regions: Vec<Region>,
     list: Vec<Name>,
     /// When the names were given out, or nothing if that has to be done again.
     given: Option<f64>,
+}
+
+/// The parts of the screen that have a name already.
+struct Taken(Vec<(Vec2, Vec2)>);
+
+impl Taken {
+    /// Whether there is room for a name, which takes it. With `always`, there is always room.
+    fn take(&mut self, low: Vec2, size: Vec2, always: bool) -> bool {
+        let high = low + size;
+        let free = |(other_low, other_high): &(Vec2, Vec2)| {
+            high.cmplt(*other_low).any() || low.cmpgt(*other_high).any()
+        };
+        let shows = always || self.0.iter().all(free);
+        if shows {
+            self.0.push((low - APART, high + APART));
+        }
+        shows
+    }
+}
+
+fn size(element: &HtmlElement) -> Vec2 {
+    Vec2::new(
+        element.offset_width() as f32,
+        element.offset_height() as f32,
+    )
+}
+
+/// Moves a name to a place, or hides it.
+fn show(element: &HtmlElement, spot: Option<Vec2>, shown: &mut bool) {
+    let style = element.style();
+    // These only fail for styles that cannot be changed.
+    if let Some(Vec2 { x, y }) = spot {
+        let _ = style.set_property("transform", &format!("translate({x:.1}px, {y:.1}px)"));
+    }
+    if *shown != spot.is_some() {
+        *shown = spot.is_some();
+        let visible = if *shown { "visible" } else { "hidden" };
+        let _ = style.set_property("visibility", visible);
+    }
 }
 
 impl Names {
@@ -51,6 +107,8 @@ impl Names {
             place,
             marks: Vec::new(),
             chosen: None,
+            setting: Arc::default(),
+            regions: Vec::new(),
             list: Vec::new(),
             given: None,
         })
@@ -60,11 +118,48 @@ impl Names {
         &self.place
     }
 
+    pub fn set(&mut self, setting: Arc<Setting>) -> Result<(), JsValue> {
+        for region in self.regions.drain(..) {
+            region.element.remove();
+        }
+        for zone in &setting.zones {
+            let element = self.write(&zone.name, "zone", &zone.colour)?;
+            let label = zone.label();
+            self.regions.push(Region {
+                size: Vec2::ZERO,
+                element,
+                position: DVec3::new(label.x.into(), 0.0, label.y.into()),
+                shown: false,
+            });
+        }
+        self.setting = setting;
+        self.forget();
+        Ok(())
+    }
+
+    fn write(&self, text: &str, class: &str, colour: &str) -> Result<HtmlElement, JsValue> {
+        let element: HtmlElement = self.document.create_element("span")?.unchecked_into();
+        let name = self.document.create_element("b")?;
+        name.set_text_content(Some(text));
+        element.set_class_name(class);
+        element.style().set_property("--by", colour)?;
+        element.style().set_property("visibility", "hidden")?;
+        element.append_child(&name)?;
+        self.place.append_child(&element)?;
+        Ok(element)
+    }
+
+    /// Writes all names of systems again.
+    fn forget(&mut self) {
+        for name in self.list.drain(..) {
+            name.element.remove();
+        }
+        self.given = None;
+    }
+
     pub fn mark(&mut self, marks: Vec<Mark>) {
         self.marks = marks;
-        self.list.clear();
-        self.place.set_inner_html("");
-        self.given = None;
+        self.forget();
     }
 
     pub fn choose(&mut self, address: Option<Address>) {
@@ -90,33 +185,32 @@ impl Names {
             self.given = Some(now);
             self.give(camera, sight, shape, count);
         }
-        let mut taken: Vec<(Vec2, Vec2)> = Vec::with_capacity(self.list.len());
-        for name in &mut self.list {
+        let mut taken = Taken(Vec::with_capacity(self.list.len() + self.regions.len()));
+        let put = |name: &mut Name, taken: &mut Taken| {
             let offset = (name.position - camera.eye).as_vec3();
             let spot = camera.place(offset).filter(|spot| {
                 let inside = spot.cmpgt(Vec2::ZERO) & spot.cmplt(camera.screen.size);
                 let low = *spot + Vec2::new(11.0, -name.size.y / 2.0);
-                let high = low + name.size;
-                let free = taken.iter().all(|(other_low, other_high)| {
-                    high.cmplt(*other_low).any() || low.cmpgt(*other_high).any()
-                });
-                let shows = inside.all() && (free || name.always);
-                if shows {
-                    taken.push((low, high));
-                }
-                shows
+                inside.all() && taken.take(low, name.size, name.always)
             });
-            let style = name.element.style();
-            // These only fail for styles that cannot be changed.
-            if let Some(Vec2 { x, y }) = spot {
-                let _ = style.set_property("transform", &format!("translate({x:.1}px, {y:.1}px)"));
-            }
-            if name.shown != spot.is_some() {
-                name.shown = spot.is_some();
-                let shown = if name.shown { "visible" } else { "hidden" };
-                let _ = style.set_property("visibility", shown);
-            }
+            show(&name.element, spot, &mut name.shown);
+        };
+        // The systems that always show their name come first in the list, then the zones.
+        let first = self.list.partition_point(|name| name.always);
+        let (always, others) = self.list.split_at_mut(first);
+        always.iter_mut().for_each(|name| put(name, &mut taken));
+        let outside = camera.eye.y.abs() > OUTSIDE;
+        for region in &mut self.regions {
+            let spot = outside.then(|| camera.place((region.position - camera.eye).as_vec3()));
+            let spot = spot.flatten().map(|middle| middle - region.size / 2.0);
+            let spot = spot.filter(|low| {
+                let high = *low + region.size;
+                let inside = low.cmpgt(Vec2::ZERO) & high.cmplt(camera.screen.size);
+                inside.all() && taken.take(*low, region.size, false)
+            });
+            show(&region.element, spot, &mut region.shown);
         }
+        others.iter_mut().for_each(|name| put(name, &mut taken));
     }
 
     /// Finds out which stars have names now. Those that keep theirs keep the element too.
@@ -124,6 +218,9 @@ impl Names {
         let mut wanted: Vec<(Address, bool)> = Vec::new();
         wanted.extend(self.chosen.map(|address| (address, true)));
         wanted.extend(self.marks.iter().map(|mark| (mark.address, true)));
+        // The systems that everyone knows come before those that are only bright.
+        let landmarks = self.setting.landmarks.iter();
+        wanted.extend(landmarks.filter_map(|one| Some((one.address?, false))));
         let bright = sight.brightest(camera, shape, count, BRIGHT);
         wanted.extend(bright.iter().map(|(address, _)| (*address, false)));
 
@@ -148,27 +245,28 @@ impl Names {
         for name in before {
             name.element.remove();
         }
+        // All at once, so that the browser works out the page once. The size of a name changes when
+        // its font arrives or the system is selected.
+        for name in &mut self.list {
+            name.size = size(&name.element);
+        }
+        for region in &mut self.regions {
+            region.size = size(&region.element);
+        }
     }
 
     fn create(&self, address: Address) -> Option<Name> {
-        let element: HtmlElement = self.document.create_element("span").ok()?.unchecked_into();
-        let text = self.document.create_element("b").ok()?;
-        match self.marks.iter().find(|mark| mark.address == address) {
-            Some(mark) => {
-                text.set_text_content(Some(&mark.name));
-                element.set_class_name("marked");
-                let _ = element.style().set_property("--by", &mark.colour);
+        let element = match self.marks.iter().find(|mark| mark.address == address) {
+            Some(mark) => self.write(&mark.name, "marked", &mark.colour),
+            None => {
+                let known = self.setting.landmark(address).is_some();
+                let class = if known { "landmark" } else { "" };
+                self.write(&self.setting.system_name(address), class, "")
             }
-            None => text.set_text_content(Some(&system(address))),
-        }
-        let _ = element.style().set_property("visibility", "hidden");
-        element.append_child(&text).ok()?;
-        self.place.append_child(&element).ok()?;
+        };
+        let element = element.ok()?;
         Some(Name {
-            size: Vec2::new(
-                element.offset_width() as f32,
-                element.offset_height() as f32,
-            ),
+            size: Vec2::ZERO,
             element,
             address,
             position: position(address),

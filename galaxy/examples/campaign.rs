@@ -6,7 +6,7 @@
 use galaxy::{
     exact::mix,
     place::Place,
-    war::{Deed, Entry, Side, War, home},
+    war::{Deed, Entry, Side, War},
 };
 
 /// Half a year with two or three games a week.
@@ -58,7 +58,7 @@ fn campaign(seed: u64, players: usize, skill: f64, bold: f64, sum: &mut Sum) {
             .to_owned();
         let rival = if pair[0] == chooser { pair[1] } else { pair[0] };
         // Everyone fights at home for as long as something is left there to fight for.
-        let system = home();
+        let system = war.home();
         let planets = 1..=war.system(system).planets.len() as u8;
         let places = planets.map(|planet| Place {
             system,
@@ -143,7 +143,10 @@ fn campaign(seed: u64, players: usize, skill: f64, bold: f64, sum: &mut Sum) {
 }
 
 fn main() {
-    let planets = War::default().system(home()).planets.len();
+    let planets = {
+        let war = War::default();
+        war.system(war.home()).planets.len()
+    };
     println!("{CAMPAIGNS} campaigns of {GAMES} games in a home system of {planets} planets");
     println!(
         "players skill bold | taken flipped/planet games-to-first-system never | system lost | lead changes, 0 ahead, best share"

@@ -7,7 +7,7 @@
 mod names;
 mod renderer;
 
-use std::cell::RefCell;
+use std::{cell::RefCell, sync::Arc};
 
 use glam::Vec2;
 use js_sys::{Array, Object, Reflect};
@@ -23,8 +23,8 @@ use crate::{
     camera::Screen,
     gesture::{Gesture, Hand},
     kind::Kind,
-    names::system,
     pool::Pool,
+    setting::{PICTURE, Setting},
     shape::Shape,
     sight::{Cost, Sight, nearest},
     stars::{find, fingerprint, position},
@@ -87,6 +87,9 @@ struct App {
     limits: &'static Limits,
     covered: [f32; 4],
     selected: Option<Address>,
+    setting: Arc<Setting>,
+    /// The picture of its zones, if they show.
+    zones: Vec<u8>,
     /// Whether the page was told that the view is at the star.
     entered: bool,
     cost: Cost,
@@ -158,6 +161,8 @@ pub fn open(place: &Element, calm: bool) -> Result<(), JsValue> {
         limits,
         covered: [0.0; 4],
         selected: None,
+        setting: Arc::default(),
+        zones: Vec::new(),
         entered: false,
         cost: Cost::default(),
         again: true,
@@ -236,6 +241,35 @@ pub fn home() {
     });
 }
 
+/// Gives the galaxy a setting, in the lines of [`Setting::to_lines`]: zones, a rift, and names.
+/// Without `zoned`, only the names.
+#[wasm_bindgen(js_name = setSetting)]
+pub fn set_setting(lines: &str, zoned: bool) -> Result<(), JsValue> {
+    let setting = Arc::new(Setting::from_lines(lines));
+    with_app(|app| {
+        if app.setting != setting || zoned == app.zones.is_empty() {
+            app.zones = match zoned && !(setting.zones.is_empty() && setting.rifts.is_empty()) {
+                true => setting.picture(),
+                false => Vec::new(),
+            };
+            app.show_zones();
+        }
+        app.setting = setting.clone();
+        app.voyage.touch();
+        app.names.set(setting)
+    })
+    .unwrap_or(Ok(()))
+}
+
+/// The address of the system closest to a place in the middle of the disc, in light years east and
+/// south of the middle of the galaxy.
+#[wasm_bindgen(js_name = closest)]
+pub fn closest(east: f64, south: f64) -> Option<String> {
+    let place = glam::DVec3::new(east, 0.0, south);
+    let address = with_app(|app| nearest(&app.shape, place)).flatten()?;
+    Some(address.to_string())
+}
+
 /// Multiplies the distance of the view.
 #[wasm_bindgen]
 pub fn zoom(factor: f64) {
@@ -275,7 +309,7 @@ pub fn describe(address: &str) -> Option<Object> {
         let place = position(address);
         Some(object([
             ("address", address.to_string().into()),
-            ("name", system(address).into()),
+            ("name", app.setting.system_name(address).into()),
             ("kind", kind.label.into()),
             ("heat", kind.heat.into()),
             ("light", kind.light.into()),
@@ -352,8 +386,15 @@ impl App {
     fn start_drawing(&mut self) -> Result<(), String> {
         let gl = gl::context(&self.canvas)?;
         self.renderer = Some(Renderer::new(gl, &self.shape, &mut self.pool)?);
+        self.show_zones();
         self.voyage.touch();
         Ok(())
+    }
+
+    fn show_zones(&mut self) {
+        if let Some(renderer) = &mut self.renderer {
+            renderer.show_zones(PICTURE, &self.zones);
+        }
     }
 
     fn resume(&mut self) -> Result<(), JsValue> {

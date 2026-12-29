@@ -4,7 +4,10 @@
 //! list from the start, so the server and every device come to the same result, and taking back the
 //! last thing needs no rules of its own. All numbers of the rules are in [`RULES`].
 
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::Arc,
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -12,6 +15,7 @@ use crate::{
     address::Address,
     place::Place,
     planets::{MOST, Orbit, StarSystem},
+    setting::Setting,
     stars,
 };
 use shared::PlanetKind;
@@ -30,7 +34,7 @@ pub struct Rules {
     /// Jumps that a player starts with, and gets for each game, won or lost.
     pub first_jumps: u32,
     pub jumps_per_game: u32,
-    /// Where everyone starts: a bright star in a spiral arm.
+    /// Where everyone starts if the setting does not say: a star in a spiral arm.
     pub home: &'static str,
 }
 
@@ -46,10 +50,6 @@ pub const RULES: Rules = Rules {
 
 /// The longest text about a game.
 pub const LONGEST_STORY: usize = 2000;
-
-pub fn home() -> Address {
-    RULES.home.parse().expect("a test checks it")
-}
 
 /// A player with the kill team that they play a game with.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,6 +102,11 @@ pub enum Deed {
     Warp {
         on: bool,
     },
+    /// Gives the galaxy another setting, or the usual one again. Systems that players touched stay
+    /// as they are.
+    Setting {
+        setting: Option<Box<Setting>>,
+    },
 }
 
 /// A deed as the campaign keeps it.
@@ -136,8 +141,11 @@ pub struct Claim {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Touched {
-    /// The system as players have changed it, and who did last.
-    pub changed: Option<(String, StarSystem)>,
+    /// The system as it is now, from the first game or change on. After that, another setting does
+    /// not change it any more.
+    pub system: Option<StarSystem>,
+    /// Who changed it last, if anyone did.
+    pub changed_by: Option<String>,
     /// By the numbers of the planets, which count from 1.
     pub claims: BTreeMap<u8, Claim>,
 }
@@ -187,6 +195,7 @@ pub struct War {
     /// The first one comes first.
     pub games: Vec<Fought>,
     pub warp: bool,
+    pub setting: Arc<Setting>,
     /// How many entries it is made from.
     pub entries: u32,
 }
@@ -199,6 +208,7 @@ impl Default for War {
             plans: Vec::new(),
             games: Vec::new(),
             warp: RULES.warp,
+            setting: Setting::standard(),
             entries: 0,
         }
     }
@@ -213,13 +223,20 @@ impl War {
         war
     }
 
+    /// Where players start: where the setting says, or else in a spiral arm.
+    pub fn home(&self) -> Address {
+        let usual = || RULES.home.parse().expect("a test checks it");
+        self.setting.home().unwrap_or_else(usual)
+    }
+
     /// The system as players changed it, or as the seed made it.
     pub fn system(&self, address: Address) -> StarSystem {
-        let changed = self
+        let kept = self
             .systems
             .get(&address)
-            .and_then(|one| one.changed.as_ref());
-        changed.map_or_else(|| StarSystem::at(address), |(_, design)| design.clone())
+            .and_then(|one| one.system.as_ref());
+        kept.cloned()
+            .unwrap_or_else(|| self.setting.system(address))
     }
 
     pub fn claim(&self, place: Place) -> Option<&Claim> {
@@ -250,7 +267,7 @@ impl War {
 
     pub fn traveller(&self, player: &str) -> Traveller {
         let start = || Traveller {
-            at: home(),
+            at: self.home(),
             jumps: RULES.first_jumps,
         };
         self.travellers.get(player).cloned().unwrap_or_else(start)
@@ -435,6 +452,12 @@ impl War {
                 Ok(Deed::Travel { to })
             }
             Deed::Warp { on } => Ok(Deed::Warp { on }),
+            Deed::Setting { setting } => {
+                let setting = setting.map(|one| (*one).checked()).transpose()?;
+                Ok(Deed::Setting {
+                    setting: setting.map(Box::new),
+                })
+            }
         }
     }
 
@@ -465,6 +488,8 @@ impl War {
                 }
                 let holder = |war: &Self| war.holder(place.system).map(str::to_owned);
                 let before = (self.claim(*place).cloned(), holder(self));
+                let system = self.system(place.system);
+                self.systems.entry(place.system).or_default().system = Some(system);
                 let taken = self.fight(entry.number, *place, sides, *winner);
                 let after = holder(self);
                 self.games.push(Fought {
@@ -496,6 +521,12 @@ impl War {
                 self.travellers.insert(entry.player.clone(), traveller);
             }
             Deed::Warp { on } => self.warp = *on,
+            Deed::Setting { setting } => {
+                self.setting = match setting {
+                    Some(setting) => Arc::new((**setting).clone()),
+                    None => Setting::standard(),
+                };
+            }
         }
     }
 
@@ -565,7 +596,9 @@ impl War {
     }
 
     fn change(&mut self, system: Address, player: &str, changed: StarSystem) {
-        self.systems.entry(system).or_default().changed = Some((player.to_owned(), changed));
+        let touched = self.systems.entry(system).or_default();
+        touched.system = Some(changed);
+        touched.changed_by = Some(player.to_owned());
     }
 
     fn forget_plan(&mut self, players: [&str; 2]) {
@@ -593,6 +626,10 @@ mod tests {
     use super::*;
     use crate::{shape::Shape, sight};
     use glam::DVec3;
+
+    fn home() -> Address {
+        War::default().home()
+    }
 
     fn side(player: &str) -> Side {
         Side {
@@ -655,6 +692,11 @@ mod tests {
         let shape = Shape::new();
         let near = sight::nearest(&shape, DVec3::new(-19_000.0, 0.0, 14_000.0));
         assert_eq!(near.unwrap().to_string(), RULES.home);
+        let war = War {
+            setting: Arc::new(Setting::default()),
+            ..War::default()
+        };
+        assert_eq!(war.home().to_string(), RULES.home);
         assert!(stars::find(&shape, home()).is_some());
     }
 
@@ -840,6 +882,37 @@ mod tests {
         table.deed("ada", build(more.orbits())).unwrap();
         assert_eq!(table.war.system(home()).planets.len(), count + 2);
         assert_eq!(table.war.holder(home()), Some("ada"));
+    }
+
+    #[test]
+    fn another_setting_leaves_touched_systems_alone() {
+        let mut table = Table::default();
+        table.fight(1, ["ada", "bram"], Some(0)).unwrap();
+        let before = table.war.system(home());
+        let other = sight::nearest(&Shape::new(), DVec3::new(3_000.0, 0.0, 9_000.0)).unwrap();
+        let name = table.war.system(other).name;
+        let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+        let setting = Setting {
+            name: "Other".into(),
+            zones: vec![crate::setting::Zone {
+                name: "All".into(),
+                colour: "#ffffff".into(),
+                outline: corners.map(|one| glam::Vec2::from(one) * 60_000.0).to_vec(),
+                label: None,
+                kinds: vec![],
+                starts: vec!["Every".into()],
+                ends: vec!["where".into()],
+            }],
+            ..Setting::default()
+        };
+        let deed = Deed::Setting {
+            setting: Some(Box::new(setting)),
+        };
+        table.deed("bram", deed).unwrap();
+        assert_eq!(table.war.system(home()), before);
+        assert_eq!(table.war.system(other).name, "Everywhere");
+        table.deed("ada", Deed::Setting { setting: None }).unwrap();
+        assert_eq!(table.war.system(other).name, name);
     }
 
     #[test]

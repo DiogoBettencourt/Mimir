@@ -118,7 +118,7 @@ async function inspect(name) {
   const { wide, small } = await page.evaluate(() => ({
     wide: document.documentElement.scrollWidth > innerWidth,
     small: [...document.querySelectorAll("button, .button, summary, .choice, input, textarea, select, header a, .row, .all, .spot, .time a")]
-      .filter((element) => !element.matches(".choice input") && element.checkVisibility() && Math.min(element.offsetWidth, element.offsetHeight) < 44)
+      .filter((element) => !element.matches(".choice input, .button input") && element.checkVisibility() && Math.min(element.offsetWidth, element.offsetHeight) < 44)
       .map(({ textContent }) => textContent),
   }));
   await page.setViewportSize(PHONE);
@@ -154,6 +154,25 @@ function serveCampaign(campaign = CAMPAIGN, next_game = null, battles = [], map 
   api["GET campaigns/war"] = (response) => send(response, 200, { campaign, players, teams, operatives, next_game, battles });
   api["GET campaigns/war/map"] = (response) => send(response, 200, map);
   api["GET campaigns/war/lore"] ??= (response) => send(response, 200, []);
+  api["GET campaigns/war/galaxy"] ??= (response) => send(response, 200, []);
+}
+
+/** Keeps what happens in the galaxy, as the server does. Returns the list. */
+function serveGalaxy(entries = []) {
+  api["GET campaigns/war/galaxy"] = (response) => send(response, 200, entries);
+  api["POST campaigns/war/galaxy"] = async (response, request) => {
+    const { known, deed } = await bodyOf(request);
+    if (known !== entries.length) return send(response, 409, { code: "conflict", message: "Something else happened." });
+    const entry = { number: known + 1, player: "user", at: 1_798_100_000 + known, deed };
+    entries.push(entry);
+    delete api[`DELETE campaigns/war/galaxy/${known}`];
+    api[`DELETE campaigns/war/galaxy/${known + 1}`] = (response) => {
+      entries.pop();
+      response.writeHead(204).end();
+    };
+    return send(response, 200, entry);
+  };
+  return entries;
 }
 
 async function bodyOf(request) {
@@ -1675,5 +1694,101 @@ test("the page of a relic shows who held it", async () => {
   await inspect("relic");
   await page.getByRole("link", { name: "Vesna" }).tap();
   await heading("Vesna", 1).waitFor();
+  assert.deepEqual(problems, []);
+});
+
+const GALAXY = "/campaigns/war/galaxy";
+const HOME = `${GALAXY}/DBBJ-009P-P00E`;
+const stars = () => page.locator(".sky.galaxy.ready").waitFor();
+
+/** Records a game that the kill team of the player wins against the rivals. */
+async function winAt(planet) {
+  await page.goto(`${address}${HOME}.${planet}`);
+  await page.getByRole("link", { name: "Record a game here" }).tap();
+  await page.getByLabel("One side").selectOption("lamps");
+  await page.getByLabel("The other side").selectOption("rust");
+  await page.locator(".choice", { hasText: "The Lamplighters" }).tap();
+  await page.getByRole("button", { name: "Save the result" }).tap();
+  await page.getByText("held by you").first().waitFor();
+}
+
+test("a player takes a planet in the galaxy, and changes what it is like", async () => {
+  serveCampaign();
+  const entries = serveGalaxy();
+  await page.goto(`${address}/campaigns/war`);
+  await page.getByRole("link", { name: "Open the galaxy" }).tap();
+  await heading("Galaxy", 1).waitFor();
+  await stars();
+  await inspect("galaxy");
+  await page.locator(".read .row", { hasText: "Everyone starts here" }).tap();
+  await heading("Firstlight", 1).waitFor();
+  await page.getByRole("button", { name: "See its planets" }).tap();
+  await page.locator(".sky.ready:not(.galaxy)").waitFor();
+  await inspect("galaxy-system");
+  await page.locator(".read").getByRole("link", { name: "Firstlight I", exact: false }).first().tap();
+  await heading("Firstlight I", 1).waitFor();
+  assert.equal(await page.getByRole("link", { name: "Change this planet" }).count(), 0);
+  await inspect("galaxy-planet");
+
+  await winAt(1);
+  assert.equal(entries.length, 1);
+  await page.getByRole("link", { name: "Change this planet" }).tap();
+  await page.getByLabel("Name").fill("Lantern Hold");
+  await page.getByLabel("Type").selectOption({ label: "Ice world" });
+  await inspect("galaxy-design");
+  await page.getByRole("button", { name: "Save", exact: true }).tap();
+  await heading("Lantern Hold", 1).waitFor();
+  await page.getByText("Ice world, held by you").first().waitFor();
+  assert.equal(entries.length, 2);
+  assert.deepEqual(problems, []);
+});
+
+test("whoever holds more than half of the planets changes the system", async () => {
+  serveCampaign();
+  const entries = serveGalaxy();
+  await winAt(1);
+  await page.goto(address + HOME);
+  await heading("Planets", 2).waitFor();
+  assert.equal(await page.getByRole("link", { name: "Change this system" }).count(), 0);
+  await winAt(2);
+  await winAt(3);
+  await page.goto(address + HOME);
+  await page.getByRole("link", { name: "Change this system" }).tap();
+  await page.locator(".choice").first().waitFor();
+  await inspect("galaxy-build");
+  // The last game can be taken back, and the system is nobody's again.
+  await page.goto(address + GALAXY);
+  await page.getByRole("button", { name: /^Take back the last/ }).tap();
+  await page.waitForFunction(() => !/Take back.*\(busy\)/.test(document.body.innerText));
+  await page.goto(address + HOME);
+  await heading("Planets", 2).waitFor();
+  assert.equal(entries.length, 2);
+  assert.equal(await page.getByRole("link", { name: "Change this system" }).count(), 0);
+  assert.deepEqual(problems, []);
+});
+
+test("a setting gives the galaxy other zones, and leaves what was fought over", async () => {
+  serveCampaign();
+  const entries = serveGalaxy();
+  await winAt(1);
+  await page.goto(address + GALAXY);
+  await stars();
+  await page.getByText("This galaxy is The Unlit Galaxy.").waitFor();
+  const file = page.locator("input[type=file]");
+  const setting = {
+    name: "Two shores",
+    home: "Harbour",
+    zones: [{ name: "The Near Shore", colour: "#4488cc", outline: [[-30000, 0], [0, 0], [0, 30000], [-30000, 30000]] }],
+    landmarks: [{ name: "Harbour", at: [-15000, 12000] }],
+  };
+  await file.setInputFiles({ name: "wrong.json", mimeType: "application/json", buffer: Buffer.from("[1") });
+  await page.getByText("This is not the file of a setting").waitFor();
+  await file.setInputFiles({ name: "shores.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(setting)) });
+  await page.getByText("This galaxy is Two shores.").waitFor();
+  await page.locator(".zones", { hasText: "The Near Shore" }).waitFor();
+  assert.equal(entries.length, 2);
+  await inspect("galaxy-setting");
+  await page.goto(address + HOME);
+  await heading("Firstlight", 1).waitFor();
   assert.deepEqual(problems, []);
 });

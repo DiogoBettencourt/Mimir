@@ -32,6 +32,9 @@ pub struct Renderer {
     ready: bool,
     map: WebGlTexture,
     noise: WebGlTexture,
+    zones: WebGlTexture,
+    /// Whether there is anything on that.
+    zoned: bool,
     palette: WebGlTexture,
     stars: WebGlTexture,
     batches: WebGlVertexArrayObject,
@@ -130,6 +133,8 @@ impl Renderer {
         fill(&gl, (Gl::R8, Gl::RED), (MAP, MAP), &bytes);
         let noise_texture = texture(&gl, Gl::LINEAR, Gl::REPEAT).ok_or(FULL)?;
         fill(&gl, (Gl::RG8, Gl::RG), (NOISE, NOISE), &noise());
+        let zones = texture(&gl, Gl::LINEAR, Gl::CLAMP_TO_EDGE).ok_or(FULL)?;
+        fill(&gl, (Gl::RGBA8, Gl::RGBA), (1, 1), &[0; 4]);
         let palette_texture = texture(&gl, Gl::NEAREST, Gl::CLAMP_TO_EDGE).ok_or(FULL)?;
         fill(&gl, (Gl::RGBA8, Gl::RGBA), (256, 14), &palette());
         let stars = texture(&gl, Gl::NEAREST, Gl::CLAMP_TO_EDGE).ok_or(FULL)?;
@@ -155,6 +160,8 @@ impl Renderer {
             ready: false,
             map,
             noise: noise_texture,
+            zones,
+            zoned: false,
             palette: palette_texture,
             stars,
             batches,
@@ -184,6 +191,17 @@ impl Renderer {
             self.ready = true;
         }
         Ok(true)
+    }
+
+    /// Shows the zones of a setting, as a picture from above. An empty one shows none.
+    pub fn show_zones(&mut self, side: usize, picture: &[u8]) {
+        self.zoned = !picture.is_empty();
+        self.painted = None;
+        if self.zoned {
+            self.gl.active_texture(Gl::TEXTURE0);
+            self.gl.bind_texture(Gl::TEXTURE_2D, Some(&self.zones));
+            fill(&self.gl, (Gl::RGBA8, Gl::RGBA), (side, side), picture);
+        }
     }
 
     /// Sends the stars that are new. Neighbouring rows go together.
@@ -330,6 +348,15 @@ impl Renderer {
         gl.bind_texture(Gl::TEXTURE_2D, Some(&self.map));
         gl.active_texture(Gl::TEXTURE1);
         gl.bind_texture(Gl::TEXTURE_2D, Some(&self.noise));
+        gl.active_texture(Gl::TEXTURE2);
+        gl.bind_texture(Gl::TEXTURE_2D, Some(&self.zones));
+        // Among the stars, there is nothing to see of them.
+        let height = (camera.eye.y.abs() / 1000.0) as f32;
+        let zoned = if self.zoned {
+            ((height - 2.0) / 9.0).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         self.haze.choose(gl);
         self.haze.set(gl, view);
         self.haze.set(
@@ -337,6 +364,8 @@ impl Renderer {
             &[
                 ("map", Value::Whole(0)),
                 ("noise", Value::Whole(1)),
+                ("zones", Value::Whole(2)),
+                ("zoned", Value::One(zoned)),
                 ("eye", Value::Three((camera.eye / 1000.0).as_vec3())),
                 ("steps", Value::One(steps)),
                 ("most", Value::One(self.most)),

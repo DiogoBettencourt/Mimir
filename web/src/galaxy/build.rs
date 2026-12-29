@@ -159,7 +159,14 @@ fn PlanetForm(place: Place) -> impl IntoView {
         .collect_view();
     // Its name, look and size as the seed made them. Where it is belongs to the system.
     let again = Callback::new(move |()| {
-        if let Some(first) = StarSystem::at(place.system).planets.into_iter().nth(index) {
+        if let Some(first) = open
+            .galaxy
+            .war
+            .with_untracked(|war| war.setting.system(place.system))
+            .planets
+            .into_iter()
+            .nth(index)
+        {
             planet.change(|planet| {
                 *planet = Design {
                     distance: planet.distance,
@@ -265,7 +272,7 @@ fn SystemForm(system: Address) -> impl IntoView {
     };
     // The planets keep what their holders made of them, and only go back to where they were.
     let again = Callback::new(move |()| {
-        let first = StarSystem::at(system);
+        let first = galaxy.war.with_untracked(|war| war.setting.system(system));
         let now = galaxy.war.with_untracked(|war| war.system(system));
         working_on.set(None);
         let mut orbits = first.orbits();
