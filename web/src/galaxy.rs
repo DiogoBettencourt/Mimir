@@ -478,10 +478,12 @@ pub fn Holders() -> impl IntoView {
             let traveller = war.traveller(&player.id);
             let held = match war.planets(&player.id) {
                 0 => "No planets yet".to_owned(),
-                planets => {
-                    let systems = count(war.systems(&player.id), "system");
-                    format!("{} and {systems}", count(planets, "planet"))
-                }
+                planets => match war.systems(&player.id) {
+                    0 => count(planets, "planet"),
+                    systems => {
+                        format!("{} and {}", count(planets, "planet"), count(systems, "system"))
+                    }
+                },
             };
             let at = war.warp.then(|| {
                 let place = system_of(traveller.at);
@@ -896,13 +898,6 @@ fn PlanetPage(place: Place) -> impl IntoView {
             <div><dt>"Garrison"</dt><dd><A href=open.address(&format!("/teams/{}", team.id))>{team.name}</A></dd></div>
         })
     };
-    let holder = move || {
-        galaxy.war.with(|war| {
-            war.claim(place).map_or("Nobody".to_owned(), |claim| {
-                named(open, &claim.holder.player)
-            })
-        })
-    };
     let system = system_of(place.system);
     let design = format!("{}/build", address_of(open, place));
     let can_build = Memo::new(move |_| galaxy.war.with(|war| war.can_design(&me, place)));
@@ -933,7 +928,6 @@ fn PlanetPage(place: Place) -> impl IntoView {
                 </Show>
             </div>
             <dl class="facts">
-                <div><dt>"Held by"</dt><dd>{holder}</dd></div>
                 {held}
                 <div><dt>"Star system"</dt><dd><A href=address_of(open, system)>{move || name_of(open, system)}</A></dd></div>
             </dl>

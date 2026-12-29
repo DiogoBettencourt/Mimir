@@ -58,6 +58,7 @@ input, textarea, select {
 }
 textarea { resize: vertical; }
 .hint { color: var(--dim); font-size: 15px; line-height: 1.45; }
+.hint a { color: var(--ink); text-underline-offset: 4px; }
 .wrong { color: var(--problem); font-weight: 600; }
 
 .skip { position: fixed; top: -100px; left: 8px; z-index: 10; padding: 10px; background: var(--ink); color: var(--on-ink); }
