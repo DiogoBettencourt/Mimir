@@ -66,8 +66,11 @@ Any player can do this with the codes that lead into no campaign, also with thos
 | `PUT /api/campaigns/<id>/teams/<team>/sheet` | The [sheet](#sheets) that the team now uses. Takes `{"sheet_id":"…"}`, or `{}` for a new one with an entry for each role in the team. Links the operatives to the entries that are called like their role or name |
 | `DELETE /api/campaigns/<id>/teams/<team>/sheet` | Nothing. Has the team use no sheet. The sheet stays |
 | `GET /api/campaigns/<id>/map` | Factions, systems, planets and routes |
+| `GET /api/campaigns/<id>/galaxy` | Everything that happened in the [galaxy](../galaxy/README.md), from the start. The app works out from it who holds what |
+| `POST /api/campaigns/<id>/galaxy` | The new entry. Takes `{"known":12,"deed":{…}}`, with a [`Deed`](../galaxy/src/war.rs) such as a game, and how many entries the player has seen. Gives the error `conflict` if there are more since |
+| `DELETE /api/campaigns/<id>/galaxy/<number>` | Nothing. Takes back the last entry, for those who may |
 | `GET /api/campaigns/<id>/lore` | The lore entries that the player may see, the latest first, with only the beginning of their texts. Add `?search=<words>` for those that have all of the words in the title or the text |
-| `POST /api/campaigns/<id>/lore` | The new entry. Takes `{"kind":"relic","title":"…","body":"…","visibility":"private","shared_with_id":"…","links":[{"kind":"planet","id":"…"}]}`. The last two can be left out. A link leads to a `planet`, `faction`, `team`, `operative` or another `entry` |
+| `POST /api/campaigns/<id>/lore` | The new entry. Takes `{"kind":"relic","title":"…","body":"…","visibility":"private","shared_with_id":"…","links":[{"kind":"planet","id":"…"}]}`. The last two can be left out. A link leads to a `planet`, `faction`, `team`, `operative`, another `entry`, or a `place` in the galaxy |
 | `GET /api/campaigns/<id>/lore/<id>` | One lore entry |
 | `PUT /api/campaigns/<id>/lore/<id>` | Nothing. Changes an entry, with the same fields and the `updated_at` that the player saw as `seen_at`. Gives the error `conflict` if it was changed since |
 | `DELETE /api/campaigns/<id>/lore/<id>` | Nothing. Removes an entry |

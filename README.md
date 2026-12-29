@@ -12,7 +12,7 @@ The games themselves are played on the tabletop. Afterwards, players record who 
 - **Teams:** each operative has a history of battles, scars, kills, nicknames and rivalries, and the fallen have a memorial. Players fill in the stats and rules of their teams once, in their own words, and have them at hand in every campaign. Mimir ships none.
 - **Map:** a star system with many planets, coloured by the faction that holds them. Each planet opens its story, and a replay shows past borders.
 - **Story:** a codex of planets, factions, characters, relics and events, plus a chronicle of battle reports and written entries. Entries can be public, or private to the author and one other player.
-- **Planet and system builder:** players design their own planets and put them together into a star system. The long-term goal is a galaxy where players hold sectors with their kill teams.
+- **Planet and system builder:** players design their own planets and put them together into a star system. The long-term goal is a [galaxy](galaxy/README.md) of full size, where players hold planets and systems with their kill teams.
 - **Campaign builder:** campaigns can be created without code.
 - **Mission builder:** missions for the tabletop can be created without code, with the terrain the group owns drawn as simple shapes.
 
@@ -58,6 +58,7 @@ New accounts need an invite code, which any player can create. The very first ac
 | [`shared`](shared/README.md) | Types and rules used by the other crates | Rust |
 | [`web`](web/README.md) | Interface: every screen except the 3D view | Leptos, client-side rendered |
 | [`map3d`](map3d/README.md) | 3D star map, loaded only in a campaign | Rust and WebGL2, compiled to WebAssembly |
+| [`galaxy`](galaxy/README.md) | The galaxy, its rules and its view, loaded only when a player opens it. A proof of concept | Rust and WebGL2, compiled to WebAssembly |
 | [`api`](api/README.md) | Sign-in, access checks, data and campaign changes | Cloudflare Workers with workers-rs |
 
 The [technical spec](docs/spec.md) describes every planned feature. Data lives in Cloudflare D1 (SQLite) and images in Cloudflare R2. One Worker serves both the API, under `/api/`, and the built web files.
@@ -94,7 +95,7 @@ SETUP_CODE=any-long-random-text
 
 ### Run it locally
 
-[Build the 3D map](map3d/README.md#build), which the interface contains. Then run `trunk build` once in `web/`, because the Worker expects `web/dist/` to exist. After that, use two terminals, both starting at the repository root:
+[Build the 3D map](map3d/README.md#build) and [the galaxy](galaxy/README.md#build), which the interface contains. Then run `trunk build` once in `web/`, because the Worker expects `web/dist/` to exist. After that, use two terminals, both starting at the repository root:
 
 ```sh
 # Terminal 1: API on port 8787, with a local database
@@ -130,7 +131,7 @@ The rules belong in `shared` so that they can be tested without a browser or a C
 | Check | What it catches |
 | --- | --- |
 | Formatting, Clippy and tests | The commands above, and Clippy for the browser code |
-| Map build, size and browser test | A map that does not build, takes more than 300 kB, or does not [load and draw in Chrome](map3d/README.md#test) |
+| Map build, size and browser test | A map that does not build, takes more than 300 kB, or does not [load and draw in Chrome](map3d/README.md#test). The same for the galaxy, with 275 kB |
 | Server | A server that does not build, or fails its [tests](api/README.md#test) |
 | Web app build and browser test | An interface that does not build together with the map, or fails its [tests](web/README.md#test) |
 | Dependencies | Licences that do not fit, unknown sources and, when dependencies change, known vulnerabilities. The rules are in [`deny.toml`](deny.toml) |
@@ -172,7 +173,7 @@ Every Monday, the [Weekly checks](.github/workflows/weekly.yml) look for new vul
 ### Every release
 
 1. Take a [backup](#backup-and-restore).
-2. Build the 3D map as described in [`map3d`](map3d/README.md#build).
+2. Build the 3D map as described in [`map3d`](map3d/README.md#build), and the galaxy as described in [`galaxy`](galaxy/README.md#build).
 3. From the repository root, build the interface, update the database and deploy:
 
    ```sh

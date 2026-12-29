@@ -109,14 +109,19 @@ The lore gives the games a reason and remembers their results.
 - Players design planets without code: name, type, look and size, with a 3D preview.
 - They put planets together into a star system, and choose who holds each one at the start.
 - For now, a campaign has one system.
+- In the [galaxy](#galaxy), every system has planets already. Players change them instead of starting from nothing, and only the holder of a planet or system can.
 
 ### Galaxy
 
 The long-term goal, after everything above works for one system.
 
-- Players hold sectors of the galaxy with their kill teams, and write stories about the sectors and the teams.
-- The galaxy has its full size, in the spirit of Elite Dangerous, with many systems in each sector.
-- How a sector is won is still open. The plan assumes that it takes the results of games on the tabletop, not moves in the app.
+- The galaxy has its full size, about 400 billion star systems, and every one can be fought over. They are made from a seed, and only what players do is stored.
+- Players hold planets and systems, with whichever of their kill teams took them, and write stories about both.
+- Planets are won in games on the tabletop, not with moves in the app.
+- A campaign can have a setting: a file with zones, a rift and famous systems. Mimir comes with one of its own.
+- An idea to try: players travel by warp, so that they cannot fight anywhere at any time. A campaign can turn it off.
+
+A [proof of concept](../galaxy/README.md) has all of this. Its [rules](../galaxy/README.md#rules) are a proposal, and the map of a campaign still belongs to factions.
 
 ### Campaign builder
 

@@ -6,7 +6,7 @@ Mimir's interface, written in Rust with [Leptos](https://leptos.dev/) and render
 
 ## Screens
 
-Sign-in, galaxy map, system view, planet page, codex, chronicle, team, operative, stats and rules, battle report and campaign settings. A mission library and secret pool are [to be decided](../docs/spec.md#to-be-decided).
+Sign-in, galaxy, map, system view, planet page, codex, chronicle, team, operative, stats and rules, battle report and campaign settings. A mission library and secret pool are [to be decided](../docs/spec.md#to-be-decided).
 
 ## How it is built up
 
@@ -26,6 +26,7 @@ Sign-in, galaxy map, system view, planet page, codex, chronicle, team, operative
 | `play.rs` | The page to play from: only the own kill team of the player, to read and not to edit |
 | `sheet_form.rs` | Filling in a sheet: the forms for an operative with its weapons, and for a rule |
 | `space.rs` | The 3D map with the names on it. The page that is open decides which planet it shows |
+| `galaxy.rs`, `galaxy/` | The galaxy: its pages, the views of the stars and of one system in `sky.rs`, and changing planets and systems in `build.rs`. The rules are in [`galaxy`](../galaxy/README.md) |
 | `chart.rs` | The flat map, for devices that cannot show the 3D map |
 | `players.rs` | The players of a campaign and its invite codes |
 | `components.rs` | Shared parts: `Screen`, `Emblem`, `Sending` for forms, and `Load`, which shows that something is loading, what went wrong or the result |
@@ -48,6 +49,7 @@ The look is an atlas in near-black and off-white:
 
 - **The map is never far.** On a computer it is next to every page. On a phone a campaign opens on its overview, and the map has its own section and fills the screen there. The page of a planet shows that planet on it. It does not run while nobody sees it. Pressing a planet opens its page.
 - **Few names on the map.** A planet shows the emblem of its holder. Its name appears when the mouse or the keyboard points at it, there or in a list, and while the map flies to it. Only the planet of the next game always has its name.
+- **Only the galaxy has names among the stars.** It shows a few at a time, and none covers another.
 - **Colour belongs to the factions.** Each has an emblem in its colour, so that colour alone never tells them apart. The emblem follows from the place of the faction in the list.
 - **One main action per page**, as a white button.
 - **Few boxes.** Lines and space divide a page.
@@ -69,7 +71,7 @@ The interface opens on <http://localhost:8080>. [`Trunk.toml`](Trunk.toml) passe
 
 ## Build
 
-[Build `map3d`](../map3d/README.md#build) first, because the app contains it. `trunk serve` needs that too. Then, from `web/`:
+[Build `map3d`](../map3d/README.md#build) and [`galaxy`](../galaxy/README.md#build) first, because the app contains them. `trunk serve` needs that too. Then, from `web/`:
 
 ```sh
 trunk build --release
@@ -77,11 +79,11 @@ trunk build --release
 
 The result goes to `web/dist/`, which the API Worker serves. Each file must stay under Cloudflare's 25 MiB limit.
 
-On 29 December 2026, the app took 3,196 kB, of which 3,117 kB is WebAssembly (1,011 kB compressed with gzip). The fonts add 94 kB and the picture 52 kB. The 3D map adds [about 260 kB](../map3d/README.md#targets), which the browser only loads in a campaign.
+On 29 December 2026, the app took 4,093 kB, of which 4,007 kB is WebAssembly (1,307 kB compressed with gzip). The pages of the galaxy are 890 kB of that. The fonts add 94 kB and the picture 52 kB. The 3D map adds [about 260 kB](../map3d/README.md#targets), which the browser only loads in a campaign, and the galaxy [267 kB](../galaxy/README.md#numbers), which it only loads when a player opens it.
 
 ## Test
 
-The browser test opens the [built app](#build) in Chrome, with a stand-in for the API. It checks, on a phone and a wide screen, the navigation, the map in 3D and flat, the pages of planets, factions, kill teams and operatives, planning, recording and confirming a game, the history of operatives, reading, writing and searching stories, the chronicle, who held a relic, filling in the stats and rules of a kill team, signing in and out, invite codes, campaigns, the loading, empty and error states, contrast and labels with [axe](https://github.com/dequelabs/axe-core), the keyboard focus, and that everything fits a small phone:
+The browser test opens the [built app](#build) in Chrome, with a stand-in for the API. It checks, on a phone and a wide screen, the navigation, the map in 3D and flat, the pages of planets, factions, kill teams and operatives, planning, recording and confirming a game, the history of operatives, reading, writing and searching stories, the chronicle, who held a relic, taking and changing planets in the galaxy, importing a setting, filling in the stats and rules of a kill team, signing in and out, invite codes, campaigns, the loading, empty and error states, contrast and labels with [axe](https://github.com/dequelabs/axe-core), the keyboard focus, and that everything fits a small phone:
 
 ```sh
 cd web/browser-test

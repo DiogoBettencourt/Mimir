@@ -20,6 +20,12 @@ Mimir's galaxy, written in Rust and compiled to WebAssembly: about 400 billion s
 
 **The galaxy is the same to the last bit.** Devices differ in the last digits of functions such as `exp` and `sin`, and one digit can decide whether a star exists. [`exact.rs`](src/exact.rs) uses only operations that the IEEE standard makes exact. A test compares a number made from thousands of stars between a normal program and a browser.
 
+**Planets come from the address too.** Each system has 3, 5 or 7 of them, with a type, a look, a size and an orbit. The number is always odd, so two players never hold half each. An address with a number behind it, such as `DHH5-ZZQ1-M04T.3`, is one planet.
+
+**A campaign only keeps what happened.** That is one list: games, changes to planets and systems, jumps, and the choice of a setting. [`war.rs`](src/war.rs) goes through the list and works out who holds what, with the same rules in the app and on the server. Taking something back means removing the last entry. A campaign with 200 games is a few kilobytes, however large the galaxy is.
+
+**A setting lies on top.** It is a file with zones, a rift and systems that have a fixed place and name. See [below](#settings).
+
 Players keep addresses, so the galaxy must not change once campaigns use it. A test fails when it does.
 
 ## How it is built up
@@ -28,11 +34,52 @@ Players keep addresses, so the galaxy must not change once campaigns use it. A t
 | --- | --- |
 | `address.rs`, `exact.rs` | Cubes, addresses, and arithmetic that is the same everywhere |
 | `shape.rs`, `stars.rs`, `kind.rs`, `names.rs` | How many stars are where, which ones, what they are and what they are called |
+| `place.rs`, `planets.rs` | The address of a system or a planet, and the planets of each system |
+| `war.rs` | Who holds what, who may do what, and the numbers behind it in `RULES` |
+| `setting.rs`, [`settings/`](settings) | Zones, rifts and famous systems |
 | `sight.rs`, `pool.rs` | What can be seen, and where its stars are kept |
 | `camera.rs`, `voyage.rs`, `gesture.rs` | Where the view is, and how fingers and flights move it |
 | `web/`, `shaders/` | Everything that needs a browser. Only with the feature `page` |
 
-[`web`](../web/README.md) and [`api`](../api/README.md) can use the crate without that feature, to work with addresses.
+[`web`](../web/README.md) and [`api`](../api/README.md) can use the crate without that feature, to work with addresses and the rules.
+
+## Rules
+
+These are a first version to play with, and all their numbers are in `RULES`.
+
+- Players hold planets, with whichever kill team took them. That team is the garrison.
+- One win takes a planet that nobody holds. Taking one from another player needs two wins in a row there. A win of the holder starts the count again.
+- Whoever holds more than half of the planets of a system holds the system.
+- Only the holder of a planet changes its name, type, look and size. Only the holder of a system changes its name, its orbits and the number of its planets.
+- The player with fewer planets chooses where to fight.
+- With warp travel, a player can only choose a place in the system they are in. A jump goes up to 10,000 light years. Everyone starts with two jumps, and each game brings both players one more. A campaign can turn this off.
+
+`cargo run -p galaxy --release --example campaign` plays 2,000 campaigns of half a year, with 65 games each around a home system with five planets:
+
+| Players | Somebody first holds the system after | The leader ends with |
+| --- | --- | --- |
+| 2, equally strong | 6 to 10 games | 60% of the planets |
+| 2, one wins 80% of the games | | 66% of the planets |
+| 3 | 13 to 17 games | 46% of the planets |
+| 4 | In almost half of the campaigns, nobody does | 42% of the planets |
+
+It assumes that everybody fights over the same five planets. In a real campaign, players can go elsewhere.
+
+## Settings
+
+A setting is a JSON file that a player imports on the page of the galaxy. [`settings/standard.json`](settings/standard.json) is what a campaign has without one.
+
+| Field | What it is |
+| --- | --- |
+| `name` | What the setting is called |
+| `home` | The name of the landmark where everyone starts |
+| `zones` | Each has a `name`, a `colour` such as `#58b2ff`, and an `outline`, a list of points. It can have a `label`, the point for its name, `kinds`, the types of planets it has more of, and `starts` and `ends`, the parts that names of systems there are made of. Where zones overlap, the first one counts |
+| `rifts` | Each has a `name`, a `colour`, a `width` and a `path`, a list of points |
+| `landmarks` | Systems with a fixed `name` and `planets` with a name and a type. Each has a place, `at`. The import finds the star there and writes down its `address` instead |
+
+A point is `[east, south]` in light years from the middle. The disc reaches about 60,000 in each direction.
+
+Zones cost next to nothing to draw. They become one small picture when the setting is chosen, and the haze looks it up once for each pixel. A system where someone has fought keeps its planets and name, whatever setting comes later.
 
 ## Numbers
 
@@ -43,11 +90,12 @@ Measured on 29 December 2026 on a cloud machine with 4 virtual processors and **
 | Star systems, counted one by one | 400,285,529,423, in 14.1 billion cubes that have room for stars. Counting took 6 minutes on 4 threads |
 | Making stars, on one thread | 370 to 420 million a second in the four smallest sizes of cube, which hold all but 0.03% of the systems. 1 to 46 million a second in the others, where each star is checked against the map |
 | Finding what is in view, while falling from the whole galaxy to one star in 5 seconds | 0.55 ms a frame with 250,000 stars, 0.25 ms with the 90,000 that phones get. Half of the frames take less than 0.25 ms. A few take up to 7 ms, when many cubes are new |
+| Choosing the stars that get a name, three times a second | Took more than half of the processor time on a phone, because it made every star in view again. Leaving out cubes that are too far away brought the time of all code in a frame from 7.4 ms to 3.4 ms, on a processor slowed down four times |
 | Systems made during that fall | 4.2 million, or 0.001% of the galaxy |
 | Drawn at once | About 250,000 stars on a computer and 90,000 on a phone, in one call |
 | Memory for the stars | 7 MB on a computer and 2.2 MB on a phone, and as much again on the graphics chip. It does not grow |
 | Start | 50 ms for the map of the galaxy |
-| Download | 226 kB, or 88 kB compressed with gzip |
+| Download | 267 kB, or 112 kB compressed with gzip |
 
 ## Build
 
@@ -69,6 +117,7 @@ Then serve the `galaxy/` folder with any static file server.
 cargo test -p galaxy
 cargo run -p galaxy --release --example speed      # making stars
 cargo run -p galaxy --release --example zoom       # finding what is in view, frame by frame
+cargo run -p galaxy --release --example campaign   # playing campaigns with the rules
 cargo run -p galaxy --release --example census     # counts every system, which takes minutes
 ```
 
