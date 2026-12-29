@@ -254,17 +254,14 @@ fn open((details, map, lore, entries): Loaded) -> impl IntoView {
     });
     // On a phone, the map only runs in its own section and over the page of a planet.
     let whole = Memo::new(move |_| narrow.get() && path.get() == open.address("/map"));
-    // At the table, there is nothing on the screen but the player's own team.
-    let playing = Memo::new(move |_| path.get() == open.address("/play"));
     let in_galaxy = open.galaxy.shown;
     let shown = Memo::new(move |_| {
-        !playing.get()
-            && (!narrow.get() || whole.get() || planet.get().is_some() || in_galaxy.get())
+        !narrow.get() || whole.get() || planet.get().is_some() || in_galaxy.get()
     });
     // Once it has started, it stays, so that it is there at once the next time.
     let started = Memo::new(move |before| before == Some(&true) || shown.get());
     view! {
-        <div class="app" class:whole=whole class:playing=playing class:deep=in_galaxy class:seeking=open.galaxy.seeking>
+        <div class="app" class:whole=whole class:deep=in_galaxy class:seeking=open.galaxy.seeking>
             <header class="top">
                 <A href="/" attr:class="tool" attr:aria-label="All campaigns"><Icon path=BACK /></A>
                 <A href=open.address("") exact=true attr:class="brand">

@@ -95,7 +95,7 @@ impl RuleFields {
             <div class="field">
                 <label for=text.clone()>"What it does"</label>
                 <textarea id=text rows="4" maxlength=LONGEST_RULE.to_string() bind:value=self.text aria-describedby=hint.clone()></textarea>
-                <p class="hint" id=hint>"In your own words, as short as you need it at the table. Please do not copy the text of the book."</p>
+                <p class="hint" id=hint>"In your own words, and short. Please do not copy the text of the book."</p>
             </div>
             <div class="pair">
                 {line(format!("{id}-cost"), "Cost", LONGEST_COST, self.cost)}

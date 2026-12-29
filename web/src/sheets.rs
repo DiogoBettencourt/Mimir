@@ -268,7 +268,7 @@ fn numbers(weapon: &Weapon) -> String {
 }
 
 /// A rule with its cost, its text and where the book has it. `edit` is where it can be changed.
-pub fn rule(rule: &Rule, edit: Option<String>) -> impl IntoView + use<> {
+fn rule(rule: &Rule, edit: Option<String>) -> impl IntoView + use<> {
     let page = (!rule.page.is_empty()).then(|| format!("Book: {}", rule.page));
     let about: Vec<_> = [Some(rule.cost.clone()).filter(|one| !one.is_empty()), page]
         .into_iter()
@@ -411,7 +411,7 @@ pub fn Sheet() -> impl IntoView {
         <Screen title=Signal::derive(title) back=("/sheets".to_owned(), "Stats and rules".to_owned())>
             {move || match mine {
                 true if !editing() => ().into_any(),
-                true => view! { <p class="hint intro">"Only names are needed. Start with the wounds, and add the rest as you play. Write rules in your own words instead of copying them, because your friends can read them here."</p> }.into_any(),
+                true => view! { <p class="hint intro">"Only names are needed. Start with the wounds, and add the rest when you like. Write rules in your own words instead of copying them, because your friends can read them here."</p> }.into_any(),
                 false => view! { <p class="hint intro">{format!("Filled in by {owner}.")}</p> }.into_any(),
             }}
             {mine.then(|| view! {

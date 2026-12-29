@@ -147,7 +147,6 @@ pub fn full_name(one: &Person) -> String {
 #[component]
 pub fn Team() -> impl IntoView {
     let open = expect_context::<Open>();
-    let me = expect_context::<User>().id;
     let params = use_params_map();
     let team = Memo::new(move |_| open.team(&params.with(|params| params.get("team"))?));
     move || {
@@ -213,9 +212,6 @@ pub fn Team() -> impl IntoView {
                 <div class="doit">
                     {team.ktdash.clone().map(|address| view! {
                         <a href=address target="_blank" rel="noopener noreferrer" class="button quiet">"Roster in KTDash"</a>
-                    })}
-                    {(team.owner_id == me && team.sheet_id.is_some()).then(|| view! {
-                        <A href=open.address(&format!("/play?team={}", team.id)) attr:class="button main">"Play with this team"</A>
                     })}
                     <A href=open.address(&format!("/edit-team?team={}", team.id)) attr:class="button quiet">"Edit this team"</A>
                 </div>

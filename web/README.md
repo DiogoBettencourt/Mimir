@@ -23,7 +23,6 @@ Sign-in, galaxy, map, system view, planet page, codex, chronicle, team, operativ
 | `teams.rs` | The kill teams and their operatives: their pages, and adding and editing them |
 | `stories.rs` | The codex: the list of stories and the search, their pages, writing them, and the stories on the pages of what they are about |
 | `sheets.rs` | The sheets with the stats and rules of kill teams: the list, their pages, and earlier versions. Teams and operatives show parts of them too |
-| `play.rs` | The page to play from: only the own kill team of the player, to read and not to edit |
 | `sheet_form.rs` | Filling in a sheet: the forms for an operative with its weapons, and for a rule |
 | `space.rs` | The 3D map with the names on it. The page that is open decides which planet it shows |
 | `galaxy.rs`, `galaxy/` | The galaxy: its pages, the views of the stars and of one system in `sky.rs`, the search in `search.rs`, and changing planets and systems in `build.rs`. The rules are in [`galaxy`](../galaxy/README.md) |

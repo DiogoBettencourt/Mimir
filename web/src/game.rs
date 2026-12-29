@@ -3,7 +3,6 @@
 use crate::api;
 use crate::campaign::Open;
 use crate::components::{Emblem, Sending};
-use crate::play::mine_in;
 use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
 use leptos_router::components::A;
@@ -138,9 +137,6 @@ pub fn Next(game: NextGame) -> impl IntoView {
             </li>
         }
     });
-    // Before the game, playing it comes first.
-    let plays = mine_in(open, &game).is_some();
-    let record = if plays { "button quiet" } else { "button main" };
     let form = Sending::default();
     let call_off = move |_| {
         form.send(
@@ -157,8 +153,7 @@ pub fn Next(game: NextGame) -> impl IntoView {
         <ul class="fighters">{rows.collect_view()}</ul>
         {form.problem()}
         <div class="doit">
-            {plays.then(|| view! { <A href=open.address("/play") attr:class="button main">"Play this game"</A> })}
-            <A href=open.address("/record") attr:class=record>"Record the result"</A>
+            <A href=open.address("/record") attr:class="button main">"Record the result"</A>
             <A href=open.address("/next-game") attr:class="button quiet">"Change the plan"</A>
             <button type="button" class="quiet" on:click=call_off disabled=form.busy>"Call it off"</button>
         </div>

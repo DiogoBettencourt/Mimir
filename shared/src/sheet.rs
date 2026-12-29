@@ -387,9 +387,9 @@ fn checked_short(text: &str) -> Result<String, &'static str> {
 fn checked_text(text: &str, longest: usize) -> Result<String, &'static str> {
     let text = text.trim();
     match text.chars().count() > longest {
-        true => Err(
-            "A rule can have at most 1500 letters, and the note of a weapon 200. Shorten it to what you need at the table.",
-        ),
+        true => {
+            Err("A rule can have at most 1500 letters, and the note of a weapon 200. Shorten it.")
+        }
         false => Ok(text.to_owned()),
     }
 }
