@@ -10,7 +10,7 @@ An invite-only web app, open source under the [MIT licence](../LICENSE), for a g
 
 **The games are played on the tabletop, not in Mimir.** After a game, one player records who won and another confirms it. The result becomes part of the story and can change who holds a planet. When a new idea is a move, a choice or a cost that decides how the game goes, it does not belong here.
 
-**Everything that players need for a game will be in Mimir**, also the stats and rules of their teams. Mimir provides the fields, and each player fills in their own team, with the rules in their own words. A team is entered once and used in every campaign. [Stats and rules](#stats-and-rules) has the details.
+**At the table, players use their cards and KTDash.** Mimir puts what makes it unique first: the story, the map and the histories around the games. Players can also keep the [stats and rules](#stats-and-rules) of their teams in Mimir and read them during a game. More help at the table is on hold.
 
 Some planned features sit between lore and gameplay. They are listed under [To be decided](#to-be-decided) and should not be built before that.
 
@@ -19,7 +19,7 @@ Out of scope:
 - Playing the campaign in the app: rounds and turns, secret orders, downtime actions, resources to spend, fortifying, battle perks and catch-up bonuses.
 - Chat, private messages, in-app diplomacy, scheduling, RSVPs and notifications.
 - Painting progress, galleries, monthly votes and painting rewards.
-- A roster builder that checks teams against the official rules. Choosing which operatives come to a game is [planned](https://github.com/DiogoBettencourt/Mimir/issues/116).
+- A roster builder that checks teams against the official rules. Choosing which operatives come to a game is [on hold](https://github.com/DiogoBettencourt/Mimir/issues/116).
 
 ## Stack
 
@@ -65,7 +65,7 @@ The most important come first.
 
 - A team belongs to a player and fights for a faction. Two teams can fight for the same one, also against each other.
 - A team that takes a planet holds it for its faction.
-- Each team can link to its KTDash roster. The link goes once its [stats and rules](#stats-and-rules) have proven themselves.
+- Each team can link to its KTDash roster. The link stays for now.
 - Each operative has a history: battles, kills, scars, nicknames and rivalries. A battle report can say who fought and what became of them. The fallen appear on a memorial.
 
 ### Stats and rules
@@ -143,7 +143,7 @@ Most of these were planned when Mimir also ran the gameplay. Each could stay, ch
 | Winning | Victory conditions, standings and a winner. Campaign templates set them: Conquest, Narrative, Nemesis, Invasion, Relic crusade and Escalation |
 | Missions for the tabletop | A [secret pool](../README.md#secret-pool) of missions, twists, secret objectives and Nemesis plans that the app draws from, a mission library and a generator, next to the [mission builder](#mission-builder). Mission types are assassination, sabotage, rescue, extraction, defence, boarding action and boss fight. A mission sets killzone, deployment zones, objective markers, turn limit, scoring, twists, event cards and consequences |
 | Effects on tabletop games | Planets and events that change the rules of a game played there. This includes events that players write between games. [The proposal](https://github.com/DiogoBettencourt/Mimir/issues/110) is that the writer suggests an effect and another player approves it |
-| Live battle page | [An experiment](https://github.com/DiogoBettencourt/Mimir/issues/117) with a page that both players use at the table. It has the mission, both teams, wounds, the turn and the score, and only keeps what the players tell it |
+| Live battle page | On hold. [An experiment](https://github.com/DiogoBettencourt/Mimir/issues/117) with a page that both players use at the table. It has the mission, both teams, wounds, the turn and the score, and only keeps what the players tell it |
 
 ## Data and rules
 

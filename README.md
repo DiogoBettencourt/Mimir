@@ -257,7 +257,7 @@ Mimir is open source, and everyone is welcome to suggest ideas and add features,
 | `map3d` has its own small WebGL2 renderer instead of the Bevy engine | On the test phone it runs at 60 frames per second. A Bevy version ran at 21, below the target of 30. [The comparison](map3d/README.md#why-not-an-engine) has the numbers |
 | Trunk builds `web` | It is the tool the Leptos book uses for client-side rendering |
 | Mimir records the Kill Team games and tells their story, but does not run them | The games are the main focus, and they are played on the tabletop. Rounds, secret orders, downtime, resources and catch-up bonuses were dropped for this |
-| Everything that players need for a game will be in Mimir | Players should not need another app or a book at the table. They fill in the stats and rules themselves, in their own words |
+| At the table, players use their cards and KTDash for now | They already work, so the time goes into what makes Mimir unique. Players can still keep the stats and rules of their teams in Mimir, in their own words |
 | Stats and rules belong to a player instead of a campaign, and only that player changes them | They are filled in once and used in several campaigns, so a change by someone else could surprise players in a campaign that they do not know about |
 | No GM role; every player can edit everything they can see | Players trust each other, and changes can be undone |
 | Signing in lasts 30 days, then Discord confirms it again | Short enough for a lost phone, and signing in again takes one tap |
