@@ -5,7 +5,7 @@
 
 use crate::access::Member;
 use crate::error::{self, Result};
-use crate::galaxy;
+use crate::{galaxy, library};
 use crate::{now, secret};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -389,9 +389,15 @@ pub async fn undo(database: &D1Database, member: &Member, id: &str) -> Result<()
     for entry in entries {
         let (old, new) = entry.rows()?;
         let current = row(database, member, entry.kind, &entry.thing_id).await?;
-        let undone = undone(entry.kind, old, new, current.clone()).ok_or_else(|| {
+        let mut undone = undone(entry.kind, old, new, current.clone()).ok_or_else(|| {
             error::conflict("This was changed again later. Undo the later change first.")
         })?;
+        if entry.kind == ChangeKind::NextGame
+            && current.is_none()
+            && let Some(game) = &mut undone
+        {
+            library::forget_removed(database, game).await?;
+        }
         if entry.kind == ChangeKind::LoreEntry
             && changes_readers(member.user_id(), &current, &undone)
         {

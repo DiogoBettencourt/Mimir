@@ -40,7 +40,7 @@ pub use lore::{
 pub use mission::{
     LARGEST_BOARD, LONGEST_TERM, Layout, LibraryChange, MOST_OBJECTIVES, MOST_PLACED, MOST_TURNS,
     MOST_ZONES, Mission, MissionChoice, MissionContent, MissionEdit, MissionKind, MissionSummary,
-    Placed, SMALLEST_BOARD, Terms, Zone, ZoneSide,
+    Placed, PlayedMission, SMALLEST_BOARD, Terms, Zone, ZoneSide,
 };
 pub use planet::{Planet, PlanetKind};
 pub use sheet::{

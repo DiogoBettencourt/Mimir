@@ -5,6 +5,7 @@ use crate::campaign::Open;
 use crate::components::{Sending, count};
 use crate::galaxy::{self, Flag, PlaceField};
 use crate::game::{NobodyToPlay, Sides, are_two, can_play, likely_teams, planned, players, side};
+use crate::missions::played_mission;
 use crate::teams::full_name;
 use js_sys::{Date, Reflect};
 use leptos::ev::SubmitEvent;
@@ -262,6 +263,7 @@ fn Report(battle: Battle) -> impl IntoView {
                 {confirmed_by.map(|name| view! { <div><dt>"Confirmed by"</dt><dd>{name}</dd></div> })}
                 <div><dt>"Reported on"</dt><dd>{day(battle.reported_at)}</dd></div>
             </dl>
+            {battle.mission_name.clone().map(|name| played_mission(open, &battle.id, name))}
             {fighters(open, &battle)}
             {battle.is_confirmed().then(|| view! { <TakeBack id=battle.id.clone() /> })}
         </article>
@@ -394,6 +396,7 @@ pub fn Record() -> impl IntoView {
     // is saved, pressing the button again must not record the game twice.
     let saved = StoredValue::new(before.as_ref().map(|battle| battle.id.clone()));
     let before = StoredValue::new(before);
+    let has_mission = RwSignal::new(true);
 
     let report = move || {
         let outcome = outcome.get()?;
@@ -415,6 +418,7 @@ pub fn Record() -> impl IntoView {
                 fighters.retain(|fighter| fielded.contains(&fighter.operative_id));
                 fighters
             },
+            has_mission: has_mission.get(),
         })
     };
     let form = Sending::default();
@@ -495,6 +499,23 @@ pub fn Record() -> impl IntoView {
         let [one, other] = sides.each_ref().map(|side| side.player.as_str());
         planned(open, [one, other]).filter(|_| one != other)
     };
+    // Players may have played something else than they planned.
+    let mission = move || {
+        let known = before.with_value(|before| before.as_ref()?.mission_name.clone());
+        let label = match known {
+            Some(name) => format!("It was played with the mission “{name}”"),
+            None => ends()?
+                .mission_id
+                .map(|_| "It was played with the mission you planned".to_owned())?,
+        };
+        Some(view! {
+            <label class="choice">
+                <input type="checkbox" prop:checked=move || has_mission.get()
+                    on:change=move |event| has_mission.set(event_target_checked(&event)) />
+                <span>{label}</span>
+            </label>
+        })
+    };
     let ready = move || {
         are_two(one, other) && !place.with(String::is_empty) && refused.with(Option::is_none)
     };
@@ -512,6 +533,7 @@ pub fn Record() -> impl IntoView {
                 </fieldset>
                 {changes}
                 {move || refused.get().map(|why| view! { <p class="wrong" role="alert">{why}</p> })}
+                {mission}
                 <WhoFought teams=[one, other] fought />
                 <div class="field">
                     <label for="story">"What will everyone remember?"</label>

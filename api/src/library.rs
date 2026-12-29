@@ -11,9 +11,10 @@ use crate::team::done;
 use crate::{now, secret};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use shared::{
     ChangeAction, ChangeKind, LibraryChange, Mission, MissionChoice, MissionEdit, MissionSummary,
-    Terrain, TerrainEdit, User,
+    PlayedMission, Terrain, TerrainEdit, User,
 };
 use std::collections::HashSet;
 use worker::wasm_bindgen::JsValue;
@@ -444,6 +445,27 @@ async fn undo(database: &D1Database, user: &User, kind: Kind, id: &str) -> Resul
     )
     .await?;
     done()
+}
+
+/// The mission as it is now, with its pieces, for a game that was played with it.
+pub async fn played(database: &D1Database, id: &str) -> Result<Option<PlayedMission>> {
+    let Some(mission) = find(database, Kind::Mission, id).await? else {
+        return Ok(None);
+    };
+    let terrain = all(database, Kind::Terrain).await?;
+    Ok(Some(PlayedMission::new(parse(&mission)?, terrain)))
+}
+
+/// Takes the mission off a next game that comes back, if someone removed the mission meanwhile.
+/// Otherwise the game could not come back at all.
+pub async fn forget_removed(database: &D1Database, game: &mut Row) -> Result<()> {
+    const MISSION: &str = "mission_id";
+    if let Some(id) = game.get(MISSION).and_then(Value::as_str)
+        && find(database, Kind::Mission, id).await?.is_none()
+    {
+        game.insert(MISSION.to_owned(), Value::Null);
+    }
+    Ok(())
 }
 
 /// Chooses the mission for a next game of a campaign, or takes it off. This is a change of the

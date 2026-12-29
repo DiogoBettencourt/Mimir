@@ -20,6 +20,22 @@ pub struct Mission {
     pub updated_at: i64,
 }
 
+/// A mission as it was when a game was played with it, with the pieces on its board. It changes with
+/// neither the missions nor the terrain.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlayedMission {
+    pub mission: Mission,
+    pub terrain: Vec<Terrain>,
+}
+
+impl PlayedMission {
+    /// Keeps a mission with only the terrain that it uses.
+    pub fn new(mission: Mission, mut terrain: Vec<Terrain>) -> Self {
+        terrain.retain(|one| mission.content.layout.uses(&one.id) > 0);
+        Self { mission, terrain }
+    }
+}
+
 /// A mission in a list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MissionSummary {

@@ -190,9 +190,12 @@ fn open((details, lore, entries): Loaded) -> impl IntoView {
     });
     // On a phone, the galaxy is only over its own pages, and over the page of a game.
     let in_galaxy = open.galaxy.shown;
+    // The mission of a game has a board of its own to show.
+    let has_board = move || path.with(|path| path.ends_with("/mission"));
     let shown = Memo::new(move |_| {
         !narrow.get()
-            || !open.galaxy.flat.get() && (in_galaxy.get() || open.galaxy.place.get().is_some())
+            || !open.galaxy.flat.get()
+                && (in_galaxy.get() || open.galaxy.place.get().is_some() && !has_board())
     });
     // Once it has started, it stays, so that it is there at once the next time.
     let started = Memo::new(move |before| before == Some(&true) || shown.get());

@@ -110,6 +110,7 @@ mod tests {
             reported_at: 1,
             confirmed_by_id: confirmed.then(|| "bram".into()),
             confirmed_at: confirmed.then_some(2),
+            mission_name: None,
         }
     }
 

@@ -137,7 +137,7 @@ The [rules](../galaxy/README.md#rules) are a first version to play with.
 - Every player sees and can change every mission. A mission is shared by all campaigns, and any of them can choose it for its next game.
 - It is for planning a game and setting up the table, not for use during play.
 - Changes to terrain and missions are logged and can be undone, apart from the log of a campaign. A piece that a mission uses cannot be removed.
-- Later, a battle keeps the mission it was played with as it was then.
+- A battle keeps the mission it was played with as it was that day, with its board and the shapes and sizes of its pieces. Later changes to missions and terrain leave it alone. Its report leads to it, and the chronicle names it.
 
 ### Look and feel
 

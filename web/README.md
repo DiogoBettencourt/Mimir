@@ -24,7 +24,7 @@ Sign-in, galaxy, system view, planet page, codex, chronicle, team, operative, st
 | `stories.rs` | The codex: the list of stories and the search, their pages, writing them, and the stories on the pages of what they are about |
 | `sheets.rs` | The sheets with the stats and rules of kill teams: the list, their pages, and earlier versions. Teams and operatives show parts of them too |
 | `terrain.rs` | The terrain that the group owns: the list, and the form for a piece with its outline. Also the latest changes of a list, with undo |
-| `missions.rs` | The missions: the list, their pages and their texts, and choosing one for the next game. `Way` keeps the way back to the campaign in the address, because these pages belong to no campaign |
+| `missions.rs` | The missions: the list, their pages and their texts, choosing one for the next game, and the one that a game was played with. `Way` keeps the way back to the campaign in the address, because these pages belong to no campaign |
 | `board.rs` | The board: drawing it to scale, and building it by touch, mouse and keyboard. Changes that are not saved stay on the device until the browser tab closes |
 | `sheet_form.rs` | Filling in a sheet: the forms for an operative with its weapons, and for a rule |
 | `map3d.rs` | What the app uses of `map3d` |
@@ -79,11 +79,11 @@ trunk build --release
 
 The result goes to `web/dist/`, which the API Worker serves. Each file must stay under Cloudflare's 25 MiB limit.
 
-On 29 December 2026, the app took 4,755 kB, of which 4,688 kB is WebAssembly (1,550 kB compressed with gzip). The pages of the galaxy are about 1,140 kB of that, and those of terrain and missions about 760 kB. The fonts add 94 kB and the picture 52 kB. The galaxy adds [360 kB](../galaxy/README.md#numbers), which the browser only loads in a campaign, on a phone only when a page shows it, and the planets [about 260 kB](../map3d/README.md#targets), which it only loads when a player looks at them.
+On 29 December 2026, the app took 4,816 kB, of which 4,749 kB is WebAssembly (1,568 kB compressed with gzip). The pages of the galaxy are about 1,140 kB of that, and those of terrain and missions about 760 kB. The fonts add 94 kB and the picture 52 kB. The galaxy adds [360 kB](../galaxy/README.md#numbers), which the browser only loads in a campaign, on a phone only when a page shows it, and the planets [about 260 kB](../map3d/README.md#targets), which it only loads when a player looks at them.
 
 ## Test
 
-The browser test opens the [built app](#build) in Chrome, with a stand-in for the API. It checks, on a phone and a wide screen, the navigation, the galaxy with and without 3D, the pages of factions, kill teams and operatives, planning, recording and confirming a game, the history of operatives, reading, writing and searching stories, the chronicle, who held a relic, changing planets and systems, finding systems and choosing stars there, importing a setting, filling in the stats and rules of a kill team, listing terrain, building a board by touch, mouse and keyboard, choosing a mission, signing in and out, invite codes, campaigns, the loading, empty and error states, contrast and labels with [axe](https://github.com/dequelabs/axe-core), the keyboard focus, and that everything fits a small phone:
+The browser test opens the [built app](#build) in Chrome, with a stand-in for the API. It checks, on a phone and a wide screen, the navigation, the galaxy with and without 3D, the pages of factions, kill teams and operatives, planning, recording and confirming a game, the history of operatives, reading, writing and searching stories, the chronicle, who held a relic, changing planets and systems, finding systems and choosing stars there, importing a setting, filling in the stats and rules of a kill team, listing terrain, building a board by touch, mouse and keyboard, choosing a mission, the mission that a game keeps, signing in and out, invite codes, campaigns, the loading, empty and error states, contrast and labels with [axe](https://github.com/dequelabs/axe-core), the keyboard focus, and that everything fits a small phone:
 
 ```sh
 cd web/browser-test

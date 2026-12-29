@@ -71,6 +71,10 @@ pub struct Battle {
     pub reported_at: i64,
     pub confirmed_by_id: Option<String>,
     pub confirmed_at: Option<i64>,
+    /// The name of the mission that it was played with, if any. The rest of it is a
+    /// [`PlayedMission`](crate::PlayedMission) in the same row, which comes on its own.
+    #[serde(default)]
+    pub mission_name: Option<String>,
 }
 
 impl Battle {
@@ -120,6 +124,14 @@ pub struct BattleReport {
     /// The operatives who fought, as far as the player says.
     #[serde(default)]
     pub fighters: Vec<Fighter>,
+    /// Whether the mission stays with the game: that of the plan for a new report, or the one that
+    /// the report has already.
+    #[serde(default = "yes")]
+    pub has_mission: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl BattleReport {
@@ -151,6 +163,7 @@ mod tests {
             outcome,
             story: String::new(),
             fighters: Vec::new(),
+            has_mission: true,
         }
     }
 
@@ -170,6 +183,7 @@ mod tests {
             reported_at: 1,
             confirmed_by_id: None,
             confirmed_at: None,
+            mission_name: None,
         }
     }
 

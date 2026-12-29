@@ -133,6 +133,7 @@ async fn for_member(
         (Method::Post, ["battles"]) => game::report(request, database, member).await,
         (Method::Put, ["battles", id]) => game::correct(request, database, member, id).await,
         (Method::Delete, ["battles", id]) => game::withdraw(database, member, id).await,
+        (Method::Get, ["battles", id, "mission"]) => game::mission(database, member, id).await,
         (Method::Put, ["battles", id, "confirmation"]) => {
             game::confirm(request, database, member, id).await
         }

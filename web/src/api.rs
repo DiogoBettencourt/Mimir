@@ -7,9 +7,9 @@ use serde::de::DeserializeOwned;
 use shared::{
     ApiError, Battle, BattleReport, Campaign, CampaignDetails, CampaignEdit, ErrorCode, GamePlan,
     JoinRequest, Joined, LibraryChange, LoreEdit, LoreEntry, LoreSummary, Mission, MissionChoice,
-    MissionSummary, NewCampaign, NewInvite, NewSheet, OpenInvite, Operative, OperativeEdit, Sheet,
-    SheetChoice, SheetDetails, SheetEdit, SheetSummary, Team, TeamEdit, Terrain, User,
-    VersionSummary,
+    MissionSummary, NewCampaign, NewInvite, NewSheet, OpenInvite, Operative, OperativeEdit,
+    PlayedMission, Sheet, SheetChoice, SheetDetails, SheetEdit, SheetSummary, Team, TeamEdit,
+    Terrain, User, VersionSummary,
 };
 
 /// Why a request has no result.
@@ -140,6 +140,11 @@ pub async fn correct_battle(
 pub async fn withdraw_battle(campaign: &str, id: &str) -> Result<(), Problem> {
     let request = Request::delete(&battle(campaign, id)).build();
     send(request).await.map(|_| ())
+}
+
+/// The mission that a game was played with, as it was then.
+pub async fn played_mission(campaign: &str, id: &str) -> Result<PlayedMission, Problem> {
+    get(&format!("campaigns/{campaign}/battles/{id}/mission")).await
 }
 
 /// Confirms a report as the player saw it.

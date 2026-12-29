@@ -6,6 +6,7 @@ use crate::board::{Board, BuildBoard, Piece, inches};
 use crate::campaign::{Open, STORIES};
 use crate::components::count;
 use crate::components::{Icon, Load, NEXT, Screen, Sending};
+use crate::games::result;
 use crate::terrain::{Changes, RemoveFrom};
 use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
@@ -13,7 +14,8 @@ use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use shared::{
     CampaignDetails, ErrorCode, LONGEST_LINE, LONGEST_TERM, Layout, MOST_TURNS, Mission as Written,
-    MissionContent, MissionEdit, MissionKind, MissionSummary, Terms, Terrain,
+    MissionContent, MissionEdit, MissionKind, MissionSummary, PlayedMission as Played, Terms,
+    Terrain,
 };
 
 /// The campaign that a player came from, and its next game if they are looking for a mission for
@@ -227,14 +229,24 @@ pub fn Mission() -> impl IntoView {
     }
 }
 
-#[component]
-fn About(loaded: Loaded, way: Way) -> impl IntoView {
-    let (mission, terrain, campaign) = loaded;
+/// What everyone reads about a mission, in parts, because what players can do stands between them.
+struct Told {
+    about: String,
+    board: AnyView,
+    /// Whether the size of a piece on the board is not measured.
+    guessed: bool,
+    is_empty: bool,
+    needs: AnyView,
+    texts: AnyView,
+}
+
+/// Tells about a mission. Only one that may still be played says what the group owns.
+fn told(content: MissionContent, terrain: Vec<Terrain>, was_played: bool) -> Told {
     let MissionContent {
         kind,
         layout,
         terms,
-    } = mission.content;
+    } = content;
     let turns = terms.turns.map(|turns| count(turns.into(), "turn"));
     let about: Vec<_> = [
         kind.map(|kind| kind_name(kind).to_owned()),
@@ -249,25 +261,30 @@ fn About(loaded: Loaded, way: Way) -> impl IntoView {
     .into_iter()
     .flatten()
     .collect();
-    let needs = layout.needs(&terrain).into_iter().map(|(one, uses)| {
-        let owned = usize::from(one.content.count);
-        let note = (uses > owned).then(|| format!("You own {owned}"));
-        view! {
-            <li class="row">
-                <Piece content=one.content.clone() />
-                <span><b>{one.name.clone()}</b>{note.map(|note| view! { <small class="wrong">{note}</small> })}</span>
-                <span class="times">{format!("{uses} ×")}</span>
-            </li>
-        }
-    });
-    let needs = needs.collect_view();
-    let missing = warning(&layout, &terrain);
+    let needed = layout.needs(&terrain);
+    let guessed = needed.iter().any(|(one, _)| !one.content.is_measured);
+    let rows: Vec<_> = needed
+        .into_iter()
+        .map(|(one, uses)| {
+            let owned = usize::from(one.content.count);
+            let note = (uses > owned && !was_played).then(|| format!("You own {owned}"));
+            view! {
+                <li class="row">
+                    <Piece content=one.content.clone() />
+                    <span><b>{one.name.clone()}</b>{note.map(|note| view! { <small class="wrong">{note}</small> })}</span>
+                    <span class="times">{format!("{uses} ×")}</span>
+                </li>
+            }
+        })
+        .collect();
+    let heading = if was_played {
+        "On the board"
+    } else {
+        "To set up"
+    };
+    let needs = (!rows.is_empty()).then(|| view! { <h2>{heading}</h2><ul>{rows}</ul> });
     let is_empty =
         layout.pieces.is_empty() && layout.zones.is_empty() && layout.objectives.is_empty();
-    let guessed = layout
-        .needs(&terrain)
-        .iter()
-        .any(|(one, _)| !one.content.is_measured);
     let part = |title: &'static str, text: &str| {
         (!text.is_empty())
             .then(|| view! { <h2>{title}</h2><p class="written">{text.to_owned()}</p> })
@@ -280,13 +297,29 @@ fn About(loaded: Loaded, way: Way) -> impl IntoView {
             .collect();
         (!rows.is_empty()).then(|| view! { <h2>{title}</h2><ul>{rows}</ul> })
     };
-    let parts = view! {
+    let texts = view! {
         {part("What it is about", &terms.briefing)}
         {part("Scoring", &terms.scoring)}
         {cards("Twists", &terms.twists)}
         {cards("Event cards", &terms.events)}
         {part("What it changes afterwards", &terms.consequences)}
     };
+    let terrain = StoredValue::new(terrain);
+    Told {
+        about: about.join(" · "),
+        board: view! { <div class="on-page"><Board layout terrain /></div> }.into_any(),
+        guessed,
+        is_empty,
+        needs: needs.into_any(),
+        texts: texts.into_any(),
+    }
+}
+
+#[component]
+fn About(loaded: Loaded, way: Way) -> impl IntoView {
+    let (mission, terrain, campaign) = loaded;
+    let missing = warning(&mission.content.layout, &terrain);
+    let told = told(mission.content, terrain, false);
     // The game may have been played or called off by now.
     let game = campaign.and_then(|campaign| {
         let mut games = campaign.next_games.into_iter();
@@ -298,27 +331,72 @@ fn About(loaded: Loaded, way: Way) -> impl IntoView {
         let choice = (!is_this).then(|| mission.id.clone());
         view! { <Attach campaign=game.campaign_id game=game.id choice /> }
     });
-    let build = if is_playing || !is_empty {
+    let build = if is_playing || !told.is_empty {
         "button quiet"
     } else {
         "button main"
     };
-    let terrain = StoredValue::new(terrain);
     view! {
-        <p class="kind">{about.join(" · ")}</p>
-        <div class="on-page"><Board layout terrain /></div>
+        <p class="kind">{told.about}</p>
+        {told.board}
         {missing.map(|text| view! { <p class="wrong">{text}</p> })}
-        {guessed.then(|| view! {
+        {told.guessed.then(|| view! {
             <p class="hint">"Dashed pieces are not measured yet, so they may take more or less room."</p>
         })}
         {attach}
         <div class="doit">
-            <A href=way.mission(&mission.id, "/board") attr:class=build>{if is_empty { "Build the board" } else { "Change the board" }}</A>
+            <A href=way.mission(&mission.id, "/board") attr:class=build>{if told.is_empty { "Build the board" } else { "Change the board" }}</A>
             <A href=way.mission(&mission.id, "/edit") attr:class="button quiet">"Change the text"</A>
         </div>
-        {(!needs.is_empty()).then(|| view! { <h2>"To set up"</h2><ul>{needs}</ul> })}
-        {parts}
+        {told.needs}
+        {told.texts}
         <RemoveFrom library=Library::Missions id=mission.id.clone() what="Remove this mission" to=way.to_missions().0 />
+    }
+}
+
+/// The way from a game to the mission that it was played with.
+pub fn played_mission(open: Open, game: &str, name: String) -> impl IntoView + use<> {
+    let address = open.address(&format!("/games/{game}/mission"));
+    view! {
+        <ul>
+            <li>
+                <A href=address attr:class="row">
+                    <Icon path=STORIES />
+                    <span><b>{name}</b><small>"The mission, as it was that day"</small></span>
+                </A>
+            </li>
+        </ul>
+    }
+}
+
+/// The mission that a game was played with, as it was then. Nobody can change it.
+#[component]
+pub fn PlayedMission() -> impl IntoView {
+    let open = expect_context::<Open>();
+    let id = use_params_map().with_untracked(|params| params.get("game").unwrap_or_default());
+    let battles = open.battles.get_untracked();
+    let game = battles.into_iter().find(|battle| battle.id == id);
+    let game = game.map_or("a game".to_owned(), |battle| result(open, &battle));
+    let address = open.address(&format!("/games/{id}"));
+    let id = StoredValue::new(id);
+    Effect::new(move |_| open.set_title("Mission"));
+    let show = move |played: Played| {
+        let game = game.clone();
+        let told = told(played.mission.content, played.terrain, true);
+        view! {
+            <p class="kind"><span>"Played in "<A href=address.clone()>{game}</A></span></p>
+            <h1>{played.mission.name}</h1>
+            <p class="lead">{told.about}</p>
+            {(!told.is_empty).then_some(told.board)}
+            {told.guessed.then(|| view! { <p class="hint">"Dashed pieces were not measured then."</p> })}
+            {told.needs}
+            {told.texts}
+        }
+    };
+    view! {
+        <article>
+            <Load what="the mission" from=move || async move { api::played_mission(&open.id(), &id.get_value()).await } show />
+        </article>
     }
 }
 

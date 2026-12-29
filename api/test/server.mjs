@@ -932,7 +932,7 @@ test("a reported game counts in the galaxy once another player confirms it", asy
   assert.ok(Math.abs(reported_at - now()) < 60);
   assert.deepEqual(rest, {
     campaign_id: war.id, place: at(1), player_a_id: war.ids.ansel, team_a_id: war.teams[0].id,
-    player_b_id: war.ids.bram, team_b_id: war.teams[1].id, outcome: "side_b", story: "They held\nthe door.", fighters: null, reported_by_id: war.ids.ansel, confirmed_by_id: null, confirmed_at: null,
+    player_b_id: war.ids.bram, team_b_id: war.teams[1].id, outcome: "side_b", story: "They held\nthe door.", fighters: null, reported_by_id: war.ids.ansel, confirmed_by_id: null, confirmed_at: null, mission_name: null,
   });
   assert.deepEqual((await war.details()).battles, [battle]);
   assert.deepEqual(await war.galaxy(), []);
@@ -1777,4 +1777,80 @@ test("the next game can have a mission, which then stays", async () => {
   assert.equal((await ask("DELETE", `missions/${lamp.id}`, war.ansel)).status, 204);
   // The log of the campaign has the choice, but cannot bring the mission back.
   await assertError(await war.undoLast(), 409, "conflict");
+});
+
+test("a game keeps its mission as it was that day", async () => {
+  const war = await played("Remembered");
+  const ruin = await given("POST", "terrain", war.ansel, { name: "Old kiln", content: RUIN });
+  const lamp = await given("POST", "missions", war.ansel, {
+    name: "Lamp", content: {
+      layout: { width: 3000, depth: 2200, pieces: [{ terrain_id: ruin.id, x: 1500, y: 1100, turn: 45 }], zones: [], objectives: [] },
+      terms: { scoring: "One point for each lamp." },
+    },
+  });
+  const plan = async () => {
+    const teams = { team_a_id: war.report.team_a_id, team_b_id: war.report.team_b_id };
+    assert.equal((await war.send("PUT", "next-games", { place: at(1), ...teams }, war.ansel)).status, 204);
+    const [game] = (await war.details()).next_games;
+    assert.equal((await war.send("PUT", `next-games/${game.id}/mission`, { mission_id: lamp.id }, war.ansel)).status, 204);
+    return { ...game, mission_id: lamp.id };
+  };
+  const game = await plan();
+  const battle = await war.add();
+  assert.equal(battle.mission_name, "Lamp");
+  // The list has only its name.
+  assert.deepEqual((await war.details()).battles, [battle]);
+  const mission = (one = battle, cookie = war.bram) => get(`campaigns/${war.id}/battles/${one.id}/mission`, cookie);
+  const kept = { mission: lamp, terrain: [ruin] };
+  assert.deepEqual(await (await mission()).json(), kept);
+  await assertError(await mission(battle, war.cato), 404, "not_found");
+
+  // Removing the report brings back what it ended, and removing that report undoes this.
+  assert.equal((await war.send("DELETE", `battles/${battle.id}`, undefined, war.bram)).status, 204);
+  let details = await war.details();
+  assert.deepEqual([details.battles, details.next_games], [[], [game]]);
+  assert.equal((await war.undoLast()).status, 204);
+  details = await war.details();
+  assert.deepEqual([details.battles, details.next_games], [[battle], []]);
+
+  // No later change reaches it: neither to the mission, nor to the terrain, nor removing both.
+  assert.equal((await war.confirm(battle, war.bram)).status, 204);
+  await given("PUT", `terrain/${ruin.id}`, war.ansel, saying(ruin, { size: { width: 900, depth: 900, height: 100 } }));
+  await given("PUT", `missions/${lamp.id}`, war.ansel, { name: "Dark", content: {}, revision: lamp.revision });
+  for (const thing of [`missions/${lamp.id}`, `terrain/${ruin.id}`]) assert.equal((await ask("DELETE", thing, war.ansel)).status, 204);
+  assert.deepEqual(await (await mission()).json(), kept);
+
+  // The mission is gone now, so the game that comes back has none.
+  assert.equal((await war.unconfirm(battle, war.ansel)).status, 204);
+  assert.equal((await war.send("DELETE", `battles/${battle.id}`, undefined, war.ansel)).status, 204);
+  assert.deepEqual((await war.details()).next_games, [{ ...game, mission_id: null }]);
+});
+
+test("a game can be reported without a mission, or without the one that was planned", async () => {
+  const war = await played("Without");
+  const plain = await war.add();
+  assert.equal(plain.mission_name, null);
+  await assertError(await get(`campaigns/${war.id}/battles/${plain.id}/mission`, war.ansel), 404, "not_found");
+  const lamp = await given("POST", "missions", war.ansel, { name: "Lamp", content: {} });
+  const teams = { team_a_id: war.report.team_a_id, team_b_id: war.report.team_b_id };
+  const planned = async () => {
+    assert.equal((await war.send("PUT", "next-games", { place: at(1), ...teams }, war.ansel)).status, 204);
+    const [game] = (await war.details()).next_games;
+    assert.equal((await war.send("PUT", `next-games/${game.id}/mission`, { mission_id: lamp.id }, war.ansel)).status, 204);
+  };
+  await planned();
+  assert.equal((await war.add({ ...war.report, has_mission: false })).mission_name, null);
+  await planned();
+  const battle = await war.add();
+  const name = async () => (await war.details()).battles.find(({ id }) => id === battle.id).mission_name;
+  const correct = (changes) => war.send("PUT", `battles/${battle.id}`, { ...war.report, ...changes }, war.ansel);
+  assert.equal((await correct({ story: "They held." })).status, 204);
+  assert.equal(await name(), "Lamp");
+  assert.equal((await correct({ has_mission: false })).status, 204);
+  assert.equal(await name(), null);
+  // A plan that was made since stays, and removing a report does not bring back the older one.
+  await planned();
+  const { next_games } = await war.details();
+  assert.equal((await war.send("DELETE", `battles/${battle.id}`, undefined, war.ansel)).status, 204);
+  assert.deepEqual((await war.details()).next_games, next_games);
 });
