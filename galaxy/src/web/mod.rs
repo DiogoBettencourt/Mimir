@@ -1,0 +1,667 @@
+//! Runs the galaxy in a browser: frames, input, and messages to and from the page.
+//!
+//! The page calls [`open`] with a place, and listens for `galaxy` events on `window`. There is one
+//! canvas for as long as the page lives. It moves to the place that was opened last, and rests
+//! after [`pause`].
+
+mod names;
+mod renderer;
+
+use std::cell::RefCell;
+
+use glam::Vec2;
+use js_sys::{Array, Object, Reflect};
+use map3d::{
+    gl,
+    pace::{FrameGate, Measurement, Refresh, RenderScale, Speed},
+};
+use wasm_bindgen::prelude::*;
+use web_sys::{Element, HtmlCanvasElement, PointerEvent, WheelEvent, Window};
+
+use crate::{
+    address::Address,
+    camera::Screen,
+    gesture::{Gesture, Hand},
+    kind::Kind,
+    names::system,
+    pool::Pool,
+    shape::Shape,
+    sight::{Cost, Sight, nearest},
+    stars::{find, fingerprint, position},
+    voyage::{ARRIVAL, Voyage},
+};
+use names::{Mark, Names};
+use renderer::Renderer;
+
+/// What a kind of device gets.
+struct Limits {
+    /// Stars to draw, and blocks of 64 that there is room for.
+    budget: u32,
+    blocks: usize,
+    /// Stars that may be made for each frame.
+    allowance: u64,
+    /// Steps along each ray through the haze.
+    steps: f32,
+    names: usize,
+}
+
+const COMPUTER: Limits = Limits {
+    budget: 250_000,
+    blocks: 12_288,
+    allowance: 150_000,
+    steps: 44.0,
+    names: 16,
+};
+const PHONE: Limits = Limits {
+    budget: 90_000,
+    blocks: 4096,
+    allowance: 60_000,
+    steps: 28.0,
+    names: 9,
+};
+/// Closer to its star than this, in light years, the page shows the system itself.
+const DOORSTEP: f64 = 0.25;
+/// How far from a star a finger may be, in CSS pixels, and a mouse.
+const TOUCH: f32 = 26.0;
+
+enum Event {
+    Ready,
+    /// The player selected a system, or none.
+    Selected,
+    /// The view is so close to a star that its planets should show.
+    Entered,
+    /// Which star the view is at, or how far out it is, has changed.
+    Measured(Vec<Speed>),
+    Failed(String),
+}
+
+struct App {
+    window: Window,
+    canvas: HtmlCanvasElement,
+    shape: Shape,
+    pool: Pool,
+    sight: Sight,
+    voyage: Voyage,
+    hand: Hand,
+    names: Names,
+    limits: &'static Limits,
+    covered: [f32; 4],
+    selected: Option<Address>,
+    /// Whether the page was told that the view is at the star.
+    entered: bool,
+    cost: Cost,
+    /// Whether another look would find more, though the view stands still.
+    again: bool,
+    running: bool,
+    broken: bool,
+    waiting: bool,
+    renderer: Option<Renderer>,
+    drawn: bool,
+    gate: FrameGate,
+    refresh: Refresh,
+    scale: RenderScale,
+    measurement: Option<Measurement>,
+    recent: Recent,
+    events: Vec<Event>,
+}
+
+/// Frames and milliseconds since the page last asked for them.
+#[derive(Default)]
+struct Recent {
+    frames: u32,
+    time: f64,
+    work: f64,
+    slowest: f64,
+}
+
+thread_local! {
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+}
+
+#[wasm_bindgen(start)]
+fn start() {
+    std::panic::set_hook(Box::new(|info| {
+        let message = info.to_string();
+        send(&failure(&message));
+        wasm_bindgen::throw_str(&message);
+    }));
+}
+
+/// Shows the galaxy so that it fills `place`. A `calm` one jumps instead of flying.
+#[wasm_bindgen]
+pub fn open(place: &Element, calm: bool) -> Result<(), JsValue> {
+    let known = with_app(|app| {
+        app.voyage.calm = calm;
+        app.reopen(place)
+    });
+    if let Some(opened) = known {
+        return opened;
+    }
+    let window = web_sys::window().ok_or("no window")?;
+    let document = window.document().ok_or("no document")?;
+    let canvas: HtmlCanvasElement = document.create_element("canvas")?.unchecked_into();
+    place.append_child(&canvas)?;
+    let names = Names::new(&document)?;
+    place.append_child(names.element())?;
+    let limits = if is_phone(&window) { &PHONE } else { &COMPUTER };
+    let screen = Screen {
+        size: size_of(&canvas),
+        covered: [0.0; 4],
+    };
+    let mut app = App {
+        shape: Shape::new(),
+        pool: Pool::new(limits.blocks),
+        sight: Sight::new(limits.budget),
+        voyage: Voyage::new(screen, calm),
+        hand: Hand::default(),
+        names,
+        limits,
+        covered: [0.0; 4],
+        selected: None,
+        entered: false,
+        cost: Cost::default(),
+        again: true,
+        running: false,
+        broken: false,
+        waiting: false,
+        renderer: None,
+        drawn: false,
+        gate: FrameGate::default(),
+        refresh: Refresh::default(),
+        scale: RenderScale::new(window.device_pixel_ratio() as f32),
+        measurement: None,
+        recent: Recent::default(),
+        events: Vec::new(),
+        window,
+        canvas,
+    };
+    let started = app
+        .start_drawing()
+        .map_err(JsValue::from)
+        .and_then(|()| app.listen())
+        .and_then(|()| app.resume());
+    if started.is_err() {
+        app.canvas.remove();
+        app.names.element().remove();
+        return started;
+    }
+    APP.set(Some(app));
+    Ok(())
+}
+
+/// Stops drawing until the next [`resume`] or [`open`].
+#[wasm_bindgen]
+pub fn pause() {
+    with_app(|app| app.running = false);
+}
+
+#[wasm_bindgen]
+pub fn resume() -> Result<(), JsValue> {
+    with_app(App::resume).unwrap_or(Ok(()))
+}
+
+/// Tells how much of each edge something else covers, in CSS pixels. Before the first picture,
+/// this also fits the galaxy to the rest.
+#[wasm_bindgen(js_name = setInsets)]
+pub fn set_insets(top: f32, right: f32, bottom: f32, left: f32) {
+    with_app(|app| {
+        app.covered = [top, right, bottom, left];
+        if !app.drawn {
+            app.fit();
+            app.voyage = Voyage::new(app.voyage.screen, app.voyage.calm);
+        }
+    });
+}
+
+/// Flies to a system by its address, and selects it. Returns whether it exists. `distance` is how
+/// many light years from it to stop.
+#[wasm_bindgen]
+pub fn visit(address: &str, distance: Option<f64>) -> bool {
+    let visited = with_app(|app| {
+        let address = address.parse().ok()?;
+        find(&app.shape, address)?;
+        app.select(Some(address));
+        app.voyage.visit(address, distance.unwrap_or(ARRIVAL));
+        Some(())
+    });
+    visited.flatten().is_some()
+}
+
+/// Flies back until the whole galaxy shows.
+#[wasm_bindgen]
+pub fn home() {
+    with_app(|app| {
+        app.select(None);
+        app.voyage.home();
+    });
+}
+
+/// Multiplies the distance of the view.
+#[wasm_bindgen]
+pub fn zoom(factor: f64) {
+    with_app(|app| {
+        let middle = app.voyage.screen.middle();
+        app.voyage.zoom(factor, middle);
+    });
+}
+
+/// Sets the systems that always show their name, as a list of `{ address, name, colour }`.
+#[wasm_bindgen(js_name = setMarks)]
+pub fn set_marks(marks: &Array) {
+    let read = |mark: JsValue| {
+        let text = |key: &str| Reflect::get(&mark, &key.into()).ok()?.as_string();
+        let address = text("address")?.parse().ok()?;
+        Some(Mark {
+            address,
+            name: text("name")?,
+            colour: text("colour").unwrap_or_default(),
+        })
+    };
+    let marks = marks.iter().filter_map(read).collect();
+    with_app(|app| {
+        app.names.mark(marks);
+        app.voyage.touch();
+    });
+}
+
+/// What is known about a system: `name`, `address`, `kind`, `heat` in kelvin, `light` compared to
+/// the sun, and `x`, `y` and `z` in light years from the middle. `null` if it does not exist.
+#[wasm_bindgen]
+pub fn describe(address: &str) -> Option<Object> {
+    with_app(|app| {
+        let address: Address = address.parse().ok()?;
+        let star = find(&app.shape, address)?;
+        let kind = Kind::of(address.cell.level(), star);
+        let place = position(address);
+        Some(object([
+            ("address", address.to_string().into()),
+            ("name", system(address).into()),
+            ("kind", kind.label.into()),
+            ("heat", kind.heat.into()),
+            ("light", kind.light.into()),
+            ("x", place.x.into()),
+            ("y", place.y.into()),
+            ("z", place.z.into()),
+        ]))
+    })?
+}
+
+/// A number that is the same on every device as long as the galaxy is.
+#[wasm_bindgen(js_name = fingerprint)]
+pub fn galaxy_fingerprint() -> Option<String> {
+    with_app(|app| fingerprint(&app.shape).to_string())
+}
+
+/// Runs something on the app, and tells the page what came of it.
+fn with_app<T>(change: impl FnOnce(&mut App) -> T) -> Option<T> {
+    let (result, messages) = APP.with_borrow_mut(|app| {
+        let app = app.as_mut()?;
+        let result = change(app);
+        let events = std::mem::take(&mut app.events);
+        let messages: Vec<_> = events.iter().map(|event| app.message(event)).collect();
+        Some((result, messages))
+    })?;
+    // The page may call back at once, so the app must not be in use any more.
+    for detail in messages {
+        send(&detail);
+    }
+    Some(result)
+}
+
+fn send(detail: &Object) {
+    let init = web_sys::CustomEventInit::new();
+    init.set_detail(detail);
+    if let (Some(window), Ok(event)) = (
+        web_sys::window(),
+        web_sys::CustomEvent::new_with_event_init_dict("galaxy", &init),
+    ) {
+        let _ = window.dispatch_event(&event);
+    }
+}
+
+fn request_frame(window: &Window) -> Result<(), JsValue> {
+    thread_local! {
+        static FRAME: Closure<dyn FnMut(f64)> = Closure::new(|now| {
+            with_app(|app| app.tick(now));
+        });
+    }
+    FRAME.with(|frame| window.request_animation_frame(frame.as_ref().unchecked_ref()))?;
+    Ok(())
+}
+
+/// In CSS pixels.
+fn size_of(canvas: &HtmlCanvasElement) -> Vec2 {
+    Vec2::new(canvas.client_width() as f32, canvas.client_height() as f32).max(Vec2::ONE)
+}
+
+fn is_phone(window: &Window) -> bool {
+    let touch = window.match_media("(pointer: coarse)").ok().flatten();
+    touch.is_some_and(|query| query.matches())
+}
+
+impl App {
+    fn reopen(&mut self, place: &Element) -> Result<(), JsValue> {
+        if self.broken {
+            return Err("The galaxy stopped working earlier.".into());
+        }
+        place.append_child(&self.canvas)?;
+        place.append_child(self.names.element())?;
+        self.resume()
+    }
+
+    fn start_drawing(&mut self) -> Result<(), String> {
+        let gl = gl::context(&self.canvas)?;
+        self.renderer = Some(Renderer::new(gl, &self.shape, &mut self.pool)?);
+        self.voyage.touch();
+        Ok(())
+    }
+
+    fn resume(&mut self) -> Result<(), JsValue> {
+        self.voyage.touch();
+        self.entered = false;
+        self.running = true;
+        self.wait()
+    }
+
+    fn wait(&mut self) -> Result<(), JsValue> {
+        if !self.waiting {
+            self.waiting = true;
+            request_frame(&self.window)?;
+        }
+        Ok(())
+    }
+
+    fn select(&mut self, address: Option<Address>) {
+        if address != self.selected {
+            self.selected = address;
+            self.names.choose(address);
+            self.entered = false;
+            self.voyage.touch();
+            self.events.push(Event::Selected);
+        }
+    }
+
+    fn tick(&mut self, now: f64) {
+        self.waiting = false;
+        if !self.running {
+            return;
+        }
+        if let Err(error) = self.wait() {
+            self.events.push(Event::Failed(format!("{error:?}")));
+        }
+        self.refresh.tick(now);
+        if let Some(gap) = self.gate.open(now)
+            && let Err(message) = self.step(now, gap)
+        {
+            self.renderer = None;
+            self.broken = true;
+            self.events.push(Event::Failed(message));
+        }
+    }
+
+    fn step(&mut self, now: f64, gap: f64) -> Result<(), String> {
+        let started = self.clock();
+        let size = self.fit();
+        // Longer steps, such as after the page was hidden, would make the view jump.
+        let moved = self.voyage.advance((gap / 1000.0).min(0.1));
+        let Some(renderer) = &mut self.renderer else {
+            return Ok(());
+        };
+        if !renderer.is_ready()? {
+            self.voyage.touch();
+            return Ok(());
+        }
+        if self.voyage.wants_star()
+            && !self.hand.is_down()
+            && let Some(address) = nearest(&self.shape, self.voyage.view.focus)
+        {
+            self.voyage.settle(address);
+            self.select(Some(address));
+        }
+        let Some(renderer) = &mut self.renderer else {
+            return Ok(());
+        };
+        if !moved && !self.again && self.measurement.is_none() {
+            return Ok(());
+        }
+
+        let camera = self.voyage.camera();
+        // The first picture shows everything at once.
+        let allowance = match self.drawn {
+            true => self.limits.allowance,
+            false => u64::MAX / 2,
+        };
+        let look = self
+            .sight
+            .look(&camera, &self.shape, &mut self.pool, allowance);
+        (self.cost, self.again) = look;
+        renderer.send(&mut self.pool);
+        let ratio = size.0 as f32 / camera.screen.size.x;
+        let (reach, steps) = (self.sight.reach, self.limits.steps);
+        renderer.draw(&camera, &self.sight.batches, reach, size, ratio, steps)?;
+        self.names
+            .place(now, &camera, &self.sight, &self.shape, self.limits.names);
+
+        if !self.drawn {
+            self.drawn = true;
+            self.events.push(Event::Ready);
+            return Ok(());
+        }
+        let at_star = self.voyage.is_at_star() && self.voyage.view.distance < DOORSTEP;
+        if at_star != self.entered {
+            self.entered = at_star;
+            if at_star {
+                self.events.push(Event::Entered);
+            }
+        }
+        let work = self.clock() - started;
+        self.recent.frames += 1;
+        self.recent.time += gap;
+        self.recent.work += work;
+        self.recent.slowest = self.recent.slowest.max(work);
+        if let Some(measurement) = &mut self.measurement {
+            let speeds = measurement.frame(now, gap, work, size).map(<[_]>::to_vec);
+            if let Some(speeds) = speeds {
+                self.stop_measuring();
+                self.events.push(Event::Measured(speeds));
+            }
+        } else if moved {
+            self.scale.frame(gap);
+        }
+        Ok(())
+    }
+
+    /// Gives the canvas the right number of pixels.
+    fn fit(&mut self) -> (u32, u32) {
+        let screen = Screen {
+            size: size_of(&self.canvas),
+            covered: self.covered,
+        };
+        self.voyage.resize(screen);
+        self.scale
+            .set_device_ratio(self.window.device_pixel_ratio() as f32);
+        let measured = self.measurement.as_ref().map_or(1.0, Measurement::scale);
+        let pixels = (screen.size * self.scale.ratio() * measured).round();
+        let limit = self.renderer.as_ref().map(Renderer::limit);
+        let pixels = pixels.min(limit.unwrap_or(Vec2::splat(4096.0)));
+        let size = (pixels.x as u32, pixels.y as u32);
+        // Setting a size clears the canvas, even when it is the same.
+        if (self.canvas.width(), self.canvas.height()) != size {
+            self.canvas.set_width(size.0);
+            self.canvas.set_height(size.1);
+            self.voyage.touch();
+        }
+        size
+    }
+
+    fn follow(&mut self, gesture: Gesture) {
+        if let Gesture::Tap(place) = gesture {
+            let camera = self.voyage.camera();
+            let marked = self.names.marked_at(&camera, place, TOUCH);
+            let picked = || self.sight.pick(&camera, &self.shape, place, TOUCH);
+            if let Some(address) = marked.or_else(picked) {
+                self.select(Some(address));
+                let distance = self.voyage.view.distance.min(ARRIVAL);
+                self.voyage.visit(address, distance);
+            }
+        }
+        self.voyage.follow(gesture);
+    }
+
+    fn stop_measuring(&mut self) {
+        self.measurement = None;
+        self.voyage.spinning = false;
+    }
+
+    fn clock(&self) -> f64 {
+        self.window.performance().map_or(0.0, |clock| clock.now())
+    }
+
+    fn listen(&self) -> Result<(), JsValue> {
+        let place =
+            |event: &PointerEvent| Vec2::new(event.offset_x() as f32, event.offset_y() as f32);
+        let id = |event: &PointerEvent| event.pointer_id() as u64;
+
+        self.on("pointerdown", move |app, event: PointerEvent| {
+            // Without this, a finger that slides onto a button would get lost.
+            let _ = app.canvas.set_pointer_capture(event.pointer_id());
+            let turns = event.button() != 0 || event.shift_key() || event.ctrl_key();
+            app.hand.press(id(&event), place(&event), turns);
+        })?;
+        self.on("pointermove", move |app, event: PointerEvent| {
+            if let Some(gesture) = app.hand.slide(id(&event), place(&event)) {
+                app.follow(gesture);
+            }
+        })?;
+        self.on("pointerup", move |app, event: PointerEvent| {
+            if let Some(gesture) = app.hand.release(id(&event)) {
+                app.follow(gesture);
+            }
+        })?;
+        self.on("pointercancel", move |app, event: PointerEvent| {
+            app.hand.cancel(id(&event));
+        })?;
+        self.on("contextmenu", |_, event: web_sys::Event| {
+            event.prevent_default();
+        })?;
+        self.on("wheel", |app, event: WheelEvent| {
+            event.prevent_default();
+            let lines = match event.delta_mode() {
+                WheelEvent::DOM_DELTA_PIXEL => event.delta_y() / 100.0,
+                _ => event.delta_y() / 3.0,
+            };
+            // Two fingers on a touchpad come as small steps with this key.
+            let speed = if event.ctrl_key() { 1.6 } else { 0.24 };
+            let place = Vec2::new(event.offset_x() as f32, event.offset_y() as f32);
+            app.voyage
+                .zoom((lines.clamp(-4.0, 4.0) * speed).exp(), place);
+        })?;
+
+        // Android takes the graphics chip away from pages in the background when memory is low.
+        self.on("webglcontextlost", |app, event: web_sys::Event| {
+            // Tells the browser that the map can start again.
+            event.prevent_default();
+            app.renderer = None;
+            app.stop_measuring();
+        })?;
+        self.on("webglcontextrestored", |app, _: web_sys::Event| {
+            if let Err(message) = app.start_drawing() {
+                app.broken = true;
+                app.events.push(Event::Failed(message));
+            }
+        })
+    }
+
+    fn on<E: JsCast + 'static>(
+        &self,
+        name: &str,
+        react: impl Fn(&mut App, E) + 'static,
+    ) -> Result<(), JsValue> {
+        let closure = Closure::<dyn Fn(web_sys::Event)>::new(move |event: web_sys::Event| {
+            with_app(|app| react(app, event.unchecked_into()));
+        });
+        self.canvas
+            .add_event_listener_with_callback(name, closure.as_ref().unchecked_ref())?;
+        // The galaxy lives as long as the page.
+        closure.forget();
+        Ok(())
+    }
+
+    fn message(&self, event: &Event) -> Object {
+        let address = || self.selected.map(|one| one.to_string()).into();
+        match event {
+            Event::Ready => object([("type", "ready".into())]),
+            Event::Selected => object([("type", "selected".into()), ("address", address())]),
+            Event::Entered => object([("type", "entered".into()), ("address", address())]),
+            Event::Measured(speeds) => {
+                let pass = |speed: &Speed| {
+                    object([
+                        ("frame", speed.frame.into()),
+                        ("work", speed.work.into()),
+                        ("slowest", speed.slowest.into()),
+                        ("width", speed.width.into()),
+                        ("height", speed.height.into()),
+                    ])
+                };
+                let passes: Array = speeds.iter().map(pass).collect();
+                object([
+                    ("type", "measured".into()),
+                    ("passes", passes.into()),
+                    ("refresh", self.refresh.rate().into()),
+                ])
+            }
+            Event::Failed(message) => failure(message),
+        }
+    }
+}
+
+fn failure(message: &str) -> Object {
+    object([("type", "failed".into()), ("message", message.into())])
+}
+
+fn object<const N: usize>(fields: [(&str, JsValue); N]) -> Object {
+    let object = Object::new();
+    for (key, value) in fields {
+        // Setting a property on a plain object cannot fail.
+        let _ = Reflect::set(&object, &key.into(), &value);
+    }
+    object
+}
+
+/// Measures speed while the view turns, and sends a `measured` event at the end.
+#[wasm_bindgen]
+pub fn measure() {
+    with_app(|app| {
+        app.voyage.spinning = true;
+        app.measurement = Some(Measurement::default());
+    });
+}
+
+#[wasm_bindgen(js_name = stopMeasuring)]
+pub fn stop_measuring() {
+    with_app(App::stop_measuring);
+}
+
+/// Where the view is and what it costs. Frames and times count since the last call.
+#[wasm_bindgen]
+pub fn stats() -> Option<Object> {
+    with_app(|app| {
+        let recent = std::mem::take(&mut app.recent);
+        let frames = f64::from(recent.frames);
+        object([
+            ("fps", (1000.0 * frames / recent.time.max(1.0)).into()),
+            ("work", (recent.work / frames.max(1.0)).into()),
+            ("slowest", recent.slowest.into()),
+            ("width", app.canvas.width().into()),
+            ("height", app.canvas.height().into()),
+            ("distance", app.voyage.view.distance.into()),
+            ("flying", app.voyage.is_flying().into()),
+            ("stars", app.cost.stars.into()),
+            ("cubes", app.cost.cubes.into()),
+            ("looked", app.cost.looked.into()),
+            ("made", (app.pool.total as f64).into()),
+            ("bytes", (app.pool.bytes() as f64).into()),
+            ("settled", (!app.again).into()),
+        ])
+    })
+}

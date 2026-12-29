@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mimir galaxy</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#08080a">
+<style>
+:root { color-scheme: dark; --ink: #f3eee6; --dim: #b3aca2; --line: #4a443d; --ground: #0b0a0a; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; background: #08080a; }
+body { color: var(--ink); font: 15px/1.45 system-ui, sans-serif; }
+[hidden] { display: none !important; }
+
+#stage { position: fixed; inset: 0; }
+#stage canvas {
+  display: block; width: 100%; height: 100%; cursor: grab;
+  /* Without this, the browser scrolls or zooms the page instead of passing touches on. */
+  touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.galaxy-names { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.galaxy-names span { position: absolute; left: 0; top: 0; width: max-content; will-change: transform; }
+.galaxy-names b {
+  display: block; transform: translate(11px, -50%); font: 500 14px/1.2 Georgia, serif;
+  text-shadow: 0 0 6px #000, 0 0 2px #000;
+}
+.galaxy-names .chosen::before {
+  content: ''; position: absolute; left: -15px; top: -15px; width: 30px; height: 30px;
+  border: 1px solid var(--ink); border-radius: 50%;
+}
+.galaxy-names .chosen b { transform: translate(23px, -50%); font-size: 17px; }
+
+button, input {
+  min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 2px;
+  background: var(--ground); color: inherit; font: inherit; font-size: 16px;
+}
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+header { position: fixed; top: 12px; left: 16px; right: 16px; display: flex; gap: 8px; justify-content: space-between; align-items: start; pointer-events: none; }
+header p { margin: 0; color: var(--dim); font-size: 13px; text-align: right; text-shadow: 0 0 4px #000; font-variant-numeric: tabular-nums; }
+#scale { font-size: 20px; color: var(--ink); }
+footer { position: fixed; inset: auto 0 0; display: grid; gap: 10px; justify-items: center; padding: 0 16px calc(14px + env(safe-area-inset-bottom)); pointer-events: none; }
+footer > * { pointer-events: auto; }
+#system, #result { width: min(100%, 420px); padding: 12px 14px; border: 1px solid var(--line); background: var(--ground); }
+h2 { margin: 0; font: 500 22px/1.2 Georgia, serif; }
+#system p, #result p { margin: 3px 0 0; color: var(--dim); font-size: 14px; }
+#find { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+#find input { width: 170px; }
+#loading { position: fixed; inset: 0; display: grid; place-items: center; color: var(--dim); padding: 24px; text-align: center; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<header>
+  <button type="button" id="home">Whole galaxy</button>
+  <div><p id="scale"></p><p id="cost"></p></div>
+</header>
+<footer>
+  <div id="result" hidden><p id="speed"></p></div>
+  <div id="system" hidden><h2 id="name"></h2><p id="about"></p><p id="address"></p></div>
+  <form id="find">
+    <input id="where" aria-label="Address of a star system" placeholder="Address" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    <button>Go there</button>
+    <button type="button" id="measure">Measure speed</button>
+  </form>
+</footer>
+<p id="loading" role="status">Loading the galaxy…</p>
+<script type="module">
+import { load } from './load.js';
+
+const $ = (id) => document.getElementById(id);
+const number = (value, digits = 0) => value.toLocaleString('en', { maximumFractionDigits: digits });
+
+function fail(reason) {
+  $('loading').hidden = false;
+  $('loading').textContent = `The galaxy cannot be shown here. ${reason}`;
+}
+
+try {
+  const galaxy = await load();
+  globalThis.galaxy = galaxy;
+  addEventListener('galaxy', ({ detail }) => {
+    if (detail.type === 'ready') {
+      $('loading').hidden = true;
+      document.documentElement.dataset.state = 'ready';
+    }
+    if (detail.type === 'failed') fail(detail.message);
+    if (detail.type === 'selected') {
+      const system = detail.address && galaxy.describe(detail.address);
+      $('system').hidden = !system;
+      if (!system) return;
+      $('name').textContent = system.name;
+      const far = Math.hypot(system.x, system.y, system.z);
+      $('about').textContent = `${system.kind}, ${number(Math.round(system.heat / 100) * 100)} K, `
+        + `${number(far)} light years from the middle`;
+      $('address').textContent = system.address;
+    }
+    if (detail.type === 'measured') {
+      const [full, small] = detail.passes;
+      $('result').hidden = false;
+      $('speed').textContent = `${number(1000 / full.frame)} frames per second at ${full.width}×${full.height}, `
+        + `${number(1000 / full.slowest)} during the slowest 1%, ${number(full.work, 1)} ms of the processor per frame. `
+        + `${number(1000 / small.frame)} with far fewer pixels.`;
+    }
+  });
+  galaxy.open($('stage'), matchMedia('(prefers-reduced-motion: reduce)').matches);
+  galaxy.setInsets(20, 0, 60, 0);
+
+  $('home').onclick = () => galaxy.home();
+  $('measure').onclick = () => galaxy.measure();
+  $('find').onsubmit = (event) => {
+    event.preventDefault();
+    $('where').setCustomValidity(galaxy.visit($('where').value) ? '' : 'There is no star system with this address.');
+    $('where').reportValidity();
+  };
+  $('where').oninput = () => $('where').setCustomValidity('');
+  setInterval(() => {
+    const stats = galaxy.stats();
+    if (!stats) return;
+    $('scale').textContent = `${number(stats.distance, stats.distance < 10 ? 2 : 0)} light years`;
+    $('cost').textContent = `${number(stats.stars)} stars in view, ${number(stats.made)} made so far, `
+      + `${number(stats.work, 1)} ms a frame`;
+  }, 500);
+} catch (error) {
+  fail(error?.message ?? error);
+}
+</script>
+</body>
+</html>
