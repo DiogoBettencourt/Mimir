@@ -264,7 +264,7 @@ fn open((details, map, lore, entries): Loaded) -> impl IntoView {
     // Once it has started, it stays, so that it is there at once the next time.
     let started = Memo::new(move |before| before == Some(&true) || shown.get());
     view! {
-        <div class="app" class:whole=whole class:playing=playing class:deep=in_galaxy>
+        <div class="app" class:whole=whole class:playing=playing class:deep=in_galaxy class:seeking=open.galaxy.seeking>
             <header class="top">
                 <A href="/" attr:class="tool" attr:aria-label="All campaigns"><Icon path=BACK /></A>
                 <A href=open.address("") exact=true attr:class="brand">

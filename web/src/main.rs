@@ -83,6 +83,7 @@ fn enter(user: Option<User>) -> impl IntoView {
                 <Route path=path!("planets") view=Planets />
                 <Route path=path!("planets/:planet") view=Planet />
                 <Route path=path!("galaxy") view=galaxy::Overview />
+                <Route path=path!("galaxy/search") view=galaxy::Search />
                 <Route path=path!("galaxy/:place") view=galaxy::Spot />
                 <Route path=path!("galaxy/:place/build") view=galaxy::Build />
                 <Route path=path!("galaxy/:place/fight") view=galaxy::Fight />

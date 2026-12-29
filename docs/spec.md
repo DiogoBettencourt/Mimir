@@ -117,6 +117,7 @@ The long-term goal, after everything above works for one system.
 
 - The galaxy has its full size, about 400 billion star systems, and every one can be fought over. They are made from a seed, and only what players do is stored.
 - Players hold planets and systems, with whichever of their kill teams took them, and write stories about both.
+- Every system and planet has a name of its own, and can be found by it. A search also finds systems by who holds them, where they are, what their planets are like and what happened there.
 - Planets are won in games on the tabletop, not with moves in the app.
 - A campaign can have a setting: a file with zones, a rift and famous systems. Mimir comes with one of its own.
 - An idea to try: players travel by warp, so that they cannot fight anywhere at any time. A campaign can turn it off.

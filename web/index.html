@@ -16,6 +16,7 @@
 <link data-trunk rel="copy-file" href="../map3d/load.js" data-target-path="map3d">
 <link data-trunk rel="copy-dir" href="../galaxy/pkg" data-target-path="galaxy/pkg">
 <link data-trunk rel="copy-file" href="../galaxy/load.js" data-target-path="galaxy">
+<link data-trunk rel="copy-file" href="../galaxy/search.js" data-target-path="galaxy">
 </head>
 <body>
 <!-- Shown until the app replaces it. -->
@@ -35,6 +36,7 @@ addEventListener('unhandledrejection', failed);
 const loadMap = async () => (await import('/map3d/load.js')).load();
 // And this once someone opens the galaxy.
 const loadGalaxy = async () => (await import('/galaxy/load.js')).load();
+const loadGalaxySearch = () => import('/galaxy/search.js');
 </script>
 </body>
 </html>

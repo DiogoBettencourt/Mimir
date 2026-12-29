@@ -6,6 +6,7 @@
 
 mod names;
 mod renderer;
+mod search;
 
 use std::{cell::RefCell, sync::Arc};
 
@@ -268,6 +269,17 @@ pub fn closest(east: f64, south: f64) -> Option<String> {
     let place = glam::DVec3::new(east, 0.0, south);
     let address = with_app(|app| nearest(&app.shape, place)).flatten()?;
     Some(address.to_string())
+}
+
+/// What the view looks at, as light years east, up and south of the middle of the galaxy, and how
+/// far away from that it is.
+#[wasm_bindgen]
+pub fn focus() -> Option<Vec<f64>> {
+    with_app(|app| {
+        let view = &app.voyage.view;
+        let [x, y, z] = view.focus.to_array();
+        vec![x, y, z, view.distance]
+    })
 }
 
 /// Multiplies the distance of the view.

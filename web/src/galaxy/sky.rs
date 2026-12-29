@@ -3,7 +3,7 @@
 
 use super::{Star, act, address_of, colour, name_of, system_of};
 use crate::campaign::{Open, PHONE};
-use crate::components::{BACK, Icon};
+use crate::components::{BACK, Icon, SEARCH};
 use crate::space::{Map3d, load_map, wants_calm};
 use ::galaxy::address::Address;
 use ::galaxy::place::Place;
@@ -24,11 +24,11 @@ use wasm_bindgen::{JsCast, JsValue, prelude::wasm_bindgen};
 extern "C" {
     /// What `load` in galaxy/load.js returns.
     #[derive(Clone)]
-    type Stars;
+    pub type Stars;
 
     /// In index.html.
     #[wasm_bindgen(js_name = loadGalaxy, catch)]
-    async fn load_galaxy() -> Result<JsValue, JsValue>;
+    pub async fn load_galaxy() -> Result<JsValue, JsValue>;
 
     #[wasm_bindgen(method, catch)]
     fn open(this: &Stars, place: &web_sys::Element, calm: bool) -> Result<(), JsValue>;
@@ -57,10 +57,12 @@ extern "C" {
     #[wasm_bindgen(method, catch)]
     fn measure(this: &Stars) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch)]
-    fn describe(this: &Stars, address: &str) -> Result<JsValue, JsValue>;
+    pub fn describe(this: &Stars, address: &str) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(method, catch)]
+    pub fn focus(this: &Stars) -> Result<Option<Vec<f64>>, JsValue>;
 }
 
-fn field(object: &JsValue, name: &str) -> JsValue {
+pub fn field(object: &JsValue, name: &str) -> JsValue {
     Reflect::get(object, &name.into()).unwrap_or_default()
 }
 
@@ -459,6 +461,9 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
         <div class="sky galaxy" class:ready=move || stars_ready.get() && !inside.get() node_ref=stars_place></div>
         <div class="sky" class:ready=move || inside.get() && planets_ready.get() class:away=move || !inside.get() node_ref=planets_place></div>
         <div class="names" class:away=move || !inside.get() aria-hidden="true" node_ref=names>{labels}</div>
+        <Show when=move || !inside.get() && !galaxy.seeking.get()>
+            <leptos_router::components::A href=open.address("/galaxy/search") attr:class="all seek"><Icon path=SEARCH />"Search"</leptos_router::components::A>
+        </Show>
         <Show when=whole><button type="button" class="all" on:click=leave><Icon path=BACK />"Back to the stars"</button></Show>
         {move || up().map(|system| view! {
             <leptos_router::components::A href=address_of(open, system_of(system)) attr:class="all"><Icon path=BACK />"The whole system"</leptos_router::components::A>

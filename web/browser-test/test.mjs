@@ -1840,9 +1840,85 @@ test("the names of planets go away on every way back to the stars", async () => 
   await enter();
   await section("Galaxy").click();
   await heading("Galaxy", 1).waitFor();
-  await page.getByLabel("Address").fill("DBBJ-009P-P00F");
-  await page.getByRole("button", { name: "Go there" }).click();
+  await page.locator(".read").getByRole("link", { name: "Search" }).click();
+  await page.getByLabel("Name or address").fill("DBBJ-009P-P00F");
+  await page.locator(".read .row").click();
   await page.waitForFunction(() => location.pathname.endsWith("P00F"));
   await gone("another system");
+  assert.deepEqual(problems, []);
+});
+
+/** What the search says once it rests, and the names it has found. */
+async function searched() {
+  // It waits a moment for the next letter.
+  await page.waitForTimeout(250);
+  await page.waitForFunction(() => !document.querySelector(".read [role=status]").textContent.startsWith("Searching"));
+  const names = await page.locator(".read .row b").allTextContents();
+  return [await page.locator(".read [role=status]").textContent(), names];
+}
+
+test("finds systems by name, by address and by what they are like", async () => {
+  serveCampaign();
+  serveGalaxy();
+  await page.goto(`${address}/campaigns/war/galaxy`);
+  await stars();
+  await page.locator(".space").getByRole("link", { name: "Search" }).tap();
+  await heading("Search", 1).waitFor();
+  const name = page.getByLabel("Name or address");
+  let [status, names] = await searched();
+  assert.match(status, /famous systems/);
+  assert.equal(names[0], "Firstlight");
+
+  await name.fill("firstl");
+  [, names] = await searched();
+  assert.equal(names[0], "Firstlight");
+  await inspect("galaxy-search");
+
+  // Any name in the galaxy leads straight to its system, wherever that is.
+  await name.fill("gr");
+  [, names] = await searched();
+  assert.ok(names.length >= 30);
+  assert.ok(names.every((one) => /gr/i.test(one)), names.join());
+  const far = names.at(-1);
+  await name.fill(far.toLowerCase());
+  [, names] = await searched();
+  assert.equal(names[0], far);
+  await name.fill(`${far} II`);
+  [, names] = await searched();
+  assert.equal(names[0], `${far} II`);
+  await name.fill("DBBJ-009P-P00E");
+  [, names] = await searched();
+  assert.deepEqual(names, ["Firstlight"]);
+  await name.fill("xyzzy");
+  [status, names] = await searched();
+  assert.match(status, /^Nothing in the galaxy fits/);
+  assert.deepEqual(names, []);
+
+  await name.fill("");
+  await page.getByText("Filters").tap();
+  await page.getByLabel("Zone").selectOption({ label: "The Quiet" });
+  await page.getByLabel("With a planet that is a").selectOption({ label: "Ice world" });
+  await page.getByLabel("Number of planets").selectOption("7");
+  [, names] = await searched();
+  assert.ok(names.length >= 30);
+  for (const about of await page.locator(".read .row small").allTextContents()) {
+    assert.match(about, /^7 planets · The Quiet · /);
+  }
+  await inspect("galaxy-filters");
+  await page.getByRole("button", { name: "Clear the filters" }).tap();
+  await page.getByLabel("Held by").selectOption("user");
+  [status] = await searched();
+  assert.match(status, /^Nothing in the galaxy fits/);
+  await page.getByLabel("Held by").selectOption("nobody");
+  await name.fill("ma");
+  [, names] = await searched();
+  const chosen = names[3];
+  await page.locator(".read .row").nth(3).tap();
+  await heading(chosen, 1).waitFor();
+  // The way back leads to the same search.
+  await page.goBack();
+  await heading("Search", 1).waitFor();
+  assert.equal(await name.inputValue(), "ma");
+  assert.equal(await page.getByLabel("Held by").inputValue(), "nobody");
   assert.deepEqual(problems, []);
 });

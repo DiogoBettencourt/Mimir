@@ -358,6 +358,13 @@ button.all { padding: 0; border-radius: 0; }
 .galaxy-names .chosen b { transform: translate(23px, -50%); font-size: 17px; }
 .galaxy-names .zone b { transform: none; color: color-mix(in srgb, var(--by) 55%, #fff); font-size: 15px; letter-spacing: .14em; text-transform: uppercase; opacity: .9; }
 .galaxy-names .landmark b { font-weight: 700; }
+.all.seek { right: var(--side); left: auto; }
+.seek-form { display: grid; gap: 14px; width: 100%; max-width: 560px; }
+.seek-form > * { width: 100%; }
+.seek-form input[type="search"] { width: 100%; }
+.seek-form + p { margin: 20px 0 10px; }
+.filters { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+.filters .choice { grid-column: 1 / -1; }
 .doit + .hint { margin-top: 14px; }
 .zones { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 10px; }
 .zones li { display: flex; align-items: center; }
@@ -376,5 +383,9 @@ input[type="range"] { padding: 0; accent-color: var(--ink); }
   .galaxy-names .zone b { font-size: 11px; letter-spacing: .1em; }
   .deep .space { height: calc(56dvh + 56px); }
   .app.deep:not(.whole) .sky.galaxy canvas { touch-action: none; }
+  /* Typing needs the room that is left above the keyboard. */
+  .deep.seeking .space { height: 56px; min-height: 56px; overflow: hidden; }
+  .deep.seeking .sky, .deep.seeking .wait { visibility: hidden; }
+  .deep.seeking .sky .galaxy-names { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

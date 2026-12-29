@@ -2,9 +2,11 @@
 //! the way to record a game there. The rules are in the `galaxy` crate.
 
 mod build;
+mod search;
 mod sky;
 
 pub use build::Build;
+pub use search::Search;
 pub use sky::Sky;
 
 use crate::api::{self, Problem};
@@ -37,6 +39,8 @@ pub struct Galaxy {
     pub place: Memo<Option<Place>>,
     /// Whether a page about the galaxy is open.
     pub shown: Memo<bool>,
+    /// Whether that page is the search.
+    pub seeking: Memo<bool>,
     /// Whether the view is among the planets of the system, instead of among the stars.
     pub inside: RwSignal<bool>,
     /// The system as a player is changing it, and the planet that they work on.
@@ -75,6 +79,7 @@ impl Galaxy {
                 params.with(|params| params.get("place").and_then(|text| text.parse().ok()))
             }),
             shown: Memo::new(move |_| path.with(|path| path.split('/').nth(3) == Some("galaxy"))),
+            seeking: Memo::new(move |_| path.with(|path| path.ends_with("/galaxy/search"))),
             inside: RwSignal::new(false),
             draft: RwSignal::new(None),
             working_on: RwSignal::new(None),
@@ -443,21 +448,12 @@ pub fn Overview() -> impl IntoView {
     let warp = move || galaxy.war.with(|war| war.warp);
     let switch = move |_| act(open, form, Deed::Warp { on: !warp() }, || ());
 
-    let wanted = RwSignal::new(String::new());
-    let wrong = RwSignal::new(false);
-    let navigate = use_navigate();
-    let find = move |event: SubmitEvent| {
-        event.prevent_default();
-        match wanted.get_untracked().parse::<Place>() {
-            Ok(place) => navigate(&address_of(open, place), Default::default()),
-            Err(_) => wrong.set(true),
-        }
-    };
     view! {
         <article>
             <h1>"Galaxy"</h1>
             <p class="lead">"400 billion star systems, and all of them are yours to fight for. Tap a star to fly there."</p>
             <div class="doit">
+                <A href=open.address("/galaxy/search") attr:class="button quiet">"Search"</A>
                 <button type="button" class="quiet" on:click=move |_| galaxy.home.notify()>"Show the whole galaxy"</button>
             </div>
             {plans}
@@ -469,14 +465,6 @@ pub fn Overview() -> impl IntoView {
             {systems}
             {move || fights(open, "Games", |_| true)}
             <TakeBack />
-            <h2>"Find a system"</h2>
-            <form class="search" on:submit=find>
-                <label class="unseen" for="where">"Address of a star system"</label>
-                <input id="where" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Address, such as DBBJ-009P-P00E"
-                    bind:value=wanted on:input=move |_| wrong.set(false) />
-                <button type="submit" class="quiet">"Go there"</button>
-            </form>
-            <Show when=move || wrong.get()><p class="wrong" role="alert">"This is not the address of a star system."</p></Show>
             <SettingChoice />
             <h2>"Warp travel"</h2>
             <p>{move || match warp() {

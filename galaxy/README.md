@@ -22,6 +22,12 @@ Mimir's galaxy, written in Rust and compiled to WebAssembly: about 400 billion s
 
 **Planets come from the address too.** Each system has 3, 5 or 7 of them, with a type, a look, a size and an orbit. The number is odd, so two players cannot hold half each. Only famous systems of a setting can have an even number. An address with a number behind it, such as `DHH5-ZZQ1-M04T.3`, is one planet.
 
+**Every system has a name of its own, and the name leads back to it.** There is no list of names. [`ranks.rs`](src/ranks.rs) gives each system a number, by giving every part of space as many numbers as it could need, and finds the address of each number. [`names.rs`](src/names.rs) scrambles the number, so that neighbours have nothing in common, and writes it with the syllables of [`sounds.rs`](src/sounds.rs). Every step can be undone. The brightest systems have one short word, bright ones a longer word, and all others two words. Planets have the name of their system and a number, such as `Hedor Wynth III`. Each zone has one of six sounds, and no name can be said in two of them. A few syllables together would be rude in English or Portuguese, so one vowel gets a mark there. If a famous system of a setting has the name of another system, that one gets a mark too. A player cannot give anything a name that something else in the galaxy has.
+
+**A search has nothing to look up, so it makes the systems again.** A whole name or the number of a planet leads straight there. For everything else, [`search.rs`](src/search.rs) goes outwards from a place in shells and passes by zones where nothing can fit, so what it finds is the closest there is, and it can say how far it has looked. It checks names as numbers, without writing them. [`search.js`](search.js) runs it in a worker, away from the page.
+
+**A finger may miss.** A tap on a name means that system. Otherwise, bright systems and those that players know count for more, and if several could be meant, the page asks which one. With a mouse, the system under it shows its name before a click.
+
 **A campaign only keeps what happened.** That is one list: games, changes to planets and systems, jumps, and the choice of a setting. [`war.rs`](src/war.rs) goes through the list and works out who holds what, with the same rules in the app and on the server. Taking something back means removing the last entry. A campaign with 200 games is a few kilobytes, however large the galaxy is.
 
 **A setting lies on top.** It is a file with zones, a rift and systems that have a fixed place and name. See [below](#settings).
@@ -33,7 +39,9 @@ Players keep addresses, so the galaxy must not change once campaigns use it. A t
 | Part | Job |
 | --- | --- |
 | `address.rs`, `exact.rs` | Cubes, addresses, and arithmetic that is the same everywhere |
-| `shape.rs`, `stars.rs`, `kind.rs`, `names.rs` | How many stars are where, which ones, what they are and what they are called |
+| `shape.rs`, `stars.rs`, `kind.rs` | How many stars are where, which ones, and what they are |
+| `ranks.rs`, `names.rs`, `sounds.rs` | What they are called, and which system a name belongs to |
+| `search.rs`, `search.js` | Finding systems by what they are like |
 | `place.rs`, `planets.rs` | The address of a system or a planet, and the planets of each system |
 | `war.rs` | Who holds what, who may do what, and the numbers behind it in `RULES` |
 | `setting.rs`, [`settings/`](settings) | Zones, rifts and famous systems |
@@ -73,7 +81,7 @@ A setting is a JSON file that a player imports on the page of the galaxy. [`sett
 | --- | --- |
 | `name` | What the setting is called |
 | `home` | The name of the landmark where everyone starts |
-| `zones` | Each has a `name`, a `colour` such as `#58b2ff`, and an `outline`, a list of points. It can have a `label`, the point for its name, `kinds`, the types of planets it has more of, and `starts` and `ends`, the parts that names of systems there are made of. Where zones overlap, the first one counts |
+| `zones` | Each has a `name`, a `colour` such as `#58b2ff`, and an `outline`, a list of points. It can have a `label`, the point for its name, `kinds`, the types of planets it has more of, and `sound`, how the names of its systems sound: `plain`, `solemn`, `harsh`, `soft`, `ancient` or `clipped`. Where zones overlap, the first one counts |
 | `rifts` | Each has a `name`, a `colour`, a `width` and a `path`, a list of points |
 | `landmarks` | Systems with a fixed `name` and up to 11 `planets` with a name and a type, from the star outwards. Each has a place, `at`. The import finds the star there and writes down its `address` instead |
 
@@ -94,8 +102,12 @@ Measured on 29 December 2026 on a cloud machine with 4 virtual processors and **
 | Systems made during that fall | 4.2 million, or 0.001% of the galaxy |
 | Drawn at once | About 250,000 stars on a computer and 90,000 on a phone, in one call |
 | Memory for the stars | 7 MB on a computer and 2.2 MB on a phone, and as much again on the graphics chip. It does not grow |
+| Making a name, and finding a system by its name | About 4 µs and 3 µs, anywhere in the galaxy. The numbers behind it take 4 ms to work out, once |
+| Finding 30 systems by the beginning of a name | 6 to 9 ms. With the whole first word of two, 0.3 to 0.8 seconds, because few systems share one |
+| Finding 30 systems by their zone, planets or number of planets | 1 to 21 ms |
+| Tapping 16 pixels next to one of the 60 brightest stars on a phone | Used to choose the right one 4 to 8 times. Now it opens, or is on the list that the page offers, 58 to 60 times |
 | Start | 50 ms for the map of the galaxy |
-| Download | 267 kB, or 112 kB compressed with gzip |
+| Download | 360 kB, or 144 kB compressed with gzip |
 
 ## Build
 
@@ -117,6 +129,8 @@ Then serve the `galaxy/` folder with any static file server.
 cargo test -p galaxy
 cargo run -p galaxy --release --example speed      # making stars
 cargo run -p galaxy --release --example zoom       # finding what is in view, frame by frame
+cargo run -p galaxy --release --example search     # finding systems
+cargo run -p galaxy --release --example names      # making names, and finding systems by them
 cargo run -p galaxy --release --example campaign   # playing campaigns with the rules
 cargo run -p galaxy --release --example census     # counts every system, which takes minutes
 ```
