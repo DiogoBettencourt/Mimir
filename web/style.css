@@ -347,6 +347,8 @@ details[open] { margin-bottom: 12px; }
 /* The galaxy. */
 .deep .time { display: none; }
 .away { visibility: hidden; }
+/* The map shows and hides each name itself, which would win over hiding all of them. */
+.names.away { opacity: 0; }
 button.all { padding: 0; border-radius: 0; }
 .sky.galaxy canvas { touch-action: none; }
 .galaxy-names { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }

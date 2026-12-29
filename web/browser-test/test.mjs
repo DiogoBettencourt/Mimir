@@ -183,6 +183,12 @@ async function bodyOf(request) {
 
 const section = (name) => page.getByRole("navigation").getByRole("link", { name, exact: true });
 
+/** Goes to the list of planets as on a phone, where the overview leads there. */
+async function openPlanets() {
+  await section("Overview").tap();
+  await page.getByRole("link", { name: "List of planets" }).tap();
+}
+
 /** Goes to the settings as on a phone, where the overview leads there. */
 async function openSettings() {
   await section("Overview").tap();
@@ -197,13 +203,14 @@ test("the sections of a campaign", async () => {
   await page.getByRole("link", { name: "Ember war" }).tap();
   await heading("Ember war", 1).waitFor();
   await inspect("overview");
-  for (const [name, path] of [["Map", "/map"], ["Chronicle", "/chronicle"], ["Planets", "/planets"], ["Teams", "/teams"], ["Stories", "/stories"], ["Overview", ""]]) {
+  for (const [name, path] of [["Map", "/map"], ["Chronicle", "/chronicle"], ["Galaxy", "/galaxy"], ["Teams", "/teams"], ["Stories", "/stories"], ["Overview", ""]]) {
     await section(name).tap();
     await page.waitForFunction((title) => document.title === title, `${name} · Ember war · Mimir`);
     assert.equal(new URL(page.url()).pathname, `/campaigns/war${path}`);
     assert.equal(await page.locator("nav [aria-current=page]").textContent(), name);
   }
-  // On a phone, the players and the settings are one step further.
+  // On a phone, the planets, the players and the settings are one step further.
+  assert.ok(await section("Planets").isHidden());
   assert.ok(await section("Players").isHidden());
   assert.ok(await section("Settings").isHidden());
   await section("Teams").tap();
@@ -223,7 +230,7 @@ test("planets and factions lead to each other", async () => {
   serveCampaign();
   await page.goto(`${address}/campaigns/war`);
   await page.getByText("4 planets: Anvil Mourn, Nine Spires, Kingswaste, Glasswater").waitFor();
-  await section("Planets").tap();
+  await openPlanets();
   const read = page.locator("main");
   await read.getByRole("link", { name: "Cindermaw" }).waitFor();
   assert.equal(await read.getByRole("link").count(), 12);
@@ -354,7 +361,7 @@ test("a tap on the 3D map leads to a planet and back", async () => {
   await heading("Map", 1).waitFor();
   await mapReady();
   // Pages lead the map too.
-  await section("Planets").tap();
+  await openPlanets();
   await page.locator("main").getByRole("link", { name: "Cindermaw" }).tap();
   await label("Hoarfall").waitFor({ state: "hidden" });
   assert.deepEqual(problems, []);
@@ -1278,7 +1285,7 @@ test("the keyboard reaches everything, with a visible focus", async () => {
   serveCampaign();
   await page.goto(`${address}/campaigns/war`);
   await heading("Ember war", 1).waitFor();
-  const names = ["Skip to content", "All campaigns", "Ember war", "Overview", "Map", "Chronicle", "Planets", "Teams", "Stories", "Account"];
+  const names = ["Skip to content", "All campaigns", "Ember war", "Overview", "Map", "Chronicle", "Galaxy", "Teams", "Stories", "Account"];
   for (const name of names) {
     await page.keyboard.press("Tab");
     const focused = await page.evaluate(() => {
@@ -1716,7 +1723,7 @@ test("a player takes a planet in the galaxy, and changes what it is like", async
   serveCampaign();
   const entries = serveGalaxy();
   await page.goto(`${address}/campaigns/war`);
-  await page.getByRole("link", { name: "Open the galaxy" }).tap();
+  await section("Galaxy").tap();
   await heading("Galaxy", 1).waitFor();
   await stars();
   await inspect("galaxy");
@@ -1790,5 +1797,52 @@ test("a setting gives the galaxy other zones, and leaves what was fought over", 
   await inspect("galaxy-setting");
   await page.goto(address + HOME);
   await heading("Firstlight", 1).waitFor();
+  assert.deepEqual(problems, []);
+});
+
+test("the names of planets go away on every way back to the stars", async () => {
+  serveCampaign();
+  serveGalaxy();
+  // The map shows each name itself, so asking for the element around them is not enough.
+  const names = () => page.locator(".names .label").evaluateAll((labels) => labels
+    .filter((label) => label.checkVisibility({ opacityProperty: true, visibilityProperty: true })).length);
+  const gone = async (way) => {
+    await stars();
+    assert.equal(await names(), 0, way);
+  };
+  const enter = async () => {
+    await page.goto(address + GALAXY);
+    await stars();
+    await page.locator(".read .row", { hasText: "Everyone starts here" }).click();
+    await page.getByRole("button", { name: "See its planets" }).click();
+    await page.locator(".sky.ready:not(.galaxy)").waitFor();
+    await page.waitForFunction(() => [...document.querySelectorAll(".names .label")]
+      .some((label) => label.checkVisibility({ opacityProperty: true, visibilityProperty: true })));
+  };
+  // The bar of a phone leads there too, from a planet as well.
+  await enter();
+  await page.locator(".read ul .row").first().click();
+  await heading("Firstlight I", 1).waitFor();
+  await section("Galaxy").tap();
+  await heading("Galaxy", 1).waitFor();
+  await gone("the bar on a phone");
+  await page.setViewportSize(WIDE);
+  await enter();
+  await page.locator(".space").getByRole("button", { name: "Back to the stars" }).click();
+  await gone("the button on the map");
+  await enter();
+  await page.locator(".read").getByRole("button", { name: "Back to the stars" }).click();
+  await gone("the button on the page");
+  await enter();
+  await page.goBack();
+  await heading("Galaxy", 1).waitFor();
+  await gone("back in the browser");
+  await enter();
+  await section("Galaxy").click();
+  await heading("Galaxy", 1).waitFor();
+  await page.getByLabel("Address").fill("DBBJ-009P-P00F");
+  await page.getByRole("button", { name: "Go there" }).click();
+  await page.waitForFunction(() => location.pathname.endsWith("P00F"));
+  await gone("another system");
   assert.deepEqual(problems, []);
 });
