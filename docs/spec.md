@@ -97,10 +97,10 @@ The lore gives the games a reason and remembers their results.
 - Everyone who can read an entry can edit it, and only its author decides who reads it.
 - A link to an entry that a player may not read does not show for them, not even as a gap.
 - An entry is public, or private to its author and one other player. An author can make a private entry public, or tie it to a planet so that it is revealed when the planet changes hands.
-- A chronicle tells the campaign from its start, and combines battle reports and written entries.
+- A chronicle tells the campaign from its start, and combines battle reports and written entries. Players choose where an entry stands between the games, or that it is only in the codex. It shows each player only what they may read, without a sign that anything is left out.
 - Story arcs, events that touch many planets, and factions that no player leads. Players write them, also in answer to battles.
 - Recurring villains, called Nemesis leaders: characters whose page grows with every battle they survive.
-- Relics with a history of who held them.
+- Relics with a history of who held them, which players write down.
 - Entries can look like documents from the setting. Bulletins sum up what happened lately, and a finale closes the campaign's story.
 - Votes let the group decide where the story goes.
 
