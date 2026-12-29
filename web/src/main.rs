@@ -4,31 +4,30 @@ mod account;
 mod api;
 mod campaign;
 mod campaigns;
-mod chart;
 mod chronicle;
 mod components;
+mod factions;
 mod galaxy;
 mod game;
 mod games;
-mod planets;
+mod map3d;
 mod players;
 mod sheet_form;
 mod sheets;
-mod space;
 mod stories;
 mod teams;
 
 use account::{Account, SignIn};
-use campaign::{Campaign, Map, Overview, Settings};
+use campaign::{Campaign, Overview, Settings};
 use campaigns::{Campaigns, Create, Join};
 use chronicle::Chronicle;
 use components::{Load, Screen};
+use factions::Faction;
 use game::Plan;
 use games::{Game, Record};
 use leptos::prelude::*;
 use leptos_router::components::{A, ParentRoute, Redirect, Route, Router, Routes};
 use leptos_router::path;
-use planets::{Faction, Planet, Planets};
 use players::Players;
 use shared::User;
 use sheet_form::{EditProfile, EditRule};
@@ -77,14 +76,10 @@ fn enter(user: Option<User>) -> impl IntoView {
             </ParentRoute>
             <ParentRoute path=path!("/campaigns/:id") view=Campaign>
                 <Route path=path!("") view=Overview />
-                <Route path=path!("map") view=Map />
-                <Route path=path!("planets") view=Planets />
-                <Route path=path!("planets/:planet") view=Planet />
                 <Route path=path!("galaxy") view=galaxy::Overview />
                 <Route path=path!("galaxy/search") view=galaxy::Search />
                 <Route path=path!("galaxy/:place") view=galaxy::Spot />
                 <Route path=path!("galaxy/:place/build") view=galaxy::Build />
-                <Route path=path!("galaxy/:place/fight") view=galaxy::Fight />
                 <Route path=path!("factions/:faction") view=Faction />
                 <Route path=path!("chronicle") view=Chronicle />
                 <Route path=path!("games/:game") view=Game />

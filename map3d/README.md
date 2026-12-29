@@ -1,13 +1,13 @@
 # map3d
 
-Mimir's 3D star map, written in Rust and compiled to WebAssembly. It draws with its own small WebGL2 renderer and uses no game engine. [`web`](../web/README.md) loads it only in a campaign.
+The planets of one star system in 3D, written in Rust and compiled to WebAssembly. It draws with its own small WebGL2 renderer and uses no game engine. [`web`](../web/README.md) loads it when a player looks at the planets of a system.
 
-> **Status: prototype.** Milestone 0 is in progress. Campaigns in the app show their star system with it, and [`index.html`](index.html) is a page to test it on. Holders are only shown by the names, which the page makes. Warp routes, storms and battle scars are not drawn.
+> **Status: prototype.** The app shows every star system of the [galaxy](../galaxy/README.md) with it, and [`index.html`](index.html) is a page to test it on. Holders are only shown by the names, which the page makes. Storms and battle scars are not drawn.
 
 ## What it shows
 
 - One star system in a painted sky: the star, up to a few dozen planets, their orbits, and a dial around them.
-- Orbits as in a real system: slightly stretched and tilted, all in the same direction, and faster closer to the star. The innermost planet of a new campaign takes about a minute and a half, the outermost about 40 minutes. Each planet starts where the campaign puts it.
+- Orbits as in a real system: slightly stretched and tilted, all in the same direction, and faster closer to the star. In the system of the test page, the innermost planet takes about a minute and a half, the outermost about 40 minutes. Each planet starts where the page puts it.
 - Planets painted from a seed and a type: hive, death, ice, desert or forge. Each type has two or three looks. The same seed and type always give the same look and the same ground.
 - Seas, mountains, cities with lights at night, lava, clouds, air and rings, all lit by the star.
 - Two fleets around each planet that is fought over, which bombard it and each other. The page says which planets those are, and gives the two colours.
@@ -53,7 +53,7 @@ Sizes on 28 December 2026, after the [build steps](#build) below:
 | `sample.json` | 2,664 bytes | 1 kB |
 | `load.js` | 500 bytes | 1 kB |
 
-Weak devices get the plain 2D map in `web`.
+Weak devices get lists of places in `web`.
 
 ### Why not an engine
 
@@ -93,8 +93,6 @@ The code in `web/` only exists in the browser build, so it needs its own Clippy 
 ```sh
 cargo clippy -p map3d --target wasm32-unknown-unknown -- -D warnings
 ```
-
-One test checks that the sample map of the test page, `sample.json`, is the map that new campaigns start with.
 
 The browser test opens the [built map](#build) in Chrome on a phone-sized screen. It checks that every planet appears, that a tap selects one, and that the map recovers when the browser takes the graphics chip away. It needs Node.js:
 

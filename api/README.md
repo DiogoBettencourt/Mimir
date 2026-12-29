@@ -2,13 +2,13 @@
 
 Mimir's server: a Cloudflare Worker written in Rust with [workers-rs](https://github.com/cloudflare/workers-rs). It handles sign-in, access checks and campaign data, and serves the built [`web`](../web/README.md) files.
 
-> **Status: started.** The server runs, reports errors, has a [database](migrations) and signs players in with Discord, manages invite codes and gives players what they may see of their campaigns. Players can start campaigns from a ready-made map, join them with a code, edit their settings, add kill teams and operatives, report and confirm the games they played, and write and search lore. Edits are logged and can be undone.
+> **Status: started.** The server runs, reports errors, has a [database](migrations) and signs players in with Discord, manages invite codes and gives players what they may see of their campaigns. Players can start campaigns, join them with a code, edit their settings, add kill teams and operatives, report and confirm the games they played, and write and search lore. Edits are logged and can be undone.
 
 ## Rules for this crate
 
 - **Check access on every request.** The user must be signed in and belong to the campaign. All members can edit everything they can see; there are no roles.
 - **Filter hidden content here.** Secret lore must never be sent to a player who can't see it.
-- **Log every campaign change**, with who made it, so any player can undo it and the map can be replayed.
+- **Log every campaign change**, with who made it, so any player can undo it.
 - **Draw from the secret pool here**, never in the browser, if Mimir [gets one](../docs/spec.md#to-be-decided). Keep the draw out of the change log that players see until the entry is revealed. If a player chooses a mission instead, return an unrevealed drawn one to the pool without showing it.
 - **Apply battle results only when confirmed** by a player other than the one who reported them.
 - **Batch database queries**, and stay within 10 ms of CPU and 50 D1 queries per request.
@@ -48,16 +48,16 @@ Any player can do this with the codes that lead into no campaign, also with thos
 | Request | What it gives |
 | --- | --- |
 | `GET /api/campaigns` | The campaigns that the player is in |
-| `POST /api/campaigns` | The new campaign. Takes `{"name":"…","description":"…"}`, and fills the campaign with the starter map from [`shared`](../shared/README.md) |
-| `GET /api/campaigns/<id>` | The campaign, its players, their kill teams and operatives, its next game, if there is one, and its battles, the latest first |
+| `POST /api/campaigns` | The new campaign. Takes `{"name":"…","description":"…"}`, and gives the campaign the four factions from [`shared`](../shared/README.md) |
+| `GET /api/campaigns/<id>` | The campaign, its players, its factions, their kill teams and operatives, its next games, and its battles, the latest first |
 | `PATCH /api/campaigns/<id>` | Nothing. Changes the `name`, the `description` or both |
-| `PUT /api/campaigns/<id>/next-game` | Nothing. Plans the next game or changes the plan. Takes `{"planet_id":"…","team_a_id":"…","team_b_id":"…"}`, with two different kill teams |
-| `DELETE /api/campaigns/<id>/next-game` | Nothing. Calls the next game off |
-| `POST /api/campaigns/<id>/battles` | The battle. Reports a game that was played, and ends the plan for a game on that planet. Takes `{"planet_id":"…","team_a_id":"…","team_b_id":"…","outcome":"side_a","takes_planet":true,"story":"…","fighters":[{"operative_id":"…","kills":2,"fate":"taken_out","scar":"…"}]}`, where the outcome is `side_a`, `side_b` or `draw`, and a fate is `standing`, `taken_out` or `fallen`. The fighters can be left out |
+| `PUT /api/campaigns/<id>/next-games` | Nothing. Plans the next game of two players or changes it. Takes `{"place":"…","team_a_id":"…","team_b_id":"…"}`, with the address of a planet in the [galaxy](../galaxy/README.md) and the kill teams of two players, one of them the player who asks. The rules of the galaxy say who may choose which place |
+| `DELETE /api/campaigns/<id>/next-games/<game>` | Nothing. Calls a next game off |
+| `POST /api/campaigns/<id>/battles` | The battle. Reports a game that was played, and ends the next game of these two players. Takes `{"place":"…","team_a_id":"…","team_b_id":"…","outcome":"side_a","story":"…","fighters":[{"operative_id":"…","kills":2,"fate":"taken_out","scar":"…"}]}`, where the outcome is `side_a`, `side_b` or `draw`, and a fate is `standing`, `taken_out` or `fallen`. The fighters can be left out |
 | `PUT /api/campaigns/<id>/battles/<battle>` | Nothing. Corrects a report that nobody confirmed, with the same fields |
 | `DELETE /api/campaigns/<id>/battles/<battle>` | Nothing. Removes a report that nobody confirmed |
-| `PUT /api/campaigns/<id>/battles/<battle>/confirmation` | Nothing. Confirms the result, which gives the planet to its new holder. Takes the battle as the player saw it, and refuses if it was corrected since |
-| `DELETE /api/campaigns/<id>/battles/<battle>/confirmation` | Nothing. Takes the confirmation back, and the planet with it |
+| `PUT /api/campaigns/<id>/battles/<battle>/confirmation` | Nothing. Confirms the result, which then counts in the galaxy. Takes the battle as the player saw it, and refuses if it was corrected since |
+| `DELETE /api/campaigns/<id>/battles/<battle>/confirmation` | Nothing. Takes the confirmation back, and what the game changed in the galaxy with it. Gives the error `conflict` if something later needs the game |
 | `POST /api/campaigns/<id>/teams` | The new kill team. Takes `{"name":"…","faction_id":"…","owner_id":"…","kind":"…","ktdash":"…","story":"…"}`. The last three can be left out |
 | `PUT /api/campaigns/<id>/teams/<team>` | Nothing. Changes a kill team, with the same fields |
 | `DELETE /api/campaigns/<id>/teams/<team>` | Nothing. Removes a kill team that has no operatives and no games |
@@ -65,12 +65,11 @@ Any player can do this with the codes that lead into no campaign, also with thos
 | `PUT` and `DELETE /api/campaigns/<id>/operatives/<operative>` | Nothing. Changes an operative, with the same fields, or removes it while no battle names them. A `profile_id` links it to an entry in the [sheet](#sheets) of its team |
 | `PUT /api/campaigns/<id>/teams/<team>/sheet` | The [sheet](#sheets) that the team now uses. Takes `{"sheet_id":"…"}`, or `{}` for a new one with an entry for each role in the team. Links the operatives to the entries that are called like their role or name |
 | `DELETE /api/campaigns/<id>/teams/<team>/sheet` | Nothing. Has the team use no sheet. The sheet stays |
-| `GET /api/campaigns/<id>/map` | Factions, systems, planets and routes |
 | `GET /api/campaigns/<id>/galaxy` | Everything that happened in the [galaxy](../galaxy/README.md), from the start. The app works out from it who holds what |
-| `POST /api/campaigns/<id>/galaxy` | The new entry. Takes `{"known":12,"deed":{…}}`, with a [`Deed`](../galaxy/src/war.rs) such as a game, and how many entries the player has seen. Gives the error `conflict` if there are more since |
-| `DELETE /api/campaigns/<id>/galaxy/<number>` | Nothing. Takes back the last entry, for those who may |
+| `POST /api/campaigns/<id>/galaxy` | Nothing. Does something there, such as travelling or changing a planet. Takes `{"known":12,"deed":{…}}`, with a [`Deed`](../galaxy/src/war.rs) other than a game, and the number of the last entry that the player has seen. Gives the error `conflict` if there are more since |
+| `DELETE /api/campaigns/<id>/galaxy/<number>` | Nothing. Takes an entry back that is not a game, unless a later one needs it |
 | `GET /api/campaigns/<id>/lore` | The lore entries that the player may see, the latest first, with only the beginning of their texts. Add `?search=<words>` for those that have all of the words in the title or the text |
-| `POST /api/campaigns/<id>/lore` | The new entry. Takes `{"kind":"relic","title":"…","body":"…","visibility":"private","shared_with_id":"…","links":[{"kind":"planet","id":"…"}]}`. The last two can be left out. A link leads to a `planet`, `faction`, `team`, `operative`, another `entry`, or a `place` in the galaxy |
+| `POST /api/campaigns/<id>/lore` | The new entry. Takes `{"kind":"relic","title":"…","body":"…","visibility":"private","shared_with_id":"…","links":[{"kind":"team","id":"…"}]}`. The last two can be left out. A link leads to a `faction`, `team`, `operative`, another `entry`, or a `place` in the galaxy |
 | `GET /api/campaigns/<id>/lore/<id>` | One lore entry |
 | `PUT /api/campaigns/<id>/lore/<id>` | Nothing. Changes an entry, with the same fields and the `updated_at` that the player saw as `seen_at`. Gives the error `conflict` if it was changed since |
 | `DELETE /api/campaigns/<id>/lore/<id>` | Nothing. Removes an entry |
@@ -118,9 +117,9 @@ Every change to a campaign goes through [`change.rs`](src/change.rs). It writes 
 Starting a campaign and joining one are not in the log, because there is nothing to go back to.
 
 - **Undo** is a change too. It is logged, and undoing it brings the change back.
-- **Changes made as one**, such as confirming a result and giving the planet to its new holder, have the same `together_id`. Either all of them happen or none, and undoing one undoes all.
+- **Changes made as one**, such as confirming a result and counting it in the galaxy, have the same `together_id`. Either all of them happen or none, and undoing one undoes all.
 - **Later changes:** undoing an edit gives back only the fields that it changed, so later edits of other fields stay. If the same field was changed again, the player gets the error `conflict` and has to undo the later change first. The same goes for undoing an addition after an edit. A battle counts as a whole, so that no undo changes what a player has confirmed.
-- **Holders of planets:** a planet goes back to its earlier faction only together with the kill team that took it.
+- **The galaxy** is worked out from the list of what happened, so taking something out of the middle counts the rest again. That is refused with the error `conflict` if something later would break the rules without it, or if a system would end up different although nobody touched it since.
 - **Things in use** are not removed by an undo. The player gets the error `conflict`.
 - **Two players at once:** a change only happens if the row is still as it was when the player's request read it. Otherwise the second player gets the error `conflict`.
 - **Secrets:** a change to a lore entry only appears for players who could see the entry before and after it, and still can. So the log does not show drafts of an entry that was published later, nor what an entry said before it became private. It never says that links changed, because they can lead to hidden entries. Only the author can undo a change of who reads an entry.

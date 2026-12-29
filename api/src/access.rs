@@ -140,7 +140,6 @@ impl Member {
             "SELECT link.value ->> 'kind' AS kind, link.value ->> 'id' AS id
              FROM json_each(?3) AS link
              WHERE CASE link.value ->> 'kind'
-                 WHEN 'planet' THEN {}
                  WHEN 'faction' THEN {}
                  WHEN 'team' THEN {}
                  WHEN 'operative' THEN {}
@@ -149,7 +148,6 @@ impl Member {
                  WHEN 'entry' THEN EXISTS (SELECT 1 FROM lore_entries
                      WHERE {VISIBLE_LORE} AND lore_entries.id = link.value ->> 'id')
              END ORDER BY link.key",
-            there("planets"),
             there("factions"),
             there("teams"),
             there("operatives"),

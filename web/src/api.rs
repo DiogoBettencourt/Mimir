@@ -4,10 +4,10 @@ use ::galaxy::war::{Deed, Entry, NewEntry};
 use gloo_net::http::{Request, Response};
 use serde::de::DeserializeOwned;
 use shared::{
-    ApiError, Battle, BattleReport, Campaign, CampaignDetails, CampaignEdit, CampaignMap,
-    ErrorCode, GamePlan, JoinRequest, Joined, LoreEdit, LoreEntry, LoreSummary, NewCampaign,
-    NewInvite, NewSheet, OpenInvite, Operative, OperativeEdit, Sheet, SheetChoice, SheetDetails,
-    SheetEdit, SheetSummary, Team, TeamEdit, User, VersionSummary,
+    ApiError, Battle, BattleReport, Campaign, CampaignDetails, CampaignEdit, ErrorCode, GamePlan,
+    JoinRequest, Joined, LoreEdit, LoreEntry, LoreSummary, NewCampaign, NewInvite, NewSheet,
+    OpenInvite, Operative, OperativeEdit, Sheet, SheetChoice, SheetDetails, SheetEdit,
+    SheetSummary, Team, TeamEdit, User, VersionSummary,
 };
 
 /// Why a request has no result.
@@ -91,10 +91,6 @@ pub async fn campaign(id: String) -> Result<CampaignDetails, Problem> {
     get(&format!("campaigns/{id}")).await
 }
 
-pub async fn map(id: String) -> Result<CampaignMap, Problem> {
-    get(&format!("campaigns/{id}/map")).await
-}
-
 pub async fn create_campaign(campaign: &NewCampaign) -> Result<Campaign, Problem> {
     read(Request::post("/api/campaigns").json(campaign)).await
 }
@@ -110,14 +106,14 @@ pub async fn join(code: &str) -> Result<Joined, Problem> {
     read(Request::post("/api/join").json(&JoinRequest { code })).await
 }
 
-/// Plans the next game of a campaign, or changes the plan.
+/// Plans the next game of two players, or changes their plan.
 pub async fn plan_game(campaign: &str, plan: &GamePlan) -> Result<(), Problem> {
-    let address = format!("/api/campaigns/{campaign}/next-game");
+    let address = format!("/api/campaigns/{campaign}/next-games");
     send(Request::put(&address).json(plan)).await.map(|_| ())
 }
 
-pub async fn call_off_game(campaign: &str) -> Result<(), Problem> {
-    let address = format!("/api/campaigns/{campaign}/next-game");
+pub async fn call_off_game(campaign: &str, id: &str) -> Result<(), Problem> {
+    let address = format!("/api/campaigns/{campaign}/next-games/{id}");
     send(Request::delete(&address).build()).await.map(|_| ())
 }
 
@@ -256,9 +252,10 @@ pub async fn galaxy(campaign: String) -> Result<Vec<Entry>, Problem> {
 }
 
 /// Does something in the galaxy, if nothing happened there since the last entry that is known.
-pub async fn add_to_galaxy(campaign: &str, known: u32, deed: Deed) -> Result<Entry, Problem> {
+pub async fn add_to_galaxy(campaign: &str, known: u32, deed: Deed) -> Result<(), Problem> {
     let address = format!("/api/campaigns/{campaign}/galaxy");
-    read(Request::post(&address).json(&NewEntry { known, deed })).await
+    let entry = NewEntry { known, deed };
+    send(Request::post(&address).json(&entry)).await.map(|_| ())
 }
 
 pub async fn take_back(campaign: &str, number: u32) -> Result<(), Problem> {

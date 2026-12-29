@@ -365,12 +365,12 @@ impl Map {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene::{self, tests::starter};
+    use crate::scene::tests::sample;
 
     const PHONE: Vec2 = Vec2::new(412.0, 915.0);
 
     fn map() -> Map {
-        Map::new(scene::bodies(starter(), 0), PHONE, false)
+        Map::new(sample(), PHONE, false)
     }
 
     fn settle(map: &mut Map) {

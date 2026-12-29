@@ -149,7 +149,7 @@ mod tests {
     #[test]
     fn an_edit_keeps_the_links_that_the_player_cannot_see() {
         let secret = link(LinkKind::Entry, "secret");
-        let planet = link(LinkKind::Planet, "planet");
+        let planet = link(LinkKind::Place, "planet");
         let entry = link(LinkKind::Entry, "entry");
         let all = [secret.clone(), planet.clone(), entry.clone()];
         let seen = [planet.clone(), entry.clone()];
