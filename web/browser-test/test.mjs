@@ -2151,3 +2151,131 @@ test("a game shows the mission it was played with, as it was that day", async ()
   assert.equal(await row.count(), 0);
   assert.deepEqual(problems, []);
 });
+
+/** A war over two systems: three planets are taken, one of them twice, and one game is a draw. */
+const FAR = "DHH5-ZZQ1-M04T";
+const WAR = [
+  ["first", `${START}.1`, "side_a"], ["far", `${FAR}.1`, "side_b"], ["siege", `${START}.1`, "side_b"], ["retaken", `${START}.1`, "side_b"], ["drawn", `${FAR}.2`, "draw"],
+].map(([id, place, outcome], index) => battle({ id, place, outcome, ...CONFIRMED, reported_at: 1_798_400_000 + index * 86_400, confirmed_at: 1_798_400_100 + index * 86_400 }));
+const event = () => page.locator(".event");
+const slider = () => page.getByRole("slider", { name: "Game" });
+const standing = (name) => page.locator(".standings .row", { hasText: name }).locator("small").textContent();
+/** The colours of the planets of a system in the view, without those that nobody held. */
+const dots = (system) => page.locator(".dotted", { hasText: system }).first().locator("i > i")
+  .evaluateAll((all) => all.map((one) => one.style.getPropertyValue("--by")).filter(Boolean));
+
+test("the war plays back game by game, and shows who held what then", async () => {
+  // A report that nobody confirmed is not part of it.
+  serveCampaign({ next_games: [PLAN], battles: [battle({ id: "open", reported_at: 1_799_000_000 }), ...WAR.toReversed()] });
+  await page.goto(`${address}/campaigns/war/chronicle`);
+  await page.getByRole("link", { name: "Watch the war again in the galaxy" }).tap();
+  await stars();
+  await event().getByText("Nobody holds anything yet.").waitFor();
+  assert.equal(await slider().getAttribute("max"), "5");
+  assert.equal(await page.locator(".dotted").count(), 2);
+  assert.deepEqual(await dots("Firstlight"), []);
+  await inspect("replay-start");
+
+  await page.getByRole("button", { name: "One game on" }).tap();
+  await event().getByText("You took Firstlight I.").waitFor();
+  await event().getByText("Game 1 of 5").waitFor();
+  assert.deepEqual([await standing("Ansel"), await standing("Bram")], ["1 planet", "No planets yet"]);
+  await page.waitForFunction(() => document.querySelector(".dotted.chosen .fought"));
+  assert.deepEqual(await dots("Firstlight"), ["#58b2ff"]);
+
+  await slider().fill("4");
+  await event().getByText("Bram took Firstlight I from you.").waitFor();
+  assert.deepEqual([await standing("Ansel"), await standing("Bram")], ["No planets yet", "2 planets"]);
+  assert.match(await slider().getAttribute("aria-valuetext"), /^Game 4 of 5: Ninth Cog beat/);
+  assert.deepEqual(await dots("Firstlight"), ["#ff8a5c"]);
+  await inspect("replay");
+  await page.setViewportSize(PHONE);
+
+  // The way back from the report leads to the same game.
+  await event().getByRole("link", { name: "Read the report" }).tap();
+  await page.waitForURL("**/games/retaken");
+  await page.goBack();
+  await event().getByText("Game 4 of 5").waitFor();
+  await slider().press("ArrowRight");
+  await event().getByText("A draw changes nothing.").waitFor();
+  assert.ok(await page.getByRole("button", { name: "One game on" }).isDisabled());
+
+  // Afterwards, the galaxy is as it is now.
+  await section("Galaxy").tap();
+  await heading("Galaxy", 1).waitFor();
+  await page.waitForFunction(() => document.querySelectorAll(".dotted").length === 0);
+  assert.deepEqual(problems, []);
+});
+
+test("the replay plays by itself until the end, and stops for a hand", async () => {
+  serveCampaign({ battles: WAR.slice(0, 3).toReversed() });
+  await page.goto(`${address}${GALAXY}/replay`);
+  await page.getByRole("button", { name: "Play" }).tap();
+  await event().getByText("Game 1 of 3").waitFor();
+  await event().getByText("Game 2 of 3").waitFor();
+  await page.getByRole("button", { name: "One game back" }).tap();
+  await page.getByRole("button", { name: "Play" }).waitFor();
+  await page.waitForTimeout(4500);
+  await event().getByText("Game 1 of 3").waitFor();
+  await page.getByRole("button", { name: "Play" }).tap();
+  await event().getByText("Game 3 of 3").waitFor();
+  // Then it starts over.
+  await page.getByRole("button", { name: "Play" }).tap();
+  await event().getByText("Nobody holds anything yet.").waitFor();
+  assert.deepEqual(problems, []);
+});
+
+test("a result that is taken back leaves the replay, which stays where it is", async () => {
+  serveCampaign({ battles: WAR.toReversed() });
+  await page.goto(`${address}${GALAXY}/replay`);
+  await slider().fill("4");
+  await event().getByText("Bram took Firstlight I from you.").waitFor();
+  serveCampaign({ battles: WAR.filter(({ id }) => id !== "siege").toReversed() });
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  await event().getByText("Game 3 of 4").waitFor();
+  await event().getByText("You still hold Firstlight I.").waitFor();
+  assert.deepEqual([await standing("Ansel"), await standing("Bram")], ["1 planet", "1 planet"]);
+  assert.deepEqual(problems, []);
+});
+
+test("the replay of a war in one system is among its planets", async () => {
+  serveCampaign({ next_games: [PLAN], battles: WAR.filter(({ place }) => place.startsWith(START)).toReversed() });
+  await page.goto(`${address}${GALAXY}/replay`);
+  await planets();
+  assert.equal(await label("Next game").count(), 0);
+  const held = () => label("Firstlight I").first().locator(".flag").evaluate((flag) => flag.style.background);
+  assert.equal(await held(), "");
+  await slider().fill("1");
+  await event().getByText("You took Firstlight I.").waitFor();
+  assert.equal(await held(), "rgb(88, 178, 255)");
+  await slider().fill("3");
+  await event().getByText("Bram took Firstlight I from you.").waitFor();
+  assert.equal(await held(), "rgb(255, 138, 92)");
+  assert.deepEqual(problems, []);
+});
+
+test("without 3D, the replay is a list of what changed", async () => {
+  await page.route("**/galaxy_bg.wasm", (route) => route.abort());
+  serveCampaign({ battles: WAR.toReversed() });
+  await page.goto(address + GALAXY);
+  await page.getByRole("link", { name: "Replay the war" }).tap();
+  await page.getByText("What every game changed, from the start.").waitFor();
+  const rows = page.locator(".changes").getByRole("listitem");
+  assert.equal(await rows.count(), 5);
+  assert.match(await rows.nth(3).textContent(), /Bram took Firstlight I from you\./);
+  await inspect("replay-flat");
+  await page.setViewportSize(PHONE);
+  await rows.first().getByRole("link").tap();
+  await page.waitForURL("**/games/first");
+  assert.deepEqual(problems, []);
+});
+
+test("before the first game, there is nothing to replay", async () => {
+  serveCampaign({ battles: [battle()] });
+  await page.goto(address + GALAXY);
+  await heading("Galaxy", 1).waitFor();
+  assert.equal(await page.getByRole("link", { name: "Replay the war" }).count(), 0);
+  await page.goto(`${address}${GALAXY}/replay`);
+  await page.getByText("There is nothing to replay yet.").waitFor();
+  assert.deepEqual(problems, []);
+});

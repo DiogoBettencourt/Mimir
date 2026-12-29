@@ -90,6 +90,7 @@ fn enter(user: Option<User>) -> impl IntoView {
                 <Route path=path!("") view=Overview />
                 <Route path=path!("galaxy") view=galaxy::Overview />
                 <Route path=path!("galaxy/search") view=galaxy::Search />
+                <Route path=path!("galaxy/replay") view=galaxy::Replay />
                 <Route path=path!("galaxy/:place") view=galaxy::Spot />
                 <Route path=path!("galaxy/:place/build") view=galaxy::Build />
                 <Route path=path!("factions/:faction") view=Faction />

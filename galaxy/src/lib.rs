@@ -13,6 +13,7 @@ pub mod place;
 pub mod planets;
 pub mod pool;
 pub mod ranks;
+pub mod replay;
 pub mod search;
 pub mod setting;
 pub mod shape;

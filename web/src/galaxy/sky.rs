@@ -8,8 +8,9 @@ pub use crate::map3d::field;
 use crate::map3d::{Map3d, load_map, wants_calm};
 use ::galaxy::address::Address;
 use ::galaxy::place::Place;
+use ::galaxy::replay::{Moment, battlefields};
 use ::galaxy::setting::Setting;
-use ::galaxy::war::Deed;
+use ::galaxy::war::{Deed, Fought};
 use js_sys::Reflect;
 use leptos::ev::Custom;
 use leptos::html;
@@ -50,6 +51,8 @@ extern "C" {
     #[wasm_bindgen(method, catch)]
     fn visit(this: &Stars, address: &str) -> Result<bool, JsValue>;
     #[wasm_bindgen(method, catch)]
+    fn show(this: &Stars, addresses: Vec<String>, at: Option<String>) -> Result<(), JsValue>;
+    #[wasm_bindgen(method, catch)]
     fn home(this: &Stars) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch, js_name = setSetting)]
     fn set_setting(this: &Stars, setting: &str, zoned: bool) -> Result<(), JsValue>;
@@ -87,7 +90,7 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
     Effect::new(move |before: Option<Option<Address>>| {
         let system = system.get();
         let planet = planet.get();
-        if planet.is_some() {
+        if planet.is_some() || galaxy.replaying.get() && system.is_some() {
             galaxy.inside.set(true);
         } else if before.is_some_and(|before| before != system) {
             galaxy.inside.set(false);
@@ -166,6 +169,8 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
                         Default::default(),
                     );
                 }
+                // The replay goes on with the next game.
+                "deselected" if galaxy.replaying.get_untracked() => {}
                 "deselected" => navigate(&address_of(open, system_of(system)), Default::default()),
                 _ => {}
             }
@@ -322,6 +327,9 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
     // What players hold, where they fight next, and where the player is.
     let me = expect_context::<User>().id;
     let marks = Memo::new(move |_| {
+        if galaxy.replaying.get() {
+            return replayed(open).to_string();
+        }
         let war = galaxy.war.get();
         let planned: Vec<_> =
             plans.with(|plans| plans.iter().map(|(place, _)| place.system).collect());
@@ -348,6 +356,36 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
         if let (true, Some(stars)) = (opened.get(), stars.get_untracked()) {
             let _ = stars.set_marks(&js_sys::JSON::parse(&marks).unwrap_or_default());
         }
+    });
+
+    // The replay shows everywhere that someone fought, and goes to where each game was.
+    let scene = Memo::new(move |_| {
+        let among_stars = galaxy.replaying.get() && galaxy.place.with(Option::is_none);
+        among_stars.then(|| {
+            galaxy.war.with(|war| {
+                let systems = battlefields(&war.games).into_iter();
+                let last = war.games.len();
+                // It ends with everything in sight.
+                let game = galaxy
+                    .step
+                    .get()
+                    .checked_sub(1)
+                    .filter(|game| game + 1 < last);
+                let at = game.map(|game| war.games[game].place.system.to_string());
+                (systems.map(|one| one.to_string()).collect(), at)
+            })
+        })
+    });
+    Effect::new(move |before: Option<bool>| {
+        let scene = scene.get();
+        let shows = scene.is_some();
+        if let (true, Some(stars)) = (opened.get(), stars.get_untracked())
+            && (shows || before == Some(true))
+        {
+            let (systems, at) = scene.unwrap_or_default();
+            let _ = stars.show(systems, at);
+        }
+        shows
     });
 
     // The planets, as they are or as a player is building them. The names do not change the picture.
@@ -378,10 +416,23 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
             let _ = planets.set_names(&names);
         }
     };
-    // Both sides fight over the planet of their next game, until there is another plan.
+    // Both sides fight over the planet of their next game, until there is another plan. In the
+    // replay, it is the game that shows.
+    let fights = move || match galaxy.replaying.get() {
+        false => plans.get(),
+        true => galaxy.war.with(|war| {
+            let game = galaxy.step.get().checked_sub(1);
+            let game = game.and_then(|game| war.games.get(game));
+            let colours =
+                |game: &Fought| game.sides.each_ref().map(|one| colour(open, &one.player));
+            game.map(|game| (game.place, colours(game)))
+                .into_iter()
+                .collect()
+        }),
+    };
     let wars = move || {
         let system = system.get();
-        let wars = plans.get().into_iter().filter_map(|(place, colours)| {
+        let wars = fights().into_iter().filter_map(|(place, colours)| {
             let planet = place.planet.filter(|_| Some(place.system) == system)?;
             Some(json!({ "planet": planet - 1, "colours": colours }))
         });
@@ -478,7 +529,7 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
     });
 
     let labels = move || {
-        let system = system.get();
+        let (system, replaying) = (system.get(), galaxy.replaying.get());
         let planets = design
             .get()
             .map(|design| design.planets)
@@ -489,13 +540,19 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
                     system: system?,
                     planet: Some(number),
                 };
-                war.claim(place).map(|claim| claim.holder.player.clone())
+                let holder = match replaying {
+                    true => Moment::after(&war.games[..galaxy.step.get()]).planet(place),
+                    false => war.claim(place).map(|claim| &claim.holder),
+                };
+                holder.map(|holder| holder.player.clone())
             });
-            let next = plans.with(|plans| {
-                let here =
-                    |place: &Place| Some(place.system) == system && place.planet == Some(number);
-                plans.iter().any(|(place, _)| here(place))
-            });
+            let next = !replaying
+                && plans.with(|plans| {
+                    let here = |place: &Place| {
+                        Some(place.system) == system && place.planet == Some(number)
+                    };
+                    plans.iter().any(|(place, _)| here(place))
+                });
             view! {
                 <span class="label">
                     <super::Flag of=holder />
@@ -550,20 +607,24 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
     };
     let leave = move |_| galaxy.inside.set(false);
     // On the page of a planet, the way back leads to the page of the system first.
-    let whole =
-        move || inside.get() && planet.get().is_none() && galaxy.draft.with(Option::is_none);
+    let whole = move || {
+        inside.get()
+            && planet.get().is_none()
+            && galaxy.draft.with(Option::is_none)
+            && !galaxy.replaying.get()
+    };
     let up = move || {
         planet
             .get()
             .and(system.get())
-            .filter(|_| galaxy.draft.with(Option::is_none))
+            .filter(|_| galaxy.draft.with(Option::is_none) && !galaxy.replaying.get())
     };
     view! {
         <div class="sky galaxy" class:ready=move || stars_ready.get() && !inside.get() node_ref=stars_place></div>
         <div class="sky" class:ready=move || inside.get() && planets_ready.get() class:away=move || !inside.get() node_ref=planets_place></div>
         <div class="names" class:away=move || !inside.get() aria-hidden="true" node_ref=names>{labels}</div>
         {offer}
-        <Show when=move || !inside.get() && !galaxy.seeking.get()>
+        <Show when=move || !inside.get() && !galaxy.seeking.get() && !galaxy.replaying.get()>
             <leptos_router::components::A href=open.address("/galaxy/search") attr:class="all seek"><Icon path=SEARCH />"Search"</leptos_router::components::A>
         </Show>
         <Show when=whole><button type="button" class="all" on:click=leave><Icon path=BACK />"Back to the stars"</button></Show>
@@ -580,6 +641,38 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
     }
 }
 
+/// The systems of the replay, with who held them and their planets after the game that shows.
+fn replayed(open: Open) -> serde_json::Value {
+    let galaxy = open.galaxy;
+    galaxy.war.with(|war| {
+        let step = galaxy.step.get();
+        let moment = Moment::after(&war.games[..step]);
+        let now = step.checked_sub(1).map(|game| &war.games[game]);
+        let systems = battlefields(&war.games).into_iter();
+        let marks = systems.map(|system| {
+            let design = war.system(system);
+            let numbers = 1..=design.planets.len() as u8;
+            let planets = numbers.map(|number| {
+                let planet = Some(number);
+                let holder = moment.planet(Place { system, planet });
+                holder.map(|holder| colour(open, &holder.player))
+            });
+            let mut mark = json!({
+                "address": system.to_string(), "name": design.name,
+                "colour": moment.system(system).map(|player| colour(open, player)),
+                "planets": planets.collect::<Vec<_>>(),
+            });
+            if let Some(game) = now.filter(|game| game.place.system == system) {
+                mark["fought"] = json!(game.place.planet.map(|planet| planet - 1));
+                let before = game.before.as_ref();
+                mark["was"] = json!(before.map(|holder| colour(open, &holder.player)));
+            }
+            mark
+        });
+        serde_json::Value::from_iter(marks)
+    })
+}
+
 /// How much of each edge something else covers: the header, and on a wide screen the fade into the
 /// page next to it and the timeline below.
 fn covered(open: Open) -> [f32; 4] {
@@ -593,8 +686,10 @@ fn covered(open: Open) -> [f32; 4] {
     }
 }
 
-/// Whether there are games for the timeline to show.
+/// Whether the timeline shows: there are games, and the replay does not tell of them already.
 fn timeline(open: Open) -> bool {
-    open.battles
-        .with(|battles| battles.iter().any(Battle::is_confirmed))
+    !open.galaxy.replaying.get()
+        && open
+            .battles
+            .with(|battles| battles.iter().any(Battle::is_confirmed))
 }

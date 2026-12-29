@@ -69,7 +69,13 @@ pub fn Chronicle() -> impl IntoView {
                 <p class="lead">"Nothing has happened yet. Record your first game, or write how it all began."</p>
             }
             .into_any(),
-            false => view! { <h2>"From the start"</h2><ol class="chronicle">{rows}</ol> }.into_any(),
+            false => view! {
+                <h2>"From the start"</h2>
+                {battles.iter().any(Battle::is_confirmed).then(|| view! {
+                    <p class="more"><A href=open.address("/galaxy/replay")>"Watch the war again in the galaxy"</A></p>
+                })}
+                <ol class="chronicle">{rows}</ol>
+            }.into_any(),
         }
     };
     view! {

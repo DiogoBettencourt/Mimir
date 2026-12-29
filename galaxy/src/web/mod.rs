@@ -31,7 +31,7 @@ use crate::{
     stars::{find, fingerprint, position},
     voyage::{ARRIVAL, Voyage},
 };
-use names::{Mark, Names};
+use names::{Mark, Names, Planets};
 use renderer::Renderer;
 
 /// What a kind of device gets.
@@ -259,6 +259,28 @@ pub fn visit(address: &str, distance: Option<f64>) -> bool {
     visited.flatten().is_some()
 }
 
+/// Shows several systems at once, by their addresses, from close enough that they fill the view.
+/// With one `at` which something happens, flies there and rings it, without selecting it. Without
+/// any systems, the view stays where it is, and only the system that is selected has a ring.
+#[wasm_bindgen]
+pub fn show(addresses: Vec<String>, at: Option<String>) {
+    let read = |one: String| one.parse::<Address>().ok();
+    let all: Vec<_> = addresses.into_iter().filter_map(read).collect();
+    let at = at.and_then(read);
+    with_app(|app| {
+        app.names
+            .choose(at.or(app.selected.filter(|_| all.is_empty())));
+        app.voyage.touch();
+        if !all.is_empty() {
+            app.selected = None;
+            app.entered = false;
+            app.take_back();
+            app.fit();
+            app.voyage.show(&all, at);
+        }
+    });
+}
+
 /// Flies back until the whole galaxy shows.
 #[wasm_bindgen]
 pub fn home() {
@@ -317,7 +339,10 @@ pub fn zoom(factor: f64) {
     });
 }
 
-/// Sets the systems that always show their name, as a list of `{ address, name, colour }`.
+/// Sets the systems that always show their name, as a list of `{ address, name, colour }`. With
+/// `planets`, a list of the colours of their holders or `null`, a dot for each of them shows below
+/// the name, and the name itself only where there is room. The planet at the place `fought` in that
+/// list stands out, and `was` is the colour that it had before.
 #[wasm_bindgen(js_name = setMarks)]
 pub fn set_marks(marks: &Array) {
     let read = |mark: JsValue| {
@@ -327,6 +352,7 @@ pub fn set_marks(marks: &Array) {
             address,
             name: text("name")?,
             colour: text("colour").unwrap_or_default(),
+            planets: planets(&mark),
         })
     };
     let marks = marks.iter().filter_map(read).collect();
@@ -334,6 +360,16 @@ pub fn set_marks(marks: &Array) {
         app.names.mark(marks);
         app.voyage.touch();
     });
+}
+
+fn planets(mark: &JsValue) -> Option<Planets> {
+    let read = |key: &str| Reflect::get(mark, &key.into()).ok();
+    let colours: Array = read("planets")?.dyn_into().ok()?;
+    let fought = read("fought").and_then(|fought| fought.as_f64());
+    Some(Planets {
+        colours: colours.iter().map(|one| one.as_string()).collect(),
+        fought: fought.map(|index| (index as usize, read("was").and_then(|was| was.as_string()))),
+    })
 }
 
 /// What is known about a system: `name`, `address`, `kind`, `heat` in kelvin, `light` compared to
