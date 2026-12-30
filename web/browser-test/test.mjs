@@ -205,6 +205,12 @@ async function choose(name) {
   await page.getByRole("banner").getByRole("link", { name }).tap();
 }
 
+/** Chooses what to add to the chronicle. */
+async function add(name) {
+  await page.getByRole("button", { name: "Add", exact: true }).tap();
+  await page.getByRole("link", { name }).tap();
+}
+const tab = (name) => page.locator(".tabs").getByRole("link", { name, exact: true });
 /** Opens the three dots next to the title of a planet or a system. */
 const moreAbout = () => page.getByRole("button", { name: /^More about this/ }).tap();
 /** Opens the three dots next to the buttons of a page. */
@@ -218,7 +224,7 @@ test("the sections of a campaign", async () => {
   await page.getByRole("link", { name: "Ember war" }).tap();
   await heading("Ember war", 1).waitFor();
   await inspect("start");
-  for (const [name, path] of [["Chronicle", "/chronicle"], ["Teams", "/teams"], ["Stories", "/stories"], ["Galaxy", ""]]) {
+  for (const [name, path] of [["Chronicle", "/chronicle"], ["Teams", "/teams"], ["Galaxy", ""]]) {
     await section(name).tap();
     await page.waitForFunction((title) => document.title === title, `${name} · Ember war · Mimir`);
     assert.equal(new URL(page.url()).pathname, `/campaigns/war${path}`);
@@ -936,6 +942,10 @@ test("a player records the planned game, which ends the plan", async () => {
   await inspect("reported");
   await section("Galaxy").tap();
   await heading("Ember war", 1).waitFor();
+  await section("Chronicle").tap();
+  await heading("Waiting to be confirmed", 2).waitFor();
+  await section("Galaxy").tap();
+  await heading("Ember war", 1).waitFor();
   // Only the others are asked about it.
   assert.equal(await page.locator(".asked").count(), 0);
   assert.equal(await page.getByRole("link", { name: "Record the result" }).count(), 0);
@@ -1109,8 +1119,8 @@ test("the war so far is under the galaxy, and on a phone below what comes next",
   assert.equal(await timeline.getByRole("link").first().getAttribute("aria-current"), "true");
   await page.setViewportSize(PHONE);
   await section("Chronicle").tap();
-  await heading("Waiting to be confirmed", 2).waitFor();
-  assert.equal(await page.locator("main").getByRole("listitem").count(), 8);
+  await page.getByRole("link", { name: "Did Ninth Cog beat The Lamplighters?" }).waitFor();
+  assert.equal(await page.locator(".chronicle").getByRole("listitem").count(), 7);
   assert.deepEqual(problems, []);
 });
 
@@ -1120,7 +1130,7 @@ test("what others did shows when a player comes back to the page", async () => {
   await page.getByText("Nothing has happened yet.").waitFor();
   serveCampaign({ battles: [battle()] });
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
-  await heading("Waiting to be confirmed", 2).waitFor();
+  await page.getByRole("link", { name: "Did Ninth Cog beat The Lamplighters?" }).waitFor();
   assert.deepEqual(problems, []);
 });
 
@@ -1162,7 +1172,7 @@ test("the keyboard reaches everything, with a visible focus", async () => {
   serveCampaign();
   await page.goto(`${address}/campaigns/war`);
   await heading("Ember war", 1).waitFor();
-  const names = ["Skip to content", "Ember war", "Galaxy", "Chronicle", "Teams", "Stories", "Account"];
+  const names = ["Skip to content", "Ember war", "Galaxy", "Chronicle", "Teams", "Account"];
   for (const name of names) {
     await page.keyboard.press("Tab");
     const focused = await page.evaluate(() => {
@@ -1416,15 +1426,18 @@ test("stories are read, found and lead to what they are about", async () => {
   serveTeams([TEAM, RIVALS], [VESNA]);
   serveLore([{ ...LAMP }, { ...OATH }]);
   await page.goto(`${address}/campaigns/war`);
-  await section("Stories").tap();
-  await heading("Stories", 1).waitFor();
+  // The address that the stories had before.
+  await page.goto(`${address}/campaigns/war/stories?search=nothing`);
+  await page.getByText("No story has all of these words.").waitFor();
+  await section("Chronicle").tap();
+  await tab("Stories").tap();
   const read = page.locator("main");
   await read.getByText("Story, by Bram, private").waitFor();
   await inspect("stories");
   await page.getByRole("searchbox").fill("cold");
   await page.getByRole("button", { name: "Search" }).tap();
   await page.getByText("1 story found").waitFor();
-  assert.equal(new URL(page.url()).search, "?search=cold");
+  assert.ok(page.url().endsWith("/chronicle/stories?search=cold"));
   assert.equal(await read.getByRole("link", { name: "Bram’s oath" }).count(), 0);
   await read.getByRole("link", { name: "The Cold Lamp" }).tap();
 
@@ -1486,7 +1499,7 @@ test("a player writes a story about an operative, and changes and removes it", a
   assert.deepEqual([sent[1].visibility, sent[1].shared_with_id], ["public", null]);
   await page.getByRole("button", { name: "Remove this story" }).tap();
   await page.getByRole("button", { name: "Yes, remove it" }).tap();
-  await heading("Stories", 1).waitFor();
+  await page.getByRole("searchbox").waitFor();
   assert.equal(await page.getByRole("link", { name: "The long watch" }).count(), 0);
   assert.deepEqual(problems, []);
 });
@@ -1519,18 +1532,22 @@ test("the chronicle tells the games and the stories as one history", async () =>
   ]);
   await page.goto(`${address}/campaigns/war`);
   await section("Chronicle").tap();
-  await heading("From the start", 2).waitFor();
   const history = page.locator(".chronicle");
   const titles = () => history.locator("b").allTextContents();
+  await history.waitFor();
   const before = await titles();
   assert.equal(before.length, 4);
-  assert.deepEqual([before[0], before[2]], ["Before the gate", "Bram’s oath"]);
+  assert.deepEqual([before[3], before[1]], ["Before the gate", "Bram’s oath"]);
   await history.getByText("The gate fell at dawn.").waitFor();
   await history.getByText("Story, by Bram, private").waitFor();
   await inspect("chronicle");
+  await tab("Games").tap();
+  await page.waitForFunction(() => document.querySelectorAll(".chronicle li").length === 2);
+  await tab("Everything").tap();
+  await history.getByText("Before the gate").waitFor();
 
   // A new story comes after the last game, unless the player chooses another place.
-  await page.getByRole("link", { name: "Write a story" }).tap();
+  await add("Write a story");
   const place = page.getByLabel("Where does it stand in the chronicle?");
   assert.equal(await place.inputValue(), "open");
   await place.selectOption("first");
@@ -1543,7 +1560,7 @@ test("the chronicle tells the games and the stories as one history", async () =>
   await section("Chronicle").tap();
   await history.getByText("The long road").waitFor();
   assert.equal((await titles()).length, 5);
-  assert.deepEqual((await titles()).slice(2, 4).sort(), ["Bram’s oath", "The long road"]);
+  assert.deepEqual((await titles()).slice(1, 3).sort(), ["Bram’s oath", "The long road"]);
 
   // What nobody touches stays, also when the time is not that of a game.
   await history.getByRole("link", { name: "Before the gate" }).tap();
@@ -2227,8 +2244,8 @@ const dotsAre = (system, colours) => page.waitForFunction(([system, colours]) =>
 test("the war plays back game by game, and shows who held what then", async () => {
   // A report that nobody confirmed is not part of it.
   serveCampaign({ next_games: [PLAN], battles: [battle({ id: "open", reported_at: 1_799_000_000 }), ...WAR.toReversed()] });
-  await page.goto(`${address}/campaigns/war/chronicle`);
-  await page.getByRole("link", { name: "Watch the war again in the galaxy" }).tap();
+  await page.goto(`${address}/campaigns/war`);
+  await page.getByRole("link", { name: "Replay the war" }).tap();
   await stars();
   await event().getByText("5 games in 2 systems").waitFor();
   assert.equal(await slider().getAttribute("max"), "5");

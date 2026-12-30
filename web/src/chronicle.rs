@@ -1,12 +1,13 @@
 //! The chronicle: the games and the stories of a campaign as one history, and the places in it.
 
 use crate::campaign::{Open, STORIES};
-use crate::components::{Icon, PLUS};
+use crate::components::{GoOn, Icon, Menu, PLUS};
 use crate::galaxy::Flag;
-use crate::games::{self, Waiting};
-use crate::stories;
+use crate::games::{self, Asked, Waiting};
+use crate::stories::{self, Codex};
 use leptos::prelude::*;
 use leptos_router::components::A;
+use leptos_router::hooks::use_location;
 use shared::{Battle, Chapter, LinkKind, LoreLink, LoreSummary, chronicle, last_game};
 
 fn game(open: Open, battle: &Battle) -> AnyView {
@@ -50,45 +51,91 @@ fn story(open: Open, entry: &LoreSummary) -> AnyView {
     .into_any()
 }
 
-/// Everything that happened, from the start. Reports that wait to be confirmed come first, because
-/// they need someone.
+/// What the chronicle shows: everything, or only the games or the stories.
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Everything,
+    Games,
+    Stories,
+}
+
+/// Everything that happened, the latest first.
 #[component]
 pub fn Chronicle() -> impl IntoView {
+    view! { <Page part=Part::Everything /> }
+}
+
+#[component]
+pub fn Games() -> impl IntoView {
+    view! { <Page part=Part::Games /> }
+}
+
+#[component]
+pub fn Stories() -> impl IntoView {
+    view! { <Page part=Part::Stories /> }
+}
+
+/// Reports that wait to be confirmed come first, because they need someone.
+#[component]
+fn Page(part: Part) -> impl IntoView {
     let open = expect_context::<Open>();
     Effect::new(move |_| open.set_title("Chronicle"));
-    let history = move || {
+    view! {
+        <article>
+            <div class="titled">
+                <h1>"Chronicle"</h1>
+                <Menu name="Add" adds=true>
+                    <A href=open.address("/record")>"Record a game"</A>
+                    <A href=open.address("/write")>"Write a story"</A>
+                </Menu>
+            </div>
+            <div class="tabs" role="group" aria-label="What to show">
+                <A href=open.address("/chronicle") exact=true>"Everything"</A>
+                <A href=open.address("/chronicle/games")>"Games"</A>
+                <A href=open.address("/chronicle/stories")>"Stories"</A>
+            </div>
+            {match part {
+                Part::Stories => view! { <Codex /> }.into_any(),
+                _ => view! {
+                    <Asked />
+                    <Waiting />
+                    <History only_games=part == Part::Games />
+                }.into_any(),
+            }}
+        </article>
+    }
+}
+
+#[component]
+fn History(only_games: bool) -> impl IntoView {
+    let open = expect_context::<Open>();
+    move || {
         let (battles, lore) = (open.battles.get(), open.lore.get());
-        let chapters = chronicle(&battles, &lore).into_iter();
-        let rows = chapters.map(|chapter| match chapter {
-            Chapter::Game(battle) => game(open, battle),
-            Chapter::Story(entry) => story(open, entry),
+        let chapters = chronicle(&battles, &lore).into_iter().rev();
+        let rows = chapters.filter_map(|chapter| match chapter {
+            Chapter::Game(battle) => Some(game(open, battle)),
+            Chapter::Story(entry) => (!only_games).then(|| story(open, entry)),
         });
         let rows: Vec<_> = rows.collect();
-        match rows.is_empty() {
-            true => view! {
+        match (rows.is_empty(), only_games) {
+            (true, true) => view! { <p class="lead">"No game counts yet. Record your first one."</p> }.into_any(),
+            (true, false) => view! {
                 <p class="lead">"Nothing has happened yet. Record your first game, or write how it all began."</p>
             }
             .into_any(),
-            false => view! {
-                <h2>"From the start"</h2>
-                {battles.iter().any(Battle::is_confirmed).then(|| view! {
-                    <p class="more"><A href=open.address("/galaxy/replay")>"Watch the war again in the galaxy"</A></p>
-                })}
-                <ol class="chronicle">{rows}</ol>
-            }.into_any(),
+            (false, _) => view! { <ol class="chronicle" reversed>{rows}</ol> }.into_any(),
         }
-    };
-    view! {
-        <article>
-            <h1>"Chronicle"</h1>
-            <div class="doit">
-                <A href=open.address("/record") attr:class="button main">"Record a game"</A>
-                <A href=open.address("/write") attr:class="button quiet">"Write a story"</A>
-            </div>
-            <Waiting />
-            {history}
-        </article>
     }
+}
+
+/// Leads from the address that the stories had before they became a part of the chronicle.
+#[component]
+pub fn ToStories() -> impl IntoView {
+    let open = expect_context::<Open>();
+    let search = use_location().search.get_untracked();
+    let query = if search.is_empty() { "" } else { "?" };
+    let to = open.address(&format!("/chronicle/stories{query}{search}"));
+    view! { <GoOn to /> }
 }
 
 /// What happened at a place or to someone, the latest first: the games that `which` picks, and the

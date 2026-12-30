@@ -129,13 +129,17 @@ fn fighters(open: Open, battle: &Battle) -> Option<AnyView> {
     (!rows.is_empty()).then(|| view! { <h2>"Who fought"</h2><ul>{rows}</ul> }.into_any())
 }
 
-/// The reports that still need the word of another player.
+/// The reports that still need the word of another player. Those that need the word of this one ask
+/// for it.
 #[component]
 pub fn Waiting() -> impl IntoView {
     let open = expect_context::<Open>();
+    let me = StoredValue::new(expect_context::<User>().id);
     move || {
         let battles = open.battles.get();
-        let waiting = battles.iter().filter(|battle| !battle.is_confirmed());
+        let waiting = battles.iter().filter(|battle| {
+            !battle.is_confirmed() && !me.with_value(|me| battle.can_be_confirmed_by(me))
+        });
         let rows: Vec<_> = waiting.map(|battle| row(open, battle, None)).collect();
         (!rows.is_empty()).then(|| view! { <h2>"Waiting to be confirmed"</h2><ul>{rows}</ul> })
     }

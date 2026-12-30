@@ -16,7 +16,7 @@ use shared::{
     Battle, CampaignDetails, CampaignEdit, Faction, LoreSummary, NextGame, Operative, Team, User,
 };
 
-// Drawings of the sections: a galaxy, a clock, two people and an open book.
+// Drawings of the sections: a galaxy, a clock and two people. The open book is for stories.
 const CHRONICLE: &str = "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7.5V12l3 2";
 const GALAXY: &str = "M12 10.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6M8.5 14.5C5.5 11 8 6 13 6c4.5 0 8 3 8 7M15.5 9.5C18.5 13 16 18 11 18c-4.5 0-8-3-8-7";
 const TEAMS: &str = "M9 4.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7M2.5 19.5c.3-3.5 2.8-5.5 6.5-5.5s6.2 2 6.5 5.5M15.5 4.9a3.5 3.5 0 0 1 0 6.2M18 14.6c2 .8 3.2 2.5 3.5 4.9";
@@ -196,6 +196,13 @@ fn open((details, lore, entries): Loaded) -> impl IntoView {
     });
     // Once it has started, it stays, so that it is there at once the next time.
     let started = Memo::new(move |before| before == Some(&true) || shown.get());
+    // A game or a story is part of the chronicle.
+    let in_chronicle = move || {
+        path.with(|path| {
+            let part = path.split('/').nth(3).unwrap_or_default();
+            ["chronicle", "games", "stories", "write"].contains(&part)
+        })
+    };
     view! {
         <div class="app" class:deep=in_galaxy class:home=open.galaxy.at_home class:seeking=open.galaxy.seeking class:replaying=open.galaxy.replaying>
             <header class="top">
@@ -210,9 +217,8 @@ fn open((details, lore, entries): Loaded) -> impl IntoView {
                 <nav aria-label="Campaign">
                     // Its own pages belong to it too, and the router only knows the address of the first one.
                     <a href=open.address("") aria-current=move || in_galaxy.get().then_some("page")><Icon path=GALAXY />"Galaxy"</a>
-                    <A href=open.address("/chronicle")><Icon path=CHRONICLE />"Chronicle"</A>
+                    <a href=open.address("/chronicle") aria-current=move || in_chronicle().then_some("page")><Icon path=CHRONICLE />"Chronicle"</a>
                     <A href=open.address("/teams")><Icon path=TEAMS />"Teams"</A>
-                    <A href=open.address("/stories")><Icon path=STORIES />"Stories"</A>
                 </nav>
                 <ToAccount />
             </header>

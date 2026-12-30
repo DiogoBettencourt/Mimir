@@ -5,6 +5,7 @@ use crate::campaign::Open;
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use leptos_router::NavigateOptions;
 use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
 use shared::User;
@@ -75,6 +76,9 @@ pub fn Menu(
     /// What the button is called. Without it, the button has three dots and is called "More".
     #[prop(optional, into)]
     name: Option<Signal<String>>,
+    /// Whether it is the one main button of the page, to add something.
+    #[prop(optional)]
+    adds: bool,
     /// What a button with three dots is called, where a page has more than one.
     #[prop(default = "More")]
     about: &'static str,
@@ -109,10 +113,11 @@ pub fn Menu(
     };
     let dots = name.is_none();
     view! {
-        <div class="menu" class:dots=dots node_ref=root on:keydown=key on:focusout=leave>
-            <button type="button" node_ref=button class:quiet=dots aria-label=dots.then_some(about)
+        <div class="menu" class:dots=dots class:adds=adds node_ref=root on:keydown=key on:focusout=leave>
+            <button type="button" node_ref=button class:quiet=dots class:main=adds aria-label=dots.then_some(about)
                 aria-expanded=move || shown.get().to_string() on:click=move |_| shown.update(|shown| *shown = !*shown)>
                 {match name {
+                    Some(name) if adds => view! { <Icon path=PLUS /><span>{name}</span> }.into_any(),
                     Some(name) => view! { <span>{name}</span><Icon path=DOWN /> }.into_any(),
                     None => view! { <Icon path=MORE /> }.into_any(),
                 }}
@@ -165,6 +170,19 @@ pub fn Initial(name: String) -> impl IntoView {
         .next()
         .map(|one| one.to_uppercase().to_string());
     view! { <span class="initial" aria-hidden="true">{letter}</span> }
+}
+
+/// Leads on from an old address, without a step back to it.
+#[component]
+pub fn GoOn(to: String) -> impl IntoView {
+    let navigate = use_navigate();
+    Effect::new(move |_| {
+        let options = NavigateOptions {
+            replace: true,
+            ..Default::default()
+        };
+        navigate(&to, options);
+    });
 }
 
 /// Loads something, and shows that it is loading, what went wrong or, with `show`, the result.
@@ -313,7 +331,7 @@ pub fn Missing(
     Effect::new(move |_| open.set_title("Not found"));
     let (place, name) = match (teams, stories) {
         (true, _) => ("/teams", "Go to its kill teams"),
-        (_, true) => ("/stories", "Go to its stories"),
+        (_, true) => ("/chronicle/stories", "Go to its stories"),
         _ => ("", "Go to the galaxy"),
     };
     let missing = match place {

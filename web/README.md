@@ -19,9 +19,9 @@ Sign-in, galaxy, system view, planet page, codex, chronicle, team, operative, st
 | `factions.rs` | The page of a faction |
 | `game.rs` | The next games: planning them, changing them and calling them off |
 | `games.rs` | The games that were played: recording, confirming and correcting them, their pages, the question whether a report is right, and the latest ones under the galaxy |
-| `chronicle.rs` | The chronicle: the games and the stories as one history, and choosing a place in it |
+| `chronicle.rs` | The chronicle: the games and the stories as one history, its views of only one of them, what happened at one place or to one team, and choosing a place in it |
 | `teams.rs` | The kill teams and their operatives: their pages, and adding and editing them |
-| `stories.rs` | The codex: the list of stories and the search, their pages, writing them, and the stories on the pages of what they are about |
+| `stories.rs` | The codex, which is a view of the chronicle: the list of stories and the search, their pages, writing them, and the stories on the pages of what they are about |
 | `sheets.rs` | The sheets with the stats and rules of kill teams: the list, their pages, and earlier versions. Teams and operatives show parts of them too |
 | `terrain.rs` | The terrain that the group owns: the list, and the form for a piece with its outline. Also the latest changes of a list, with undo |
 | `missions.rs` | The missions: the list, their pages and their texts, choosing one for the next game, and the one that a game was played with. `Way` keeps the way back to the campaign in the address, because these pages belong to no campaign |
