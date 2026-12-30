@@ -22,7 +22,7 @@ use web_sys::{Element, HtmlCanvasElement, PointerEvent, WheelEvent, Window};
 
 use crate::{
     address::Address,
-    camera::Screen,
+    camera::{Camera, Screen},
     gesture::{Gesture, Hand},
     kind::Kind,
     place::Place,
@@ -42,7 +42,7 @@ struct Limits {
     /// Stars to draw, and blocks of 64 that there is room for.
     budget: u32,
     blocks: usize,
-    /// Stars that may be made for each frame.
+    /// How much work each frame may put into new stars, as `stars` counts it.
     allowance: u64,
     /// Steps along each ray through the haze.
     steps: f32,
@@ -52,14 +52,14 @@ struct Limits {
 const COMPUTER: Limits = Limits {
     budget: 250_000,
     blocks: 12_288,
-    allowance: 150_000,
+    allowance: 250_000,
     steps: 44.0,
     names: 16,
 };
 const PHONE: Limits = Limits {
     budget: 90_000,
     blocks: 4096,
-    allowance: 60_000,
+    allowance: 100_000,
     steps: 28.0,
     names: 9,
 };
@@ -109,6 +109,8 @@ struct App {
     /// The star under the mouse may be another one, because the mouse, the view or the stars did
     /// something.
     unsure: bool,
+    /// The names were chosen while the view still moved or stars were missing.
+    early: bool,
     /// The next picture only shows another star as the one under the mouse.
     pointing: bool,
     limits: &'static Limits,
@@ -191,6 +193,7 @@ pub fn open(place: &Element, calm: bool) -> Result<(), JsValue> {
         offers: false,
         mouse: None,
         unsure: false,
+        early: false,
         pointing: false,
         limits,
         covered: [0.0; 4],
@@ -604,6 +607,10 @@ impl App {
             return Ok(());
         };
         if !moved && !self.again && self.measurement.is_none() {
+            if std::mem::take(&mut self.early) {
+                self.names.renew();
+                self.place_names(now, &self.voyage.camera());
+            }
             return Ok(());
         }
 
@@ -630,8 +637,8 @@ impl App {
         let steps = self.limits.steps;
         let film = self.film.as_mut();
         renderer.draw(&camera, &self.sight, size, ratio, steps, film.as_deref())?;
-        self.names
-            .place(now, &camera, &self.sight, &self.shape, self.limits.names);
+        self.place_names(now, &camera);
+        self.early = true;
         // Names move when a star is pointed at. Looking again after that could go on forever.
         self.unsure |= !std::mem::take(&mut self.pointing);
 
@@ -662,6 +669,12 @@ impl App {
             self.scale.frame(gap);
         }
         Ok(())
+    }
+
+    fn place_names(&mut self, now: f64, camera: &Camera) {
+        let count = self.limits.names;
+        self.names
+            .place(now, camera, &self.sight, &self.shape, &self.pool, count);
     }
 
     /// Gives the canvas the right number of pixels.
@@ -739,7 +752,7 @@ impl App {
         let mut all: Vec<_> = known.collect();
         all.extend(
             self.sight
-                .pick(&camera, &self.shape, place, within, OFFERED),
+                .pick(&camera, &self.shape, &self.pool, place, within, OFFERED),
         );
         all.sort_unstable_by(|one, other| other.1.total_cmp(&one.1));
         let least = all.first().map_or(0.0, |(_, best)| best * LIKELY);

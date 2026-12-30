@@ -17,6 +17,9 @@ const ROOM: f32 = 4096.0 * 0.875;
 /// Up to this level, the density differs so much within a cube that each star is checked. Deeper
 /// cubes are so small that one density is enough, which is much faster.
 const CHECKED: u8 = 9;
+/// How much longer it takes to check a star than to make it, and to begin with a cube.
+const CHECK: u64 = 4;
+const CUBE: u64 = 16;
 /// Added to the seed for each star.
 const STRIDE: u64 = 0x9E37_79B9_7F4A_7C15;
 
@@ -132,16 +135,21 @@ fn none(mean: f32) -> f32 {
     square * square
 }
 
+/// A star that a cube may have, and the random number that it comes from.
 #[inline(always)]
-fn star(plan: &Plan, shape: &Shape, cell: Cell, corner: [f32; 3], index: u32) -> Option<Packed> {
-    let random = mix(plan
-        .seed
-        .wrapping_add(STRIDE.wrapping_mul(u64::from(index) + 1)));
+fn candidate(seed: u64, index: u32) -> (Packed, u64) {
+    let random = mix(seed.wrapping_add(STRIDE.wrapping_mul(u64::from(index) + 1)));
     let more = (random ^ random >> 32).wrapping_mul(STRIDE);
     let light = ((more >> 48) as u32 & 0xFF).max(1);
     let look = (more >> 56) as u32 & 0xFF;
     let look = look << 24 | light << 16;
     let packed = Packed([random as u32, (random >> 32) as u32 & 0xFFFF | look]);
+    (packed, random)
+}
+
+#[inline(always)]
+fn star(plan: &Plan, shape: &Shape, cell: Cell, corner: [f32; 3], index: u32) -> Option<Packed> {
+    let (packed, random) = candidate(plan.seed, index);
     if plan.most > 0.0 {
         let side = cell.side() as f32;
         let [x, y, z] = packed.share();
@@ -155,9 +163,10 @@ fn star(plan: &Plan, shape: &Shape, cell: Cell, corner: [f32; 3], index: u32) ->
     Some(packed)
 }
 
-/// Calls `each` with every star of a cube, but not those of the cubes inside it.
+/// Calls `each` with every star of a cube, but not those of the cubes inside it. Returns how much
+/// work that was, compared to a star that is not checked.
 #[inline(always)]
-pub fn stars(shape: &Shape, cell: Cell, mut each: impl FnMut(u16, Packed)) {
+pub fn stars(shape: &Shape, cell: Cell, mut each: impl FnMut(u16, Packed)) -> u64 {
     let plan = plan(shape, cell);
     let corner = cell.corner().as_vec3().to_array();
     for index in 0..plan.count {
@@ -165,6 +174,14 @@ pub fn stars(shape: &Shape, cell: Cell, mut each: impl FnMut(u16, Packed)) {
             each(index as u16, star);
         }
     }
+    let one = if plan.most > 0.0 { CHECK } else { 1 };
+    CUBE + one * u64::from(plan.count)
+}
+
+/// About how many stars a cube has, without making them.
+#[inline(always)]
+pub fn expected(shape: &Shape, cell: Cell) -> f32 {
+    shape.middle(cell) * ROOM
 }
 
 /// How many stars a cube has, without those of the cubes inside it.
@@ -186,6 +203,17 @@ pub fn find(shape: &Shape, address: Address) -> Option<Packed> {
     (u32::from(index) < plan.count)
         .then(|| star(&plan, shape, cell, corner, u32::from(index)))
         .flatten()
+}
+
+/// The address of a star that is known to be in this cube. It only compares, which is much faster
+/// than making the stars.
+pub fn address_of(shape: &Shape, cell: Cell, star: Packed) -> Option<Address> {
+    let plan = plan(shape, cell);
+    let index = (0..plan.count).find(|index| candidate(plan.seed, *index).0 == star)?;
+    Some(Address {
+        cell,
+        index: index as u16,
+    })
 }
 
 /// Where a system would be, without checking that it exists. This needs no map of the galaxy.
