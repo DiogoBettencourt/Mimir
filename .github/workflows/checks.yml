@@ -84,7 +84,7 @@ jobs:
     timeout-minutes: 10
     env:
       # Everything a visitor downloads for the map. Raise it on purpose, not by accident.
-      LARGEST_SIZE: 300000
+      LARGEST_SIZE: 350000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

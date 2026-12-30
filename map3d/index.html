@@ -131,7 +131,7 @@ $('back').addEventListener('click', () => {
 $('war').addEventListener('click', () => {
   const on = $('war').getAttribute('aria-pressed') !== 'true';
   $('war').setAttribute('aria-pressed', on);
-  map.setWars(on ? [{ planet: 2, colours: ['#ffb040', '#5ab4ff'] }] : []);
+  map.setWars(on ? [{ planet: 2, colours: ['#ffb040', '#5ab4ff'], ships: ['cathedral', 'scrap'] }] : []);
 });
 
 setInterval(() => {

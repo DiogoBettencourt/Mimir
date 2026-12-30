@@ -1,4 +1,5 @@
-// Ships, as a photo from a spaceship nearby shows them. LIGHT leaves out what is hard to see on a phone.
+// Ships, as a photo from a spaceship nearby shows them. LIGHT leaves out what is hard to see on a
+// phone.
 in vec3 l, n, m, w;
 flat in float k;
 uniform vec3 eye, sun, star, tint, fire, bounce, below, heart, room;
@@ -11,8 +12,9 @@ uniform highp sampler3D solid;
 uniform highp sampler2DShadow shade;
 out vec4 o;
 
-// Plates of many sizes, made by cutting a rectangle in two again and again. `cells` is how many whole
-// ones fit in a length of 1. Gives which way the closest edge is, how far away, and a random number.
+// Plates of many sizes, made by cutting a rectangle in two again and again. `cells` is how many
+// whole ones fit in a length of 1. Gives which way the closest edge is, how far away, and a random
+// number.
 vec4 plates(vec2 p, vec2 cells, int cuts, int salt) {
     p *= cells;
     ivec2 c = ivec2(floor(p));
@@ -87,8 +89,7 @@ void main() {
     vec4 coarse = textureLod(grit, l * 5.3 + .1, max(lod + 2.4, 0.)),
          fine = textureLod(grit, l * 31. + .4, max(lod + 5., 0.));
     // Dirt runs along the hull.
-    float streak = streaks(l, lod),
-          worn = coarse.a - .5;
+    float streak = streaks(l, lod), worn = coarse.a - .5;
 
     vec3 base = vec3(.2, .205, .215), glow = vec3(0.);
     float rough = .5, metal = .55, cut = 1.;
@@ -118,7 +119,7 @@ void main() {
         // Horn: dark at the root, lighter where it is thin, with fine lines along it.
         float line = textureLod(grit, vec3(l.x * 5., l.yz * 46.), max(lod + 5., 0.)).a;
         // The beast's back is dark, with the colour of its brood in patches and pale tips.
-        float tip = smoothstep(.1, .2, length(l.yz + vec2(.02, 0.)));
+        float tip = smoothstep(.135, .2, length(l.yz + vec2(.02, 0.)));
         base = kind == 3 ? mix(mix(vec3(.05, .033, .042), tint * .22 + .02,
                                    smoothstep(.45, .7, coarse.a + (line - .5) * .4)),
                                vec3(.42, .34, .24), tip * (.35 + .65 * line))
@@ -140,12 +141,11 @@ void main() {
         cut = kind == 4 ? 0. : .75;
         M = normalize(M + (coarse.rgb - .5) * .05);
     } else if (made == 9) {
-        // Panels of slightly different cloth between fine threads.
-        vec4 panel = plates(vec2(l.x + l.y * .5, length(l.yz)), vec2(9., 17.), 3, 40);
-        float thread = 1. - smoothstep(foot * .4, .0004 + foot, panel.z);
-        base = mix(tint * .5, vec3(.7, .66, .6), .1 + .25 * fract(panel.w * 7.) * panel.w) *
-               (.75 + .5 * coarse.a + .5 * streak);
-        base = mix(base, vec3(.6, .5, .3), thread * min(1., .0008 / foot) * .6);
+        // Woven, with fine folds that run along it.
+        float fold =
+            textureLod(grit, vec3(l.x * 3. + l.y, l.y * 1.4, 7. * l.z), max(lod + 1., 0.)).a;
+        base = mix(tint * .5, vec3(.72, .67, .6), .08 + .35 * smoothstep(.4, .9, fold)) *
+               (.7 + .45 * coarse.a + .8 * streak);
         rough = .38;
         metal = 0.;
         cut = 0.;
@@ -158,20 +158,26 @@ void main() {
 
     float sky = open_sky(l, flat_), seam = 0.;
     if (cut > 0.) {
-        vec4 big = plates(q, kind == 6 ? vec2(9., 14.) : kind == 2 ? vec2(17., 31.) : vec2(21., 43.),
+        vec4 big = plates(q,
+                          kind == 6   ? vec2(9., 14.)
+                          : kind == 2 ? vec2(8., 13.)
+                                      : vec2(21., 43.),
                           4, up_),
              small = plates(q + 3.7, vec2(96., 190.), 4, up_ + 5);
-        float near = 1. - smoothstep(.0035, .012, foot), close = 1. - smoothstep(.0007, .0024, foot);
+        float near = 1. - smoothstep(.0035, .012, foot),
+              close = 1. - smoothstep(.0007, .0024, foot);
         // A gap thinner than a pixel is fainter instead.
-        float gap = kind == 2 ? .0006 : .00032, edge = max(gap, foot * .75), lip = edge + .0007;
-        seam = (1. - smoothstep(edge * .4, edge, big.z)) * near * min(1., gap * 1.5 / edge);
-        float slim = max(.0001, foot * .75),
-              thin = (1. - smoothstep(slim * .4, slim, small.z)) * close * step(.35, big.w) *
-                     min(1., .0002 / slim);
+        float gap = kind == 2 ? .00045 : .0003, edge = max(gap, foot * .75), lip = edge + .0007;
+        seam = (1. - smoothstep(edge * .4, edge, big.z)) * near * min(1., gap * 1.5 / edge) *
+               mix(.25, 1., fract(big.w * 23.1));
+        float slim = max(.0001, foot * .75), thin = (1. - smoothstep(slim * .4, slim, small.z)) *
+                                                    close * step(.35, big.w) *
+                                                    min(1., .0002 / slim);
         // The edges of plates are not sharp, and no two plates lie quite the same.
-        vec2 tip = big.xy * (1. - smoothstep(0., lip, big.z)) * .35 * near * min(1., gap * 2. / edge) +
-                   (fract(big.w * vec2(7.3, 31.7)) - .5) * .05 +
-                   (fract(small.w * vec2(11.3, 5.7)) - .5) * .1 * close + small.xy * thin * .3;
+        vec2 tip =
+            big.xy * (1. - smoothstep(0., lip, big.z)) * .35 * near * min(1., gap * 2. / edge) +
+            (fract(big.w * vec2(7.3, 31.7)) - .5) * .05 +
+            (fract(small.w * vec2(11.3, 5.7)) - .5) * .1 * close + small.xy * thin * .3;
         vec3 bend = up_ == 1 ? vec3(tip.x, 0., tip.y) : up_ == 0 ? vec3(0., tip.yx) : vec3(tip, 0.);
         M = normalize(M + bend * cut + (fine.rgb - .5) * .16);
         float tone_ = (fract(big.w * 13.7) - .5) * .24 * near +
@@ -180,8 +186,9 @@ void main() {
         rough = clamp(rough + (fract(big.w * 5.1) - .5) * .18 * cut, .2, .9);
         seam = max(seam, thin * .6);
         // Paint comes off along the edges.
-        float bare = smoothstep(.12, .3, worn + (fine.a - .5) * .5 +
-                                             .3 * (1. - smoothstep(0., lip * 1.5, big.z)) * near);
+        float bare = smoothstep(.12, .3,
+                                worn + (fine.a - .5) * .5 +
+                                    .3 * (1. - smoothstep(0., lip * 1.5, big.z)) * near);
         if (made == 2 || made == 8)
             base = mix(base, vec3(.17, .165, .16), bare * (kind == 6 ? .25 : .7));
         base *= 1. - .7 * seam * cut;
@@ -199,6 +206,9 @@ void main() {
     if (grown)
         day = clamp((nl + .15) / 1.15, 0., 1.);
     float lit = nl > -.15 || made == 9 ? shine * sunlit(l, nl < 0. ? -flat_ : flat_, abs(nl)) : 0.;
+    // Round bodies already turn dark where the light only grazes them.
+    if (round_)
+        lit = mix(shine, lit, smoothstep(.05, .5, nl));
     vec3 light = mix(vec3(1.), star, .3) * 3.3, H = normalize(sun + V),
          gleam = mix(vec3(.045), base * 1.6, metal);
     float a = rough * rough, nh = max(dot(N, H), 0.), vh = max(dot(V, H), 0.),
@@ -220,15 +230,20 @@ void main() {
     if (kind != 3)
         c += body * fire * max(.25 - M.x, 0.) * exp(-max(stern, 0.) * 22.) * .55 * sky;
 
-    // Rows of windows, each deck lit in places. Too small to see one by one, they become a faint line.
+    // Rows of windows, each deck lit in places. Too small to see one by one, they become a faint
+    // line.
     if ((made == 0 || made == 8 || made == 10) && kind != 5 && axis.y < .6 && kind != 4) {
-        vec2 size = kind == 6 ? vec2(260., 150.) : kind == 2 ? vec2(150., 95.) : vec2(330., 170.),
+        vec2 size = kind == 6   ? vec2(260., 150.)
+                    : kind == 2 ? vec2(150., 95.)
+                                : vec2(330., 170.),
              g = q * size, f = fract(g) - .5, e = vec2(foot) * size;
         ivec2 c2 = ivec2(floor(g));
         float deck = rand3(ivec3(c2.y, 3, up_)).x,
               part = rand3(ivec3(int(floor(g.x / 19.)), c2.y, 11)).x;
         vec3 r = rand3(ivec3(c2, 7));
-        float few = kind == 2 ? .82 : kind == 6 ? .72 : .5,
+        float few = kind == 2   ? .82
+                    : kind == 6 ? .72
+                                : .5,
               on = step(few, deck) * step(.42, part), apart = 1. - smoothstep(.3, .75, e.x),
               rows = 1. - smoothstep(.45, 1.3, e.y);
         vec2 pane = 1. - smoothstep(vec2(.17, .2) - e * .4, vec2(.22, .27) + e * .5, abs(f));
@@ -251,8 +266,8 @@ void main() {
                 glass * 1.7;
     }
     if (made == 3)
-        glow += kind == 3 || kind == 5 ? fire * (kind == 5 ? 1.5 : .8)
-                                       : mix(fire, vec3(1.), .45) * 3.5;
+        glow +=
+            kind == 3 || kind == 5 ? fire * (kind == 5 ? .9 : .8) : mix(fire, vec3(1.), .45) * 3.5;
     if (kind == 5 && made == 0) {
         // Thin lines of cold light in some of the seams.
         vec4 sign_ = plates(q + 9., vec2(6., 13.), 4, up_ + 20);

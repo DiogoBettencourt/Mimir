@@ -173,6 +173,8 @@ impl Yard {
                     at(x + ahead, y, side * (long + 0.008)),
                 ];
                 self.bar(muzzle[0], muzzle[1], [wide * 1.35; 2], Rust, 8);
+                let end = muzzle[1] + (muzzle[1] - muzzle[0]).normalize() * 0.0004;
+                self.bar(muzzle[1], end, [wide * 0.9; 2], Recess, 8);
             }
         }
         // The great one, on top.
@@ -196,6 +198,13 @@ impl Yard {
             at(0.262, 0.1245, 0.0),
             [0.025; 2],
             Brass,
+            10,
+        );
+        self.bar(
+            at(0.26, 0.1244, 0.0),
+            at(0.2625, 0.1246, 0.0),
+            [0.016; 2],
+            Recess,
             10,
         );
         self.block([-0.052, 0.03], [0.085, 0.11], [-0.03, 0.03], Banner);
