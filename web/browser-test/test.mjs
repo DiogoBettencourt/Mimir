@@ -521,6 +521,7 @@ test("a player adds a kill team, which has a page", async () => {
   assert.deepEqual(sent, {
     name: "The Lamplighters", faction_id: TEAM.faction_id, owner_id: "user", kind: "Lamp keepers", ktdash: TEAM.ktdash, story: "",
   });
+  await moreAbout();
   const roster = page.getByRole("link", { name: "Roster in KTDash" });
   assert.equal(await roster.getAttribute("href"), TEAM.ktdash);
   await page.locator("main").getByRole("link", { name: "Lantern Host" }).tap();
@@ -537,7 +538,7 @@ test("a player adds a kill team, which has a page", async () => {
 test("a player fills a kill team with operatives, and writes about them", async () => {
   serveTeams([TEAM]);
   await page.goto(`${address}/campaigns/war/teams/lamps`);
-  await page.locator("dl").getByText("Lamp keepers").waitFor();
+  await page.getByText("Lamp keepers, led by Ansel.").waitFor();
   await page.getByRole("button", { name: "Remove this team" }).waitFor();
   const sent = [];
   api["POST campaigns/war/teams/lamps/operatives"] = async (response, request) => {
@@ -822,6 +823,8 @@ test("a team uses a sheet, and its operatives have their stats", async () => {
   serveSheet();
   serveTeams([TEAM], [VESNA]);
   await page.goto(`${address}/campaigns/war/teams/lamps`);
+  await tab("Rules").tap();
+  await inspect("team-without-rules");
   await page.getByRole("link", { name: "Add stats and rules" }).tap();
   await page.getByRole("radio", { name: "Lamp keepers By Ansel" }).tap();
   await inspect("choose-sheet");
@@ -839,6 +842,7 @@ test("a team uses a sheet, and its operatives have their stats", async () => {
   await heading("Equipment", 2).waitFor();
   assert.equal(await page.getByText("Friends nearby see in the dark.").count(), 0);
   await inspect("team-rules");
+  await tab("Operatives").tap();
   await page.getByRole("link", { name: "Vesna Sniper" }).tap();
   await heading("Stats and rules", 2).waitFor();
   await page.locator("dl.stats").getByText("4+").waitFor();
@@ -984,8 +988,10 @@ test("another player confirms a result, and the planet changes hands", async () 
   await page.getByText("Bram took it").waitFor();
   await inspect("planet-with-games");
   await page.locator("main").getByRole("link", { name: "Ninth Cog", exact: true }).tap();
+  await page.getByText(`1 of 1 game won. Guards ${PLANET}.`).waitFor();
+  await tab("History").tap();
   await heading("Guards 1 planet", 2).waitFor();
-  await page.getByText("1 of 1").waitFor();
+  await page.getByText("Bram took it").waitFor();
   await inspect("team-with-games");
   // It has games, so it stays.
   assert.equal(await page.getByRole("button", { name: "Remove this team" }).count(), 0);
@@ -1451,7 +1457,7 @@ test("stories are read, found and lead to what they are about", async () => {
   await read.getByRole("link", { name: PLANET }).tap();
   await heading(PLANET, 1).waitFor();
   await read.getByRole("link", { name: "The Cold Lamp" }).waitFor();
-  await page.goto(`${address}/campaigns/war/teams/lamps`);
+  await page.goto(`${address}/campaigns/war/teams/lamps/history`);
   await read.getByRole("link", { name: "The Cold Lamp" }).waitFor();
   api["GET campaigns/war/lore/secret"] = (response) => send(response, 404, { code: "not_found", message: "There is nothing at this address." });
   await page.goto(`${address}/campaigns/war/stories/secret`);

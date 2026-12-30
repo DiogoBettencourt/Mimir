@@ -2,7 +2,8 @@
 
 use crate::api;
 use crate::campaign::Open;
-use crate::components::{Emblem, Load, Missing, Remove, Sending, count};
+use crate::chronicle::Happened;
+use crate::components::{Emblem, Load, Menu, Missing, Remove, Sending, count};
 use crate::galaxy;
 use crate::games;
 use crate::sheets;
@@ -144,8 +145,32 @@ pub fn full_name(one: &Person) -> String {
     }
 }
 
+/// What the page of a kill team shows below its name.
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Operatives,
+    Rules,
+    History,
+}
+
+/// A kill team with its operatives.
 #[component]
 pub fn Team() -> impl IntoView {
+    view! { <About part=Part::Operatives /> }
+}
+
+#[component]
+pub fn TeamRules() -> impl IntoView {
+    view! { <About part=Part::Rules /> }
+}
+
+#[component]
+pub fn TeamHistory() -> impl IntoView {
+    view! { <About part=Part::History /> }
+}
+
+#[component]
+fn About(part: Part) -> impl IntoView {
     let open = expect_context::<Open>();
     let params = use_params_map();
     let team = Memo::new(move |_| open.team(&params.with(|params| params.get("team"))?));
@@ -156,77 +181,107 @@ pub fn Team() -> impl IntoView {
         let title = team.name.clone();
         Effect::new(move |_| open.set_title(&title));
         let id = StoredValue::new(team.id.clone());
-        let people = move || {
-            let people = open.operatives.get().into_iter();
-            people.filter(move |one| id.with_value(|id| id == &one.team_id))
-        };
-        let plays = move |battle: &Battle| id.with_value(|id| battle.has_team(id));
-        // While it has games, it stays.
-        let used = move || {
-            let next = open.next_games.with(|games| {
-                let mut games = games.iter();
-                games.any(|game| id.with_value(|id| game.has_team(id)))
-            });
-            next || people().next().is_some() || open.battles.with(|all| all.iter().any(plays))
-        };
         let score = move || {
             open.battles.with(|all| {
-                let games = all.iter().filter(|one| one.is_confirmed() && plays(one));
-                let (mut games, mut won) = (games.peekable(), 0);
-                games.peek()?;
-                let mut played = 0;
+                let games = all.iter().filter(|one| one.is_confirmed());
+                let games = games.filter(|one| id.with_value(|id| one.has_team(id)));
+                let (mut played, mut won) = (0, 0);
                 for game in games {
                     played += 1;
                     won += usize::from(id.with_value(|id| game.winning_team() == Some(id)));
                 }
-                Some(format!("{won} of {played}"))
+                (played > 0).then(|| format!(" {won} of {} won.", count(played, "game")))
             })
+        };
+        let led = format!("ed by {}.", open.player(&team.owner_id));
+        let led = match team.kind.is_empty() {
+            true => format!("L{led}"),
+            false => format!("{}, l{led}", team.kind),
         };
         let faction = open.address(&format!("/factions/{}", team.faction_id));
         let faction_name = open.faction(&team.faction_id).map(|(_, one)| one.name);
+        let address = open.address(&format!("/teams/{}", team.id));
+        let edit = open.address(&format!("/edit-team?team={}", team.id));
+        let choose = StoredValue::new(choose_address(open, &team.id));
+        let ktdash = team.ktdash.clone();
+        let sheets = match team.sheet_id {
+            Some(_) => "Use another sheet",
+            None => "Add stats and rules",
+        };
+        let (rules, history) = (format!("{address}/rules"), format!("{address}/history"));
         view! {
             <article>
-                <p class="kind"><Emblem of=emblem(open, &team) />"Kill team"</p>
-                <h1>{team.name.clone()}</h1>
-                {story(&team.story)}
-                <dl class="facts">
-                    <div><dt>"Fights for"</dt><dd><A href=faction>{faction_name}</A></dd></div>
-                    <div><dt>"Led by"</dt><dd>{open.player(&team.owner_id)}</dd></div>
-                    {(!team.kind.is_empty()).then(|| view! { <div><dt>"On the tabletop"</dt><dd>{team.kind.clone()}</dd></div> })}
-                    {move || score().map(|score| view! { <div><dt>"Games won"</dt><dd>{score}</dd></div> })}
-                </dl>
-                <div class="doit">
-                    {team.ktdash.clone().map(|address| view! {
-                        <a href=address target="_blank" rel="noopener noreferrer" class="button quiet">"Roster in KTDash"</a>
-                    })}
-                    <A href=open.address(&format!("/edit-team?team={}", team.id)) attr:class="button quiet">"Edit this team"</A>
+                <p class="kind"><Emblem of=emblem(open, &team) /><span>"Kill team of the "<A href=faction>{faction_name}</A></span></p>
+                <div class="titled">
+                    <h1>{team.name.clone()}</h1>
+                    <Menu about="More about this team">
+                        <A href=edit>"Edit this team"</A>
+                        <A href=choose.get_value()>{sheets}</A>
+                        {ktdash.map(|address| view! {
+                            <a href=address target="_blank" rel="noopener noreferrer">"Roster in KTDash"</a>
+                        })}
+                    </Menu>
                 </div>
-                <galaxy::Garrisons team=team.id.clone() />
-                <StoriesAbout kind=LinkKind::Team id=team.id.clone() />
-                {move || games::list(open, "Its games", plays)}
-                <h2>"Operatives"</h2>
-                <ul>{move || {
-                    let battles = open.battles.get();
-                    let living = people().filter(|one| Deeds::of(&one.id, &battles).fell.is_none());
-                    living.map(|one| person(open, &one, &battles)).collect_view()
-                }}</ul>
-                <details open=untrack(|| people().next().is_none())>
-                    <summary>"Add operatives"</summary>
-                    <Recruit team=team.id.clone() sheet=team.sheet_id.clone() />
-                </details>
-                {match team.sheet_id.clone() {
-                    Some(sheet) => view! { <TeamRules team=team.id.clone() sheet /> }.into_any(),
-                    None => view! {
-                        <h2>"Stats and rules"</h2>
-                        <p class="hint">"Have the wounds, weapons, abilities, ploys and equipment of this team at hand here. You fill them in once, for every campaign."</p>
-                        <div class="doit"><A href=choose_address(open, &team.id) attr:class="button quiet">"Add stats and rules"</A></div>
-                    }.into_any(),
+                {story(&team.story)}
+                <p class="hint">{led}{score}<galaxy::Guards team=team.id.clone() /></p>
+                <div class="tabs" role="group" aria-label="What to show">
+                    <A href=address exact=true>"Operatives"</A>
+                    <A href=rules>"Rules"</A>
+                    <A href=history>"History"</A>
+                </div>
+                {match part {
+                    Part::Operatives => view! { <People team /> }.into_any(),
+                    Part::Rules => match team.sheet_id.clone() {
+                        Some(sheet) => view! { <Rules sheet /> }.into_any(),
+                        None => view! {
+                            <p class="hint">"Have the wounds, weapons, abilities, ploys and equipment of this team at hand here. You fill them in once, for every campaign."</p>
+                            <div class="doit"><A href=choose.get_value() attr:class="button main">"Add stats and rules"</A></div>
+                        }.into_any(),
+                    },
+                    Part::History => {
+                        let plays = move |battle: &Battle| id.with_value(|id| battle.has_team(id));
+                        view! {
+                            <Happened heading="What happened to them" kind=LinkKind::Team id=team.id.clone() which=plays />
+                            <galaxy::Garrisons team=team.id />
+                        }.into_any()
+                    }
                 }}
-                {move || fallen(open, |one| id.with_value(|id| id == &one.team_id), false)}
-                {move || (!used()).then(|| view! { <RemoveTeam id=id.get_value() /> })}
             </article>
         }
         .into_any()
+    }
+}
+
+/// The operatives of a team, those who fell too, and adding more.
+#[component]
+fn People(team: shared::Team) -> impl IntoView {
+    let open = expect_context::<Open>();
+    let id = StoredValue::new(team.id.clone());
+    let people = move || {
+        let people = open.operatives.get().into_iter();
+        people.filter(move |one| id.with_value(|id| id == &one.team_id))
+    };
+    // While it has games, it stays.
+    let used = move || {
+        let next = open.next_games.with(|games| {
+            let mut games = games.iter();
+            games.any(|game| id.with_value(|id| game.has_team(id)))
+        });
+        let plays = |battle: &Battle| id.with_value(|id| battle.has_team(id));
+        next || people().next().is_some() || open.battles.with(|all| all.iter().any(plays))
+    };
+    view! {
+        <ul>{move || {
+            let battles = open.battles.get();
+            let living = people().filter(|one| Deeds::of(&one.id, &battles).fell.is_none());
+            living.map(|one| person(open, &one, &battles)).collect_view()
+        }}</ul>
+        <details open=untrack(|| people().next().is_none())>
+            <summary>"Add operatives"</summary>
+            <Recruit team=team.id.clone() sheet=team.sheet_id.clone() />
+        </details>
+        {move || fallen(open, |one| id.with_value(|id| id == &one.team_id), false)}
+        {move || (!used()).then(|| view! { <RemoveTeam id=id.get_value() /> })}
     }
 }
 
@@ -236,8 +291,7 @@ fn choose_address(open: Open, team: &str) -> String {
 
 /// The ploys and equipment of a team, and the way to the sheet that they come from.
 #[component]
-fn TeamRules(team: String, sheet: String) -> impl IntoView {
-    let open = expect_context::<Open>();
+fn Rules(sheet: String) -> impl IntoView {
     let sheet = StoredValue::new(sheet);
     let show = |details: SheetDetails| {
         let content = &details.sheet.content;
@@ -246,21 +300,19 @@ fn TeamRules(team: String, sheet: String) -> impl IntoView {
             .filter_map(|kind| sheets::rules(content, kind))
             .collect();
         let about = format!(
-            "From the sheet {}, by {}.",
+            "From the sheet {}, by {}. The stats of each operative are on their page.",
             details.sheet.name, details.owner.name
         );
         let address = format!("/sheets/{}", details.sheet.id);
         view! {
-            {rules}
-            <h2>"Stats and rules"</h2>
             <p class="hint">{about}</p>
-            <div class="doit"><A href=address attr:class="button quiet">"Open the sheet"</A></div>
+            {rules}
+            <div class="doit"><A href=address attr:class="button quiet">"Open the whole sheet"</A></div>
         }
     };
     view! {
         <section>
             <Load what="the stats and rules" from=move || api::sheet(sheet.get_value()) show />
-            <div class="doit"><A href=choose_address(open, &team) attr:class="button quiet">"Use another sheet"</A></div>
         </section>
     }
 }
@@ -359,7 +411,7 @@ fn SheetChoices(sheets: Vec<SheetSummary>, team: shared::Team) -> impl IntoView 
         let navigate = navigate.clone();
         let chosen = chosen.get_untracked();
         let team = team.get_value();
-        let page = open.address(&format!("/teams/{team}"));
+        let page = open.address(&format!("/teams/{team}/rules"));
         let done = async move {
             let to = match chosen.as_str() {
                 NONE => {

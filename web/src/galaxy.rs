@@ -1117,28 +1117,52 @@ fn PlanetPage(place: Place) -> impl IntoView {
     }
 }
 
+/// How many planets a kill team guards, in a sentence, with their names if there are few.
+#[component]
+pub fn Guards(team: String) -> impl IntoView {
+    let open = expect_context::<Open>();
+    move || {
+        let places = open.galaxy.war.with(|war| guarded(war, &team));
+        match places.len() {
+            0 => ().into_any(),
+            few @ 1..=3 => {
+                let names = places.into_iter().enumerate().map(|(index, place)| {
+                    let before = match index {
+                        0 => "",
+                        _ if index + 1 == few => " and ",
+                        _ => ", ",
+                    };
+                    view! { {before}<A href=address_of(open, place)>{name_of(open, place)}</A> }
+                });
+                view! { " Guards "{names.collect_view()}"." }.into_any()
+            }
+            many => format!(" Guards {many} planets.").into_any(),
+        }
+    }
+}
+
+fn guarded(war: &War, team: &str) -> Vec<Place> {
+    let claims = war.systems.iter().flat_map(|(system, touched)| {
+        touched.claims.iter().map(|(planet, claim)| {
+            let planet = Some(*planet);
+            let system = *system;
+            (Place { system, planet }, claim)
+        })
+    });
+    let held = claims.filter(|(_, claim)| claim.holder.team == team);
+    held.map(|(place, _)| place).collect()
+}
+
 /// The planets that a kill team took and still guards, on its page.
 #[component]
 pub fn Garrisons(team: String) -> impl IntoView {
     let open = expect_context::<Open>();
     move || {
         let war = open.galaxy.war.get();
-        let claims = war.systems.iter().flat_map(|(system, touched)| {
-            touched.claims.iter().map(|(planet, claim)| {
-                let planet = Some(*planet);
-                (
-                    Place {
-                        system: *system,
-                        planet,
-                    },
-                    claim,
-                )
-            })
-        });
-        let held = claims.filter(|(_, claim)| claim.holder.team == team);
-        let rows = held.map(|(place, claim)| {
+        let rows = guarded(&war, &team).into_iter().map(|place| {
             let about = format!("In {}", name_of(open, system_of(place.system)));
-            row(open, place, Some(claim.holder.player.clone()), about)
+            let holder = war.claim(place).map(|claim| claim.holder.player.clone());
+            row(open, place, holder, about)
         });
         let rows: Vec<_> = rows.collect();
         (!rows.is_empty()).then(|| {
