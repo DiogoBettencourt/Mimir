@@ -100,6 +100,19 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
     let planet = Memo::new(move |_| galaxy.place.get().and_then(|place| place.planet));
     let inside = Memo::new(move |_| galaxy.inside.get() && system.get().is_some());
 
+    // Whoever went somewhere can come back.
+    Effect::new(move |_| {
+        if system.get().is_some() {
+            galaxy.away.set(true);
+        }
+    });
+    let moved = move |_| galaxy.away.set(true);
+    let dragged = move |event: web_sys::PointerEvent| {
+        if event.buttons() != 0 {
+            galaxy.away.set(true);
+        }
+    };
+
     // Another system starts among the stars, and the page of a planet at the planet.
     Effect::new(move |before: Option<Option<Address>>| {
         let system = system.get();
@@ -133,7 +146,7 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
                         Some(address) => {
                             to(&address_of(open, system_of(address)), Default::default())
                         }
-                        None => to(&open.address("/galaxy"), Default::default()),
+                        None => to(&open.address(""), Default::default()),
                     }
                 }
                 Some("offered") => {
@@ -313,6 +326,7 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
         if let (true, Some(stars)) = (before.is_some(), stars.get_untracked()) {
             galaxy.inside.set(false);
             let _ = stars.home();
+            galaxy.away.set(false);
         }
     });
     Effect::new(move |before: Option<()>| {
@@ -672,12 +686,15 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
             .filter(|_| galaxy.draft.with(Option::is_none))
     };
     view! {
-        <div class="sky galaxy" class:ready=move || stars_ready.get() && !inside.get() node_ref=stars_place></div>
+        <div class="sky galaxy" class:ready=move || stars_ready.get() && !inside.get() node_ref=stars_place on:wheel=moved on:pointermove=dragged></div>
         <div class="sky" class:ready=move || inside.get() && planets_ready.get() class:away=move || !inside.get() node_ref=planets_place></div>
         <div class="names" class:away=move || !inside.get() aria-hidden="true" node_ref=names>{labels}</div>
         {offer}
         <Show when=move || !inside.get() && !galaxy.seeking.get() && !galaxy.replaying.get()>
             <leptos_router::components::A href=open.address("/galaxy/search") attr:class="all seek"><Icon path=SEARCH />"Search"</leptos_router::components::A>
+        </Show>
+        <Show when=move || galaxy.at_home.get() && galaxy.away.get() && !flat.get()>
+            <button type="button" class="all" on:click=move |_| galaxy.home.notify()><Icon path=BACK />"The whole galaxy"</button>
         </Show>
         <Show when=whole><button type="button" class="all" on:click=leave><Icon path=BACK />"Back to the stars"</button></Show>
         {move || up().map(|system| view! {

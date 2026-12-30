@@ -2,11 +2,11 @@
 
 Mimir's interface, written in Rust with [Leptos](https://leptos.dev/) and rendered in the browser. It covers everything except the 3D views, which come from [`galaxy`](../galaxy/README.md) and [`map3d`](../map3d/README.md).
 
-> **Status: started.** Players can sign in, start, join and edit campaigns, and invite others. A campaign shows its galaxy in 3D next to its pages: an overview, who holds which planets and systems, its kill teams with their operatives, their factions, and its players. Outside a campaign, players fill in the stats and rules of their kill teams, which then show on the pages of the teams and operatives that use them. They list the terrain that the group owns and build missions with it on a board seen from above. Two players can plan their next game on a planet, which leads the overview and starts a fight there. Afterwards someone records who won, another player confirms it, and the planet can change hands. They write stories, link them to planets and star systems, factions, kill teams, operatives and each other, choose who can read them, and search them. The chronicle tells the games and those stories that have a place in it as one history, and the page of a relic shows who held it. The replay plays the war back in the galaxy, game by game.
+> **Status: started.** Players can sign in, start, join and edit campaigns, and invite others. A campaign opens on its galaxy in 3D, with what comes next and who holds how much. Its other pages are next to it: its kill teams with their operatives, their factions, and its players. Outside a campaign, players fill in the stats and rules of their kill teams, which then show on the pages of the teams and operatives that use them. They list the terrain that the group owns and build missions with it on a board seen from above. Two players can plan their next game on a planet, which leads the start of the campaign and starts a fight there. Afterwards someone records who won, another player confirms it, and the planet can change hands. They write stories, link them to planets and star systems, factions, kill teams, operatives and each other, choose who can read them, and search them. The chronicle tells the games and those stories that have a place in it as one history, and the page of a relic shows who held it. The replay plays the war back in the galaxy, game by game.
 
 ## Screens
 
-Sign-in, galaxy, system view, planet page, codex, chronicle, team, operative, stats and rules, battle report, terrain, missions with their board, and campaign settings. A secret pool is [to be decided](../docs/spec.md#to-be-decided).
+Sign-in, galaxy, system view, planet page, codex, chronicle, team, operative, stats and rules, battle report, terrain, missions with their board, galaxy settings, and campaign settings. A secret pool is [to be decided](../docs/spec.md#to-be-decided).
 
 ## How it is built up
 
@@ -15,10 +15,10 @@ Sign-in, galaxy, system view, planet page, codex, chronicle, team, operative, st
 | `main.rs` | The navigation, and which address opens which screen. Without an account, every address opens the sign-in screen |
 | `account.rs` | Signing in and out. Screens behind the sign-in screen can use the player's account with `expect_context::<User>()` |
 | `campaigns.rs` | The list of campaigns, and starting or joining one |
-| `campaign.rs` | A campaign with its navigation, where the galaxy is shown, its overview, and its settings. Everything inside can use the campaign with `expect_context::<Open>()` |
+| `campaign.rs` | A campaign with its navigation, the menu under its name, where the galaxy is shown, and its settings. Everything inside can use the campaign with `expect_context::<Open>()` |
 | `factions.rs` | The page of a faction |
 | `game.rs` | The next games: planning them, changing them and calling them off |
-| `games.rs` | The games that were played: recording, confirming and correcting them, their pages, and the latest ones on the overview and under the galaxy |
+| `games.rs` | The games that were played: recording, confirming and correcting them, their pages, the question whether a report is right, and the latest ones under the galaxy |
 | `chronicle.rs` | The chronicle: the games and the stories as one history, and choosing a place in it |
 | `teams.rs` | The kill teams and their operatives: their pages, and adding and editing them |
 | `stories.rs` | The codex: the list of stories and the search, their pages, writing them, and the stories on the pages of what they are about |
@@ -28,9 +28,9 @@ Sign-in, galaxy, system view, planet page, codex, chronicle, team, operative, st
 | `board.rs` | The board: drawing it to scale, and building it by touch, mouse and keyboard. Changes that are not saved stay on the device until the browser tab closes |
 | `sheet_form.rs` | Filling in a sheet: the forms for an operative with its weapons, and for a rule |
 | `map3d.rs` | What the app uses of `map3d` |
-| `galaxy.rs`, `galaxy/` | The galaxy: its pages, who holds what, what a game changes there, choosing the planet of a game, the views of the stars and of one system in `sky.rs`, the search in `search.rs`, the replay of the war in `replay.rs`, and changing planets and systems in `build.rs`. The rules are in [`galaxy`](../galaxy/README.md) |
+| `galaxy.rs`, `galaxy/` | The galaxy: the start of a campaign, its other pages and its settings, who holds what, what a game changes there, choosing the planet of a game, the views of the stars and of one system in `sky.rs`, the search in `search.rs`, the replay of the war in `replay.rs`, and changing planets and systems in `build.rs`. The rules are in [`galaxy`](../galaxy/README.md) |
 | `players.rs` | The players of a campaign and its invite codes |
-| `components.rs` | Shared parts: `Screen`, `Emblem`, `Sending` for forms, and `Load`, which shows that something is loading, what went wrong or the result |
+| `components.rs` | Shared parts: `Screen`, `Emblem`, `Sending` for forms, `Menu` for what only some players need now and then, and `Load`, which shows that something is loading, what went wrong or the result |
 | `api.rs` | Requests to the API, and its errors |
 | [`style.css`](style.css) | The look. Colours are set once, at the top |
 | `fonts/` | [Newsreader](https://github.com/productiontype/Newsreader), [Figtree](https://github.com/erikdkennedy/figtree) and [Cinzel](https://github.com/NDISCOVER/Cinzel), under the SIL Open Font License. They come from Mimir itself, so that no one else learns who plays |
@@ -48,10 +48,11 @@ Use `Load` for everything that comes from the API, so that no screen forgets the
 
 The look is an atlas in near-black and off-white:
 
-- **The galaxy is never far.** On a computer it is next to every page. On a phone a campaign opens on its overview, and the galaxy is over its own pages, those of its places and those of games. It shows the system or the planet of the page. It does not run while nobody sees it. Pressing a star or a planet opens its page.
+- **The galaxy is never far.** On a computer it is next to every page. A campaign opens on it, also on a phone, where it is over its own pages, those of its places and those of games. It shows the system or the planet of the page. It does not run while nobody sees it. Pressing a star or a planet opens its page.
 - **Few names among the stars.** The galaxy shows a few at a time, and none covers another.
 - **Colour belongs to the players and the factions.** A dot in the colour of a player marks what they hold and won, always next to a name. A faction has an emblem in its colour, so that colour alone never tells them apart. Both follow from the place in the list.
-- **One main action per page**, as a white button.
+- **One main action per page**, as a white button. What players rarely need is behind three dots next to it, or in the menu under the name of the campaign.
+- **Say things once.** A list has one page. What needs an answer from the player shows only while it does.
 - **Few boxes.** Lines and space divide a page.
 - **Nothing that leads nowhere.** A section appears in the navigation once it does something, and nothing on the screen is made up.
 - **Own words for rules.** Fields for rules ask players to write in their own words, and no example or placeholder comes from a real rulebook.
@@ -79,11 +80,11 @@ trunk build --release
 
 The result goes to `web/dist/`, which the API Worker serves. Each file must stay under Cloudflare's 25 MiB limit.
 
-On 29 December 2026, the app took 5,105 kB, of which 5,037 kB is WebAssembly (1,653 kB compressed with gzip). The pages of the galaxy are about 1,140 kB of that, and those of terrain and missions about 760 kB. The fonts add 94 kB and the picture 52 kB. The galaxy adds [415 kB](../galaxy/README.md#numbers), which the browser only loads in a campaign, on a phone only when a page shows it, and the planets [about 260 kB](../map3d/README.md#targets), which it only loads when a player looks at them.
+On 29 December 2026, the app took 5,105 kB, of which 5,037 kB is WebAssembly (1,653 kB compressed with gzip). The pages of the galaxy are about 1,140 kB of that, and those of terrain and missions about 760 kB. The fonts add 94 kB and the picture 52 kB. The galaxy adds [415 kB](../galaxy/README.md#numbers), which the browser only loads in a campaign, on a phone only when a page shows it, as the first one does, and the planets [about 260 kB](../map3d/README.md#targets), which it only loads when a player looks at them.
 
 ## Test
 
-The browser test opens the [built app](#build) in Chrome, with a stand-in for the API. It checks, on a phone and a wide screen, the navigation, the galaxy with and without 3D, the pages of factions, kill teams and operatives, planning, recording and confirming a game, the history of operatives, reading, writing and searching stories, the chronicle, who held a relic, changing planets and systems, finding systems and choosing stars there, importing a setting, the replay of the war with and without 3D, filling in the stats and rules of a kill team, listing terrain, building a board by touch, mouse and keyboard, choosing a mission, the mission that a game keeps, signing in and out, invite codes, campaigns, the loading, empty and error states, contrast and labels with [axe](https://github.com/dequelabs/axe-core), the keyboard focus, and that everything fits a small phone:
+The browser test opens the [built app](#build) in Chrome, with a stand-in for the API. It checks, on a phone and a wide screen, the navigation, the menus, the galaxy with and without 3D, the pages of factions, kill teams and operatives, planning, recording and confirming a game, the history of operatives, reading, writing and searching stories, the chronicle, who held a relic, changing planets and systems, finding systems and choosing stars there, importing a setting, the replay of the war with and without 3D, filling in the stats and rules of a kill team, listing terrain, building a board by touch, mouse and keyboard, choosing a mission, the mission that a game keeps, signing in and out, invite codes, campaigns, the loading, empty and error states, contrast and labels with [axe](https://github.com/dequelabs/axe-core), the keyboard focus, and that everything fits a small phone:
 
 ```sh
 cd web/browser-test

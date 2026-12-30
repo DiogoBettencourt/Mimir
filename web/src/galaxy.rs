@@ -16,7 +16,8 @@ pub use ::galaxy::war::Side;
 use crate::api::{self, Problem};
 use crate::campaign::Open;
 use crate::components::{Missing, Sending, count};
-use crate::games;
+use crate::game::{self, NEEDED, Next, can_play};
+use crate::games::{self, Asked, War as WarSoFar};
 use crate::stories::StoriesAbout;
 use ::galaxy::address::Address;
 use ::galaxy::place::Place;
@@ -27,8 +28,9 @@ use ::galaxy::stars;
 use ::galaxy::war::{Deed, Entry, Fought, RULES, War};
 use leptos::html;
 use leptos::prelude::*;
+use leptos_router::NavigateOptions;
 use leptos_router::components::A;
-use leptos_router::hooks::{use_location, use_params_map};
+use leptos_router::hooks::{use_location, use_navigate, use_params_map};
 use shared::{Battle, LinkKind, Outcome, User};
 use std::collections::BTreeSet;
 
@@ -42,6 +44,10 @@ pub struct Galaxy {
     pub place: Memo<Option<Place>>,
     /// Whether a page about the galaxy is open.
     pub shown: Memo<bool>,
+    /// Whether that page is the start of the campaign.
+    pub at_home: Memo<bool>,
+    /// Whether the view may show something else than the whole galaxy.
+    away: RwSignal<bool>,
     /// Whether this device cannot show the galaxy in 3D. The pages work without that.
     pub flat: RwSignal<bool>,
     /// Whether that page is the search.
@@ -121,7 +127,14 @@ impl Galaxy {
                 param("place").or_else(fought)?.parse().ok()
             }),
             flat: RwSignal::new(false),
-            shown: Memo::new(move |_| path.with(|path| path.split('/').nth(3) == Some("galaxy"))),
+            shown: Memo::new(move |_| {
+                let part = path.with(|path| path.split('/').nth(3).map(str::to_owned));
+                part.is_none_or(|part| part.is_empty() || part == "galaxy")
+            }),
+            at_home: Memo::new(move |_| {
+                path.with(|path| path.split('/').nth(3).is_none_or(str::is_empty))
+            }),
+            away: RwSignal::new(false),
             seeking: Memo::new(move |_| path.with(|path| path.ends_with("/galaxy/search"))),
             replaying,
             beats: Memo::new(move |_| war.with(beats)),
@@ -519,44 +532,71 @@ fn held(planets: usize, systems: usize) -> String {
     }
 }
 
-/// What each player holds.
+/// How the planets are divided, and where a player is once someone presses their name.
 #[component]
 pub fn Holders() -> impl IntoView {
     let open = expect_context::<Open>();
-    let rows = move || {
+    let chosen = RwSignal::new(None::<String>);
+    let players = move || open.details.with(|details| details.players.clone());
+    let bar = move || {
         let war = open.galaxy.war.get();
-        let players = open.details.with(|details| details.players.clone());
-        let rows = players.into_iter().map(|player| {
-            let traveller = war.traveller(&player.id);
-            let held = held(war.planets(&player.id), war.systems(&player.id));
-            let at = war.warp.then(|| {
-                let place = system_of(traveller.at);
-                let (name, jumps) = (name_of(open, place), count(traveller.jumps as usize, "jump"));
-                view! { <small>"Is at "<A href=address_of(open, place)>{name}</A>{format!(", with {jumps}")}</small> }
-            });
+        let parts = players().into_iter().filter_map(|player| {
+            let planets = war.planets(&player.id);
+            let colour = colour(open, &player.id);
+            (planets > 0)
+                .then(|| view! { <i style:flex-grow=planets.to_string() style:--by=colour></i> })
+        });
+        let parts: Vec<_> = parts.collect();
+        (!parts.is_empty()).then(|| view! { <div class="power" aria-hidden="true">{parts}</div> })
+    };
+    let names = move || {
+        let war = open.galaxy.war.get();
+        let names = players().into_iter().map(|player| {
+            let planets = count(war.planets(&player.id), "planet");
+            let (id, this) = (player.id.clone(), player.id.clone());
+            let is_chosen = move || chosen.with(|chosen| chosen.as_ref() == Some(&this));
+            let choose = move |_| {
+                let id = Some(id.clone());
+                chosen.update(|chosen| *chosen = if *chosen == id { None } else { id });
+            };
             view! {
-                <li class="row">
-                    <Flag of=Some(player.id.clone()) />
-                    <span><b>{player.name}</b><small>{held}</small>{at}</span>
+                <li>
+                    <button type="button" aria-expanded=move || is_chosen().to_string() on:click=choose>
+                        <Flag of=Some(player.id) /><b>{player.name}</b>{planets}
+                    </button>
                 </li>
             }
         });
-        rows.collect_view()
+        names.collect_view()
     };
-    view! { <ul>{rows}</ul> }
+    let about = move || {
+        let player = chosen.get()?;
+        let war = open.galaxy.war.get();
+        let traveller = war.traveller(&player);
+        let held = held(war.planets(&player), war.systems(&player));
+        let at = war.warp.then(|| {
+            let place = system_of(traveller.at);
+            let (name, jumps) = (name_of(open, place), count(traveller.jumps as usize, "jump"));
+            view! { ". Is at "<A href=address_of(open, place)>{name}</A>{format!(", with {jumps}")} }
+        });
+        Some(view! { <p class="hint">{format!("{}: {held}", open.player(&player))}{at}"."</p> })
+    };
+    view! {
+        <div class="holders">
+            {bar}
+            <ul>{names}</ul>
+            {about}
+        </div>
+    }
 }
 
-/// Who holds what in the whole galaxy and where players are, with the ways to every place.
+/// Who chooses where the player fights each of the others.
 #[component]
-pub fn Overview() -> impl IntoView {
+pub fn Choosers() -> impl IntoView {
     let open = expect_context::<Open>();
     let galaxy = open.galaxy;
-    Effect::new(move |_| open.set_title("Galaxy"));
     let me = StoredValue::new(expect_context::<User>().id);
-    let form = Sending::default();
     let players = move || open.details.with(|details| details.players.clone());
-
-    // Who chooses where the player fights each of the others.
     let choosers = move || {
         let war = galaxy.war.get();
         let teams = open.teams.get();
@@ -584,9 +624,16 @@ pub fn Overview() -> impl IntoView {
         });
         rows.collect_view()
     };
+    view! { <ul class="hint notes">{choosers}</ul> }
+}
 
+/// The systems that the players of this campaign know.
+#[component]
+pub fn Systems() -> impl IntoView {
+    let open = expect_context::<Open>();
+    let galaxy = open.galaxy;
     // Every system where someone holds a planet or changed something, the fullest first.
-    let systems = move || {
+    move || {
         let war = galaxy.war.get();
         let mut systems: Vec<_> = war.systems.iter().collect();
         systems.sort_by_key(|(_, touched)| std::cmp::Reverse(touched.claims.len()));
@@ -622,6 +669,49 @@ pub fn Overview() -> impl IntoView {
             )
         });
         view! { <ul>{rows}{first}</ul> }
+    }
+}
+
+/// The start of a campaign: what the player does next, and how the war stands.
+#[component]
+pub fn Home() -> impl IntoView {
+    let open = expect_context::<Open>();
+    let galaxy = open.galaxy;
+    Effect::new(move |_| open.set_title("Galaxy"));
+    let campaign = move || open.details.with(|details| details.campaign.clone());
+    let playable = Memo::new(move |_| can_play(open));
+    let me = expect_context::<User>().id;
+    let has_team = Memo::new(move |_| {
+        let teams = open.teams;
+        teams.with(|teams| teams.iter().any(|team| team.owner_id == me))
+    });
+    let next = move || match open.next_games.get().into_iter().next() {
+        Some(game) => view! { <Next game /> }.into_any(),
+        None => {
+            let campaign = campaign();
+            view! {
+                <h1>{campaign.name}</h1>
+                {(!campaign.description.is_empty()).then(|| view! { <p class="lead written">{campaign.description}</p> })}
+                {match (playable.get(), has_team.get()) {
+                    (true, _) => view! {
+                        <div class="doit">
+                            <A href=open.address("/next-game") attr:class="button main">"Plan the next game"</A>
+                            <A href=open.address("/record") attr:class="button quiet">"Record a game"</A>
+                        </div>
+                    }.into_any(),
+                    // The first step of a new campaign.
+                    (false, true) => view! {
+                        <p class="hint">{NEEDED}</p>
+                        <div class="doit"><A href=open.address("/players") attr:class="button main">"Invite a friend"</A></div>
+                    }.into_any(),
+                    (false, false) => view! {
+                        <p class="hint">{NEEDED}</p>
+                        <div class="doit"><A href=open.address("/edit-team") attr:class="button main">"Add a kill team"</A></div>
+                    }.into_any(),
+                }}
+            }
+            .into_any()
+        }
     };
     // Without the view, a list is the way to the famous ones.
     let famous = move || {
@@ -642,31 +732,59 @@ pub fn Overview() -> impl IntoView {
         (!rows.is_empty()).then(|| view! { <h2>"Famous systems"</h2><ul>{rows}</ul> })
     };
 
-    let warp = move || galaxy.war.with(|war| war.warp);
-    let switch = move |_| act(open, form, Deed::Warp { on: !warp() }, || ());
-
     view! {
         <article>
-            <h1>"Galaxy"</h1>
-            <p class="lead">{move || match galaxy.flat.get() {
-                true => "400 billion star systems, and all of them are yours to fight for. This device cannot show them in 3D, so choose one here or search for it.",
-                false => "400 billion star systems, and all of them are yours to fight for. Tap a star to fly there.",
-            }}</p>
-            <div class="doit">
-                <A href=open.address("/galaxy/search") attr:class="button quiet">"Search"</A>
-                <Show when=move || galaxy.war.with(|war| !war.games.is_empty())>
-                    <A href=open.address("/galaxy/replay") attr:class="button quiet">"Replay the war"</A>
-                </Show>
-                <Show when=move || !galaxy.flat.get()>
-                    <button type="button" class="quiet" on:click=move |_| galaxy.home.notify()>"Show the whole galaxy"</button>
-                </Show>
-            </div>
+            {next}
+            <Asked />
+            {move || (playable.get() && !has_team.get()).then(|| view! {
+                <div class="doit"><A href=open.address("/edit-team") attr:class="button quiet">"Add your kill team"</A></div>
+            })}
+            {move || {
+                let games = open.next_games.get();
+                let rows: Vec<_> = games.iter().skip(1).map(|one| game::row(open, one)).collect();
+                (!rows.is_empty()).then(|| view! { <h2>"More next games"</h2><ul>{rows}</ul> })
+            }}
             <h2>"Who holds what"</h2>
             <Holders />
-            <ul class="hint notes">{choosers}</ul>
-            <h2>"Systems of this campaign"</h2>
-            {systems}
-            {move || galaxy.flat.get().then_some(famous)}
+            <WarSoFar />
+            // Without the view, these lists are the way to every place.
+            <Show when=move || galaxy.flat.get()>
+                <h2>"Systems of this campaign"</h2>
+                <p class="hint">"400 billion star systems are yours to fight for. This device cannot show them in 3D, so choose one here or search for it."</p>
+                <div class="doit"><A href=open.address("/galaxy/search") attr:class="button quiet">"Search the galaxy"</A></div>
+                <Systems />
+                {famous}
+            </Show>
+        </article>
+    }
+}
+
+/// Leads from the address that the galaxy had before it became the start of a campaign.
+#[component]
+pub fn ToHome() -> impl IntoView {
+    let open = expect_context::<Open>();
+    let navigate = use_navigate();
+    Effect::new(move |_| {
+        let options = NavigateOptions {
+            replace: true,
+            ..Default::default()
+        };
+        navigate(&open.address(""), options);
+    });
+}
+
+/// What the players rarely change: the zones and famous systems, and how they travel.
+#[component]
+pub fn Settings() -> impl IntoView {
+    let open = expect_context::<Open>();
+    let galaxy = open.galaxy;
+    Effect::new(move |_| open.set_title("Galaxy settings"));
+    let form = Sending::default();
+    let warp = move || galaxy.war.with(|war| war.warp);
+    let switch = move |_| act(open, form, Deed::Warp { on: !warp() }, || ());
+    view! {
+        <article>
+            <h1>"Galaxy settings"</h1>
             <TakeBack />
             <SettingChoice />
             <h2>"Warp travel"</h2>

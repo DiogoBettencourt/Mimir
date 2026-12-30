@@ -68,10 +68,26 @@ textarea { resize: vertical; }
 .top a { color: inherit; text-decoration: none; }
 .brand { display: flex; align-items: center; gap: 8px; min-height: 44px; font: 600 25px/1 var(--serif); }
 .tool { display: grid; place-items: center; flex: none; width: 44px; height: 44px; }
-.top > .tool:first-child { margin-left: -12px; }
 .top > .tool:last-child { margin-left: auto; }
 /* The first letter of a player's name. */
 .initial { display: grid; place-content: center; flex: none; width: 36px; height: 36px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--edge); font-weight: 600; }
+
+/* What opens when a button with three dots or the name of a campaign is pressed. */
+.menu { position: relative; }
+.menu > button { max-width: 100%; }
+.top > .menu > button { gap: 6px; min-height: 44px; padding: 0; border-radius: 0; font: 600 25px/1.3 var(--serif); }
+.top > .menu > button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu > button .icon { width: 18px; height: 18px; }
+.dots > button { width: 48px; padding: 0; }
+.dots > button .icon { width: 22px; height: 22px; stroke-width: 3; }
+.panel { position: absolute; top: calc(100% + 6px); left: 0; z-index: 10; width: max-content; min-width: 220px; max-width: calc(100vw - 2 * var(--side)); padding: 6px 0; border: 1px solid var(--edge); border-radius: 6px; background: #1d1a17; box-shadow: 0 20px 50px #000; }
+.panel[hidden] { display: none; }
+.dots .panel { right: 0; left: auto; }
+.panel a, .panel button { display: block; width: 100%; min-height: 48px; padding: 11px 18px; border-radius: 0; color: inherit; font: 500 20px/1.3 var(--serif); text-align: left; text-decoration: none; }
+.panel a:hover, .panel button:hover { background: #2a2622; }
+.panel :focus-visible { outline-offset: -3px; }
+.panel small { display: block; color: var(--dim); font: 400 15px/1.4 Figtree, system-ui, sans-serif; }
+.top .panel > :last-child { border-top: 1px solid var(--line); }
 
 /* Pages outside a campaign. */
 .page { max-width: 720px; margin: 0 auto; padding: 40px var(--side) 80px; }
@@ -104,7 +120,6 @@ h1 + .rows, h1 + ul { margin-top: 26px; }
 .app .top { grid-area: 1 / 1 / 2 / -1; }
 nav { display: flex; gap: 4px; margin-left: 14px; }
 .brand { overflow: hidden; }
-.app .brand { white-space: nowrap; }
 nav a { display: flex; align-items: center; min-height: 44px; padding: 0 12px; color: var(--dim) !important; font-weight: 600; }
 nav a:hover, nav [aria-current] { color: var(--ink) !important; }
 nav [aria-current] { text-decoration: underline !important; text-decoration-thickness: 2px !important; text-underline-offset: 8px; }
@@ -131,11 +146,29 @@ h1 ~ .kind { margin: 18px 0 0; }
 .facts dd { font-weight: 600; }
 .kind:has(> a) { display: block; }
 .kind a { color: var(--ink); text-underline-offset: 4px; }
-.fighters { margin-top: 24px; }
 .facts a { color: inherit; text-decoration-color: var(--dim); text-decoration-thickness: 1px; text-underline-offset: 4px; }
 
 .facts .broad { grid-column: 1 / -1; }
 .story { margin-top: 26px; font: 400 19px/1.62 var(--serif); max-width: 62ch; }
+
+/* The start of a campaign. */
+.against { font-size: clamp(34px, 3vw, 44px); }
+.against a { color: inherit; text-decoration-color: var(--edge); text-decoration-thickness: 1px; text-underline-offset: 6px; }
+.against + ul .row { border-bottom: 1px solid var(--line); }
+.against + ul { margin-top: 20px; }
+.asked { display: flex; align-items: center; gap: 12px; margin-top: 26px; padding: 12px 14px; border-radius: 6px; background: #1d1a17; color: inherit; text-decoration: none; }
+.asked span { flex: 1; }
+.asked b, .asked small { display: block; }
+.asked b { font: 500 20px/1.2 var(--serif); }
+.asked small { margin-top: 3px; color: var(--dim); font-size: 15px; line-height: 1.4; }
+.asked .icon { width: 18px; height: 18px; color: var(--dim); }
+.asked:hover b { text-decoration: underline; text-underline-offset: 4px; }
+.holders .power { height: 10px; gap: 2px; margin-top: 14px; background: none; }
+.holders ul { display: flex; flex-wrap: wrap; gap: 0 18px; margin-top: 4px; }
+.holders button { gap: 6px; min-height: 44px; padding: 0; border-radius: 0; color: var(--dim); font-size: 15px; font-weight: 400; }
+.holders button b { color: var(--ink); font-weight: 600; }
+.holders button .flag { width: 10px; height: 10px; margin: 0; }
+.holders [aria-expanded="true"] b { text-decoration: underline; text-underline-offset: 5px; }
 
 /* The chronicle. The drawing of a story takes the place of an emblem. */
 .chronicle .icon { align-self: flex-start; width: 24px; height: 24px; margin-top: 1px; }
@@ -185,22 +218,26 @@ form h2 { margin: 12px 0 0; }
 .part legend { float: left; margin: 0; font: 500 22px/1.2 var(--serif); }
 .part .choice, .part .doit { margin-top: 0; }
 
-/* The latest games, under the map where there is room. The overview lists them everywhere else. */
-.time { grid-area: 3 / 1; z-index: 2; padding: 26px var(--side) 24px; background: linear-gradient(0deg, rgb(11 10 10 / 85%), transparent); pointer-events: none; }
+/* The latest games, under the map where there is room. The start of a campaign has the last one everywhere else. */
+.time { grid-area: 3 / 1; position: relative; z-index: 2; padding: 26px var(--side) 24px; background: linear-gradient(0deg, rgb(11 10 10 / 85%), transparent); pointer-events: none; }
 .time p { padding-bottom: 12px; border-bottom: 2px solid #4a4540; color: var(--dim); font: 500 17px/1.05 var(--serif); }
 .time ol { display: flex; gap: 16px; margin: -9px 0 0; padding: 0; list-style: none; }
 .time li { flex: 1; max-width: 200px; }
-.time a { display: block; min-height: 44px; color: var(--dim); font-size: 14px; line-height: 1.3; font-weight: 500; text-decoration: none; pointer-events: auto; }
-.time a::before {
+.time li a { display: block; min-height: 44px; color: var(--dim); font-size: 14px; line-height: 1.3; font-weight: 500; text-decoration: none; pointer-events: auto; }
+.time li a::before {
   content: ""; display: block; box-sizing: content-box; width: 16px; height: 16px; margin: -4px 0 4px -4px; border: 4px solid var(--ground); border-radius: 50%;
   background: var(--by, #9a958e);
 }
 .time .next a::before { background: var(--ground); box-shadow: inset 0 0 0 3px #fff; }
 .time a:hover, .time [aria-current="true"] { color: var(--ink); }
 .time [aria-current="true"]::before { box-shadow: 0 0 0 2px var(--by, #9a958e); }
+.again { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 8px; color: inherit; font-weight: 600; text-decoration: none; }
+.again:hover { text-decoration: underline; text-underline-offset: 4px; }
+.again .icon { width: 18px; height: 18px; }
+.time .again { position: absolute; top: 8px; right: var(--side); margin: 0; font-size: 15px; pointer-events: auto; }
 .war { display: none; }
 @media (max-width: 1100px) {
-  .time, .last { display: none; }
+  .time { display: none; }
   .war { display: block; }
 }
 
@@ -245,7 +282,7 @@ details[open] { margin-bottom: 12px; }
 
 @media (max-width: 1100px) and (min-width: 761px) {
   .app { grid-template-columns: 1fr 1fr; }
-  .app .brand { max-width: 24vw; }
+  .top > .menu { max-width: 34vw; }
   .read { padding-right: 28px; }
   nav { margin-left: 0; }
   nav a { padding: 0 7px; }
@@ -261,8 +298,7 @@ details[open] { margin-bottom: 12px; }
   .top { height: 56px; }
   :root { --nav: calc(65px + env(safe-area-inset-bottom)); }
   .app { display: block; height: auto; padding-bottom: var(--nav); }
-  .app .brand { flex: 1; }
-  .app .brand, .app .brand > * { display: block; line-height: 44px; overflow: hidden; text-overflow: ellipsis; }
+  .top > .menu { flex: 1; }
   nav {
     position: fixed; inset: auto 0 0; z-index: 9; gap: 0; margin: 0; border-top: 1px solid var(--line); background: #171513;
     padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
@@ -270,8 +306,6 @@ details[open] { margin-bottom: 12px; }
   nav a { flex: 1; display: grid; justify-items: center; align-content: center; gap: 3px; min-height: 64px; padding: 0; font-size: 13px; }
   nav a:focus-visible { outline-offset: -4px; }
   nav .icon { display: block; }
-  /* There is no room for all of them. The overview and the teams lead there too. */
-  nav .wide { display: none; }
   nav [aria-current] { text-decoration: none !important; }
   .space { height: calc(40dvh + 56px); min-height: 300px; margin-top: -56px; }
   .space::after { background: linear-gradient(0deg, var(--ground), transparent 50px), linear-gradient(rgb(11 10 10 / 70%), transparent 70px); }
@@ -387,6 +421,7 @@ button.all { padding: 0; border-radius: 0; }
 .seek-form + p { margin: 20px 0 10px; }
 .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
 .filters .choice { grid-column: 1 / -1; }
+.doit + ul { margin-top: 26px; }
 .doit + .hint, .lead + .hint, article > ul + .hint { margin-top: 14px; }
 .zones { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 10px; }
 .zones li { display: flex; align-items: center; }
@@ -404,6 +439,8 @@ input[type="range"] { padding: 0; accent-color: var(--ink); }
 @media (max-width: 760px) {
   .galaxy-names .zone b { font-size: 11px; letter-spacing: .1em; }
   .deep .space { height: calc(56dvh + 56px); }
+  /* What to do next is in sight below it. */
+  .home .space { height: calc(42dvh + 56px); }
   .app:has(.film) .space { height: calc(100dvh - var(--nav)); }
   .app:has(.film) .read { position: absolute; inset: 56px 0 var(--nav); }
   .title h1 { font-size: clamp(38px, 12vw, 60px); }

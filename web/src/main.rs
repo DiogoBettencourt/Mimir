@@ -21,7 +21,7 @@ mod teams;
 mod terrain;
 
 use account::{Account, SignIn};
-use campaign::{Campaign, Overview, Settings};
+use campaign::{Campaign, Settings};
 use campaigns::{Campaigns, Create, Join};
 use chronicle::Chronicle;
 use components::{Load, Screen};
@@ -87,10 +87,11 @@ fn enter(user: Option<User>) -> impl IntoView {
                 <Route path=path!("versions") view=Versions />
             </ParentRoute>
             <ParentRoute path=path!("/campaigns/:id") view=Campaign>
-                <Route path=path!("") view=Overview />
-                <Route path=path!("galaxy") view=galaxy::Overview />
+                <Route path=path!("") view=galaxy::Home />
+                <Route path=path!("galaxy") view=galaxy::ToHome />
                 <Route path=path!("galaxy/search") view=galaxy::Search />
                 <Route path=path!("galaxy/replay") view=galaxy::Replay />
+                <Route path=path!("galaxy/settings") view=galaxy::Settings />
                 <Route path=path!("galaxy/:place") view=galaxy::Spot />
                 <Route path=path!("galaxy/:place/build") view=galaxy::Build />
                 <Route path=path!("factions/:faction") view=Faction />

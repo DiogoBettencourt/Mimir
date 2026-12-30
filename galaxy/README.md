@@ -79,7 +79,7 @@ It assumes that everybody fights over the same five planets. In a real campaign,
 
 ## Settings
 
-A setting is a JSON file that a player imports on the page of the galaxy. [`settings/standard.json`](settings/standard.json) is what a campaign has without one.
+A setting is a JSON file that a player imports in the galaxy settings. [`settings/standard.json`](settings/standard.json) is what a campaign has without one.
 
 | Field | What it is |
 | --- | --- |

@@ -1,12 +1,10 @@
-//! A campaign: the galaxy next to its pages, its overview, and its settings.
+//! A campaign: the galaxy next to its pages, its navigation, and its settings.
 
 use crate::api::{self, Problem};
 use crate::campaigns::Fields;
-use crate::components::{BACK, Icon, Load, Sending, ToAccount, set_title};
-use crate::galaxy::{self, Galaxy, Holders};
-use crate::game::{self, NEEDED, Next, can_play};
-use crate::games::{Timeline, Waiting, War};
-use crate::teams;
+use crate::components::{Icon, Load, Menu, Sending, ToAccount, set_title};
+use crate::galaxy::{self, Galaxy};
+use crate::games::Timeline;
 use ::galaxy::war::Entry;
 use leptos::ev::SubmitEvent;
 use leptos::html;
@@ -18,8 +16,7 @@ use shared::{
     Battle, CampaignDetails, CampaignEdit, Faction, LoreSummary, NextGame, Operative, Team, User,
 };
 
-// Drawings of the sections: a house, a galaxy, a clock, two people and an open book.
-const HOME: &str = "M4 11 12 4l8 7v9h-5v-6H9v6H4z";
+// Drawings of the sections: a galaxy, a clock, two people and an open book.
 const CHRONICLE: &str = "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7.5V12l3 2";
 const GALAXY: &str = "M12 10.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6M8.5 14.5C5.5 11 8 6 13 6c4.5 0 8 3 8 7M15.5 9.5C18.5 13 16 18 11 18c-4.5 0-8-3-8-7";
 const TEAMS: &str = "M9 4.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7M2.5 19.5c.3-3.5 2.8-5.5 6.5-5.5s6.2 2 6.5 5.5M15.5 4.9a3.5 3.5 0 0 1 0 6.2M18 14.6c2 .8 3.2 2.5 3.5 4.9";
@@ -200,20 +197,22 @@ fn open((details, lore, entries): Loaded) -> impl IntoView {
     // Once it has started, it stays, so that it is there at once the next time.
     let started = Memo::new(move |before| before == Some(&true) || shown.get());
     view! {
-        <div class="app" class:deep=in_galaxy class:seeking=open.galaxy.seeking class:replaying=open.galaxy.replaying>
+        <div class="app" class:deep=in_galaxy class:home=open.galaxy.at_home class:seeking=open.galaxy.seeking class:replaying=open.galaxy.replaying>
             <header class="top">
-                <A href="/" attr:class="tool" attr:aria-label="All campaigns"><Icon path=BACK /></A>
-                <A href=open.address("") exact=true attr:class="brand">
-                    {move || open.details.with(|details| details.campaign.name.clone())}
-                </A>
+                <Menu name=Signal::derive(move || open.details.with(|details| details.campaign.name.clone()))>
+                    <A href=open.address("/players")>"Players and invites"</A>
+                    <A href=format!("/missions?campaign={}", open.id())>"Missions and terrain"</A>
+                    <A href=format!("/sheets?campaign={}", open.id())>"Stats and rules"</A>
+                    <A href=open.address("/galaxy/settings")>"Galaxy settings"<small>"Zones, setting, warp travel"</small></A>
+                    <A href=open.address("/settings")>"Campaign settings"</A>
+                    <A href="/">"All campaigns"</A>
+                </Menu>
                 <nav aria-label="Campaign">
-                    <A href=open.address("") exact=true><Icon path=HOME />"Overview"</A>
-                    <A href=open.address("/galaxy")><Icon path=GALAXY />"Galaxy"</A>
+                    // Its own pages belong to it too, and the router only knows the address of the first one.
+                    <a href=open.address("") aria-current=move || in_galaxy.get().then_some("page")><Icon path=GALAXY />"Galaxy"</a>
                     <A href=open.address("/chronicle")><Icon path=CHRONICLE />"Chronicle"</A>
                     <A href=open.address("/teams")><Icon path=TEAMS />"Teams"</A>
                     <A href=open.address("/stories")><Icon path=STORIES />"Stories"</A>
-                    <A href=open.address("/players") attr:class="wide">"Players"</A>
-                    <A href=open.address("/settings") attr:class="wide">"Settings"</A>
                 </nav>
                 <ToAccount />
             </header>
@@ -223,70 +222,6 @@ fn open((details, lore, entries): Loaded) -> impl IntoView {
             <Timeline />
             <main id="content" class="read" tabindex="-1" node_ref=read><Outlet /></main>
         </div>
-    }
-}
-
-/// The next games, the last ones, what the campaign is about, and who holds what.
-#[component]
-pub fn Overview() -> impl IntoView {
-    let open = expect_context::<Open>();
-    Effect::new(move |_| open.set_title("Overview"));
-    let name = move || open.details.with(|details| details.campaign.name.clone());
-    let playable = Memo::new(move |_| can_play(open));
-    let me = expect_context::<User>().id;
-    let has_team = Memo::new(move |_| {
-        open.teams
-            .with(|teams| teams.iter().any(|team| team.owner_id == me))
-    });
-    view! {
-        <article>
-            {move || match open.next_games.get().into_iter().next() {
-                Some(game) => view! {
-                    <Next game />
-                    <h2>{name}</h2>
-                }.into_any(),
-                None => view! { <h1>{name}</h1> }.into_any(),
-            }}
-            {move || {
-                let text = open.details.with(|details| details.campaign.description.clone());
-                (!text.is_empty()).then(|| view! { <p class="lead written">{text}</p> })
-            }}
-            {move || (open.next_games.with(Vec::is_empty) && playable.get()).then(|| view! {
-                <div class="doit">
-                    <A href=open.address("/next-game") attr:class="button main">"Plan the next game"</A>
-                    <A href=open.address("/record") attr:class="button quiet">"Record a game"</A>
-                </div>
-            })}
-            // The first step of a new campaign.
-            {move || (!playable.get()).then(|| view! {
-                <p class="hint">{NEEDED}</p>
-                <div class="doit">{match has_team.get() {
-                    true => view! { <A href=open.address("/players") attr:class="button main">"Invite a friend"</A> },
-                    false => view! { <A href=open.address("/edit-team") attr:class="button main">"Add a kill team"</A> },
-                }}</div>
-            })}
-            {move || {
-                let games = open.next_games.get();
-                let rows: Vec<_> = games.iter().skip(1).map(|one| game::row(open, one)).collect();
-                (!rows.is_empty()).then(|| view! { <h2>"More next games"</h2><ul>{rows}</ul> })
-            }}
-            <Waiting />
-            <War />
-            {move || {
-                let teams = teams::list(open, |_| true);
-                (!teams.is_empty()).then(|| view! { <h2>"Kill teams"</h2><ul>{teams}</ul> })
-            }}
-            {move || (playable.get() && !has_team.get()).then(|| view! {
-                <div class="doit"><A href=open.address("/edit-team") attr:class="button quiet">"Add your kill team"</A></div>
-            })}
-            <h2>"Who holds what"</h2>
-            <Holders />
-            <div class="doit">
-                <A href=open.address("/players") attr:class="button quiet">"Invite a friend"</A>
-                <A href=open.address("/settings") attr:class="button quiet">"Campaign settings"</A>
-                <A href=format!("/missions?campaign={}", open.id()) attr:class="button quiet">"Missions and terrain"</A>
-            </div>
-        </article>
     }
 }
 

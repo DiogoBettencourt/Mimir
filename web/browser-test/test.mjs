@@ -199,11 +199,14 @@ async function bodyOf(request) {
 
 const section = (name) => page.getByRole("navigation").getByRole("link", { name, exact: true });
 
-/** Goes to the settings as on a phone, where the overview leads there. */
-async function openSettings() {
-  await section("Overview").tap();
-  await page.getByRole("link", { name: "Campaign settings" }).tap();
+/** Opens what the menu under the name of the campaign leads to. */
+async function choose(name) {
+  await page.getByRole("banner").getByRole("button").tap();
+  await page.getByRole("banner").getByRole("link", { name }).tap();
 }
+
+/** Opens the three dots next to the buttons of a page. */
+const more = () => page.locator(".read").getByRole("button", { name: "More" }).tap();
 
 test("the sections of a campaign", async () => {
   serveCampaign();
@@ -212,25 +215,38 @@ test("the sections of a campaign", async () => {
   await inspect("campaigns");
   await page.getByRole("link", { name: "Ember war" }).tap();
   await heading("Ember war", 1).waitFor();
-  await inspect("overview");
-  for (const [name, path] of [["Galaxy", "/galaxy"], ["Chronicle", "/chronicle"], ["Teams", "/teams"], ["Stories", "/stories"], ["Overview", ""]]) {
+  await inspect("start");
+  for (const [name, path] of [["Chronicle", "/chronicle"], ["Teams", "/teams"], ["Stories", "/stories"], ["Galaxy", ""]]) {
     await section(name).tap();
     await page.waitForFunction((title) => document.title === title, `${name} · Ember war · Mimir`);
     assert.equal(new URL(page.url()).pathname, `/campaigns/war${path}`);
     assert.equal(await page.locator("nav [aria-current=page]").textContent(), name);
   }
-  // On a phone, the players and the settings are one step further.
-  assert.ok(await section("Players").isHidden());
-  assert.ok(await section("Settings").isHidden());
-  await section("Teams").tap();
-  await page.getByRole("link", { name: "Players and invitations" }).tap();
-  await heading("Players", 1).waitFor();
-  await page.setViewportSize(WIDE);
-  assert.ok(await section("Players").isVisible());
+  // The address that the galaxy had before.
+  await page.goto(address + GALAXY);
+  await page.waitForURL("**/campaigns/war");
+  // Everything else is in the menu.
+  for (const [name, title] of [["Players and invites", "Players"], [/^Galaxy settings/, "Galaxy settings"], ["Campaign settings", "Settings"]]) {
+    await choose(name);
+    await heading(title, 1).waitFor();
+  }
+  await section("Galaxy").tap();
+  const menu = page.getByRole("banner").getByRole("button", { name: "Ember war" });
+  await menu.tap();
+  await page.getByRole("link", { name: "Players and invites" }).waitFor();
   await page.setViewportSize(PHONE);
-  await openSettings();
-  await page.getByLabel("Name").waitFor();
-  await page.getByRole("link", { name: "All campaigns" }).tap();
+  await inspect("menu");
+  await page.keyboard.press("Escape");
+  assert.equal(await menu.getAttribute("aria-expanded"), "false");
+  await menu.tap();
+  await heading("Ember war", 1).tap();
+  assert.ok(await page.getByRole("link", { name: "Players and invites" }).isHidden());
+  // The sheets lead back to the campaign that they were opened from.
+  api["GET sheets"] = (response) => send(response, 200, []);
+  await choose("Stats and rules");
+  await page.getByRole("link", { name: "Campaign", exact: true }).tap();
+  await heading("Ember war", 1).waitFor();
+  await choose("All campaigns");
   await heading("Campaigns", 1).waitFor();
   assert.deepEqual(problems, []);
 });
@@ -292,13 +308,20 @@ test("on a phone, the galaxy only runs where it can be seen", async () => {
   await countDrawing();
   serveCampaign();
   await page.goto(`${address}/campaigns/war`);
-  await heading("Ember war", 1).waitFor();
+  await stars();
+  await viewMoves();
+  await section("Chronicle").tap();
+  await heading("Chronicle", 1).waitFor();
+  assert.ok(await page.locator(".space").isHidden());
+  assert.equal(await drawnMeanwhile(), 0, "the view runs while nobody sees it");
+  await page.goto(`${address}/campaigns/war/teams`);
+  await heading("Kill teams", 1).waitFor();
   assert.equal(await page.locator("canvas").count(), 0);
   await page.goto(`${address}${HOME}.5`);
   await planets();
   await viewMoves();
   assert.ok(await colours() > 60, "the planet cannot be seen");
-  await openSettings();
+  await choose("Campaign settings");
   await heading("Settings", 1).waitFor();
   assert.ok(await page.locator(".space").isHidden());
   assert.equal(await drawnMeanwhile(), 0, "the view runs while nobody sees it");
@@ -316,7 +339,7 @@ test("the galaxy comes back after leaving the campaign", async () => {
   for (let visit = 0; visit < 3; visit++) {
     if (visit > 0) await section("Galaxy").tap();
     await stars();
-    await page.getByRole("link", { name: "All campaigns" }).tap();
+    await choose("All campaigns");
     await heading("Campaigns", 1).waitFor();
     assert.equal(await page.locator("canvas").count(), 0);
     await page.getByRole("link", { name: "Ember war" }).tap();
@@ -326,9 +349,9 @@ test("the galaxy comes back after leaving the campaign", async () => {
 
 test("the view leaves room for the page below it on small screens", async () => {
   serveCampaign({ battles: [battle(CONFIRMED)] });
-  for (const path of [`${HOME}.5`, "/campaigns/war/games/battle"]) {
+  for (const path of ["/campaigns/war", `${HOME}.5`, "/campaigns/war/games/battle"]) {
     await page.goto(address + path);
-    await planets();
+    await (path === "/campaigns/war" ? stars() : planets());
     for (const size of [PHONE, { width: 320, height: 568 }, { width: 740, height: 360 }]) {
       await page.setViewportSize(size);
       const { height } = await page.locator(".space").boundingBox();
@@ -354,7 +377,7 @@ for (const [reason, prevent] of [
     await page.goto(address + GALAXY);
     await page.getByText("This device cannot show them in 3D").waitFor();
     assert.ok(await page.locator(".space").isHidden());
-    assert.equal(await page.getByRole("button", { name: /Show|Measure/ }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "The whole galaxy" }).count(), 0);
     await heading("Famous systems", 2).waitFor();
     await inspect("flat");
     await page.setViewportSize(PHONE);
@@ -404,23 +427,40 @@ test("two players plan their next game, see it in the galaxy, and call it off", 
   await button.tap();
   await heading("Ninth Cog against The Lamplighters", 1).waitFor();
   assert.deepEqual(sent, { place: PLACE, team_a_id: "lamps", team_b_id: "rust" });
-  await page.getByRole("link", { name: "Ninth Cog Led by Bram", exact: true }).waitFor();
   await inspect("next-game");
+  await more();
   await page.getByRole("link", { name: "Change the plan" }).tap();
   await page.getByText(`These two players plan to fight at ${PLANET}.`).waitFor();
   assert.equal(await page.getByLabel("Planet", { exact: true }).inputValue(), PLACE);
-  await section("Overview").tap();
+  await section("Galaxy").tap();
   await page.locator("main").getByRole("link", { name: PLANET }).first().tap();
   await planets();
   await label(PLANET).getByText("Next game").waitFor({ state: "attached" });
   await heading("Next game: Ninth Cog against The Lamplighters", 2).waitFor();
   await inspect("next-game-planet");
 
-  await section("Overview").tap();
+  await section("Galaxy").tap();
   api["DELETE campaigns/war/next-games/game"] = (response) => response.writeHead(204).end();
+  await more();
   await page.getByRole("button", { name: "Call it off" }).tap();
   await heading("Ember war", 1).waitFor();
   assert.equal(await page.getByText(/^Next game, at/).count(), 0);
+  assert.deepEqual(problems, []);
+});
+
+test("everyone sees who holds how much, and where a player is", async () => {
+  winAt(1);
+  serveCampaign();
+  await page.goto(`${address}/campaigns/war`);
+  const held = page.locator(".holders");
+  await held.locator(".power i").waitFor();
+  const bram = held.getByRole("button", { name: /^Bram/ });
+  assert.equal(await bram.getAttribute("aria-expanded"), "false");
+  await bram.tap();
+  await held.getByRole("link", { name: "Firstlight" }).waitFor();
+  await inspect("holders");
+  await bram.tap();
+  assert.equal(await held.getByRole("link").count(), 0);
   assert.deepEqual(problems, []);
 });
 
@@ -430,7 +470,6 @@ test("the player with fewer planets chooses where to fight", async () => {
   await page.goto(`${address}/campaigns/war/next-game?place=${PLACE}`);
   await page.getByRole("alert").getByText("The player with fewer planets chooses").waitFor();
   assert.ok(await page.getByRole("button", { name: "Plan this game" }).isDisabled());
-  await section("Galaxy").tap();
   await page.getByText("Bram chooses where you fight, with fewer planets than you.").waitFor();
   assert.deepEqual(problems, []);
 });
@@ -439,9 +478,9 @@ test("a player adds a kill team, which has a page", async () => {
   serveTeams([]);
   await page.goto(`${address}/campaigns/war/record`);
   await page.getByText("A game is between kill teams of two players.").waitFor();
-  await section("Overview").tap();
+  await section("Galaxy").tap();
   await page.getByRole("link", { name: "Add a kill team" }).waitFor();
-  await inspect("overview-new");
+  await inspect("start-new");
   await section("Teams").tap();
   await page.getByText("Nobody has added a kill team yet.").waitFor();
   await inspect("teams-empty");
@@ -475,8 +514,8 @@ test("a player adds a kill team, which has a page", async () => {
   assert.equal(await roster.getAttribute("href"), TEAM.ktdash);
   await page.locator("main").getByRole("link", { name: "Lantern Host" }).tap();
   await heading("Its kill teams", 2).waitFor();
-  await section("Overview").tap();
-  await heading("Kill teams", 2).waitFor();
+  await section("Galaxy").tap();
+  await heading("Ember war", 1).waitFor();
   assert.equal(await page.getByRole("link", { name: /Add .* kill team/ }).count(), 0);
   await section("Teams").tap();
   await page.getByText("Led by Bram for Rust Synod").waitFor();
@@ -890,9 +929,10 @@ test("a player records the planned game, which ends the plan", async () => {
   });
   assert.equal(await page.getByRole("button", { name: "Confirm the result" }).count(), 0);
   await inspect("reported");
-  await section("Overview").tap();
+  await section("Galaxy").tap();
   await heading("Ember war", 1).waitFor();
-  await heading("Waiting to be confirmed", 2).waitFor();
+  // Only the others are asked about it.
+  assert.equal(await page.locator(".asked").count(), 0);
   assert.equal(await page.getByRole("link", { name: "Record the result" }).count(), 0);
   assert.deepEqual(problems, []);
 });
@@ -901,7 +941,9 @@ test("another player confirms a result, and the planet changes hands", async () 
   const reported = battle();
   serveCampaign({ battles: [reported] });
   await page.goto(`${address}/campaigns/war`);
-  await page.locator("main").getByRole("link", { name: "Ninth Cog beat The Lamplighters" }).tap();
+  await page.getByRole("link", { name: "Did Ninth Cog beat The Lamplighters?" }).waitFor();
+  await inspect("asked");
+  await page.getByRole("link", { name: "Did Ninth Cog beat The Lamplighters?" }).tap();
   await page.getByText("Bram reported this. Is it right?").waitFor();
   await page.getByText(`Bram takes ${PLANET}.`).waitFor();
   await inspect("confirm");
@@ -1038,14 +1080,15 @@ test("a player writes down who fought, and the operatives remember it", async ()
   assert.deepEqual(problems, []);
 });
 
-test("the war so far is under the galaxy, and on a phone on the overview", async () => {
+test("the war so far is under the galaxy, and on a phone below what comes next", async () => {
   const battles = Array.from({ length: 7 }, (_, index) => battle({
     id: `battle-${index}`, ...CONFIRMED, outcome: ["side_a", "side_b", "draw"][index % 3],
   }));
   serveCampaign({ next_games: [PLAN], battles: [battle(), ...battles] });
   await page.goto(`${address}/campaigns/war`);
   await heading("The war so far", 2).waitFor();
-  assert.equal(await page.locator(".war").getByRole("listitem").count(), 5);
+  assert.equal(await page.locator(".war").getByRole("listitem").count(), 1);
+  await page.locator(".war").getByRole("link", { name: "Replay the war" }).waitFor();
   assert.ok(await page.locator(".time").isHidden());
   await page.setViewportSize(WIDE);
   await stars();
@@ -1054,6 +1097,7 @@ test("the war so far is under the galaxy, and on a phone on the overview", async
   const timeline = page.getByRole("region", { name: "The war so far" });
   assert.equal(await timeline.getByRole("listitem").count(), 6);
   assert.ok(await page.locator(".war").isHidden());
+  await timeline.getByRole("link", { name: "Replay the war" }).waitFor();
   // The oldest of the latest five comes first.
   await timeline.getByRole("link").first().click();
   await page.waitForURL("**/games/battle-4");
@@ -1113,7 +1157,7 @@ test("the keyboard reaches everything, with a visible focus", async () => {
   serveCampaign();
   await page.goto(`${address}/campaigns/war`);
   await heading("Ember war", 1).waitFor();
-  const names = ["Skip to content", "All campaigns", "Ember war", "Overview", "Galaxy", "Chronicle", "Teams", "Stories", "Account"];
+  const names = ["Skip to content", "Ember war", "Galaxy", "Chronicle", "Teams", "Stories", "Account"];
   for (const name of names) {
     await page.keyboard.press("Tab");
     const focused = await page.evaluate(() => {
@@ -1268,7 +1312,7 @@ test("a player starts a campaign and sees what is in it", async () => {
   await heading("Ember war", 1).waitFor();
   assert.deepEqual(sent, { name: "Ember war", description: "For the gate." });
   await page.getByText("For the gate.").waitFor();
-  await page.getByRole("link", { name: "All campaigns" }).tap();
+  await choose("All campaigns");
   await page.getByRole("link", { name: "Ember war" }).waitFor();
   assert.deepEqual(problems, []);
 });
@@ -1536,10 +1580,8 @@ test("the page of a relic shows who held it", async () => {
 test("whoever holds a planet changes what it is like", async () => {
   serveCampaign();
   await page.goto(`${address}/campaigns/war`);
-  await section("Galaxy").tap();
-  await heading("Galaxy", 1).waitFor();
   await stars();
-  await inspect("galaxy");
+  await page.locator(".space").getByRole("link", { name: "Search" }).tap();
   await page.locator(".read .row", { hasText: "Everyone starts here" }).tap();
   await heading("Firstlight", 1).waitFor();
   await page.getByRole("button", { name: "See its planets" }).tap();
@@ -1580,18 +1622,19 @@ test("whoever holds more than half of the planets changes the system", async () 
   await heading("Lanternfall", 1).waitFor();
   assert.equal(entries.length, 4);
   // The player can take that back, and nobody takes a game back here.
-  await section("Galaxy").tap();
+  await choose(/^Galaxy settings/);
   await page.getByRole("button", { name: "Take back your last change to a system" }).tap();
+  await page.waitForFunction(() => !document.querySelector("article").textContent.includes("Take back"));
+  await page.goto(`${address}${GALAXY}/search`);
   await page.getByRole("link", { name: "Firstlight 3 of 5 planets held" }).waitFor();
   assert.equal(entries.length, 3);
-  assert.equal(await page.getByRole("button", { name: /^Take back/ }).count(), 0);
   assert.deepEqual(problems, []);
 });
 
 test("a setting gives the galaxy other zones, and leaves what was fought over", async () => {
   serveCampaign();
   winAt(1);
-  await page.goto(address + GALAXY);
+  await page.goto(`${address}${GALAXY}/settings`);
   await stars();
   await page.getByText("This galaxy is The Unlit Galaxy.").waitFor();
   const file = page.locator("input[type=file]");
@@ -1623,8 +1666,7 @@ test("the names of planets go away on every way back to the stars", async () => 
     assert.equal(await names(), 0, way);
   };
   const enter = async () => {
-    await page.goto(address + GALAXY);
-    await stars();
+    await page.goto(`${address}${GALAXY}/search`);
     await page.locator(".read .row", { hasText: "Everyone starts here" }).click();
     await page.getByRole("button", { name: "See its planets" }).click();
     await page.locator(".sky.ready:not(.galaxy)").waitFor();
@@ -1636,7 +1678,7 @@ test("the names of planets go away on every way back to the stars", async () => 
   await page.locator(".read ul .row").first().click();
   await heading("Firstlight I", 1).waitFor();
   await section("Galaxy").tap();
-  await heading("Galaxy", 1).waitFor();
+  await heading("Ember war", 1).waitFor();
   await gone("the bar on a phone");
   await page.setViewportSize(WIDE);
   await enter();
@@ -1647,12 +1689,15 @@ test("the names of planets go away on every way back to the stars", async () => 
   await gone("the button on the page");
   await enter();
   await page.goBack();
-  await heading("Galaxy", 1).waitFor();
+  await heading("Search", 1).waitFor();
   await gone("back in the browser");
   await enter();
   await section("Galaxy").click();
-  await heading("Galaxy", 1).waitFor();
-  await page.locator(".read").getByRole("link", { name: "Search" }).click();
+  await heading("Ember war", 1).waitFor();
+  // From there, the whole galaxy is one step away.
+  await page.getByRole("button", { name: "The whole galaxy" }).click();
+  await page.waitForFunction(() => !document.querySelector(".space button"));
+  await page.locator(".space").getByRole("link", { name: "Search" }).click();
   await page.getByLabel("Name or address").fill("DBBJ-009P-P00F");
   await page.locator(".read .row").click();
   await page.waitForFunction(() => location.pathname.endsWith("P00F"));
@@ -2069,16 +2114,16 @@ test("the next game can have a mission", async () => {
   await button("Play this in the next game").tap();
   await page.getByRole("link", { name: "The last lamp" }).waitFor();
   assert.equal(game.mission_id, "lamp");
-  await inspect("overview-mission");
+  await inspect("start-mission");
   await page.getByRole("link", { name: "The last lamp" }).tap();
   await page.getByText("This is the mission of your next game.").waitFor();
   await button("Play without it").tap();
   await page.getByRole("link", { name: "Choose a mission" }).waitFor();
   assert.equal(game.mission_id, null);
-  // Without a next game, the overview leads to the missions too.
+  // Without a next game, the menu leads to the missions too.
   serveCampaign();
   await page.goto(`${address}/campaigns/war`);
-  await page.getByRole("link", { name: "Missions and terrain" }).tap();
+  await choose("Missions and terrain");
   await heading("Missions", 1).waitFor();
   await page.getByRole("link", { name: "The last lamp" }).tap();
   await heading("The last lamp", 1).waitFor();
@@ -2221,7 +2266,7 @@ test("the war plays back game by game, and shows who held what then", async () =
 
   // Afterwards, the galaxy is as it is now.
   await section("Galaxy").tap();
-  await heading("Galaxy", 1).waitFor();
+  await heading("Ninth Cog against The Lamplighters", 1).waitFor();
   await page.waitForFunction(() => document.querySelectorAll(".dotted").length === 0);
   assert.deepEqual(problems, []);
 });
@@ -2303,7 +2348,7 @@ test("without 3D, the replay is a list of what changed", async () => {
 test("before the first game, there is nothing to replay", async () => {
   serveCampaign({ battles: [battle()] });
   await page.goto(address + GALAXY);
-  await heading("Galaxy", 1).waitFor();
+  await heading("Ember war", 1).waitFor();
   assert.equal(await page.getByRole("link", { name: "Replay the war" }).count(), 0);
   await page.goto(`${address}${GALAXY}/replay`);
   await page.getByText("There is nothing to replay yet.").waitFor();

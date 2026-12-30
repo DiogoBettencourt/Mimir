@@ -2,11 +2,13 @@
 
 use crate::api::Problem;
 use crate::campaign::Open;
+use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
 use shared::User;
+use wasm_bindgen::JsCast;
 
 /// Shows the title in the browser tab.
 pub fn set_title(title: &str) {
@@ -63,6 +65,58 @@ pub const SEARCH: &str = "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.5 15.
 pub const NEXT: &str = "m9 5 7 7-7 7";
 pub const PLAY: &str = "M7 4.5v15L19.5 12z";
 pub const PAUSE: &str = "M8 5v14M16 5v14";
+pub const DOWN: &str = "m6 9 6 6 6-6";
+const MORE: &str = "M5 12h.01M12 12h.01M19 12h.01";
+
+/// A button that opens a few things to do, which only some players need now and then.
+#[component]
+pub fn Menu(
+    /// What the button is called. Without it, the button has three dots and is called "More".
+    #[prop(optional, into)]
+    name: Option<Signal<String>>,
+    /// Links and buttons. Pressing one closes the menu.
+    children: Children,
+) -> impl IntoView {
+    let shown = RwSignal::new(false);
+    let (root, button) = (NodeRef::<html::Div>::new(), NodeRef::<html::Button>::new());
+    let is_outside = move |target: Option<web_sys::EventTarget>| {
+        let target = target.and_then(|target| target.dyn_into::<web_sys::Node>().ok());
+        let root = root.try_get_untracked().flatten();
+        root.is_some_and(|root| target.is_some() && !root.contains(target.as_ref()))
+    };
+    let pressed = window_event_listener(leptos::ev::pointerdown, move |event| {
+        if is_outside(event.target()) {
+            shown.set(false);
+        }
+    });
+    on_cleanup(move || pressed.remove());
+    let key = move |event: web_sys::KeyboardEvent| {
+        if event.key() == "Escape" && shown.get_untracked() {
+            shown.set(false);
+            if let Some(button) = button.get_untracked() {
+                let _ = button.focus();
+            }
+        }
+    };
+    let leave = move |event: web_sys::FocusEvent| {
+        if is_outside(event.related_target()) {
+            shown.set(false);
+        }
+    };
+    let dots = name.is_none();
+    view! {
+        <div class="menu" class:dots=dots node_ref=root on:keydown=key on:focusout=leave>
+            <button type="button" node_ref=button class:quiet=dots aria-label=dots.then_some("More")
+                aria-expanded=move || shown.get().to_string() on:click=move |_| shown.update(|shown| *shown = !*shown)>
+                {match name {
+                    Some(name) => view! { <span>{name}</span><Icon path=DOWN /> }.into_any(),
+                    None => view! { <Icon path=MORE /> }.into_any(),
+                }}
+            </button>
+            <div class="panel" hidden=move || !shown.get() on:click=move |_| shown.set(false)>{children()}</div>
+        </div>
+    }
+}
 
 /// A flame over a broken ring, a lantern, a cog around a nail, and a crown of thorns.
 const EMBLEMS: [&str; 4] = [
@@ -254,19 +308,19 @@ pub fn Missing(
     let open = expect_context::<Open>();
     Effect::new(move |_| open.set_title("Not found"));
     let (place, name) = match (teams, stories) {
-        (true, _) => ("teams", "Go to its kill teams"),
-        (_, true) => ("stories", "Go to its stories"),
-        _ => ("galaxy", "Go to the galaxy"),
+        (true, _) => ("/teams", "Go to its kill teams"),
+        (_, true) => ("/stories", "Go to its stories"),
+        _ => ("", "Go to the galaxy"),
     };
     let missing = match place {
-        "galaxy" => format!("There is no such {what}."),
+        "" => format!("There is no such {what}."),
         _ => format!("This campaign has no such {what}."),
     };
     view! {
         <article>
             <h1>"Not found"</h1>
             <p class="lead">{missing}</p>
-            <div class="doit"><A href=open.address(&format!("/{place}")) attr:class="button quiet">{name}</A></div>
+            <div class="doit"><A href=open.address(place) attr:class="button quiet">{name}</A></div>
         </article>
     }
 }

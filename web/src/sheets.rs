@@ -7,7 +7,7 @@ use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
 use leptos_router::NavigateOptions;
 use leptos_router::components::{A, Outlet};
-use leptos_router::hooks::{use_navigate, use_params_map};
+use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use shared::{
     ErrorCode, LONGEST_LINE, NewSheet, Profile, Rule, RuleKind, Sheet as Filled, SheetContent,
     SheetDetails, SheetEdit, SheetSummary, User, VersionSummary, Weapon,
@@ -103,8 +103,14 @@ impl OpenSheet {
 /// The player's own sheets, and those of friends.
 #[component]
 pub fn Sheets() -> impl IntoView {
+    // The menu of a campaign leads here with its address.
+    let campaign = use_query_map().with_untracked(|query| query.get("campaign"));
+    let (to, name) = match campaign {
+        Some(id) => (format!("/campaigns/{id}"), "Campaign"),
+        None => ("/".to_owned(), "Campaigns"),
+    };
     view! {
-        <Screen title="Stats and rules">
+        <Screen title="Stats and rules" back=(to, name.to_owned())>
             <p class="lead">"Fill in a kill team once, and use it in every campaign."</p>
             <Load what="the sheets" from=api::sheets show=list />
         </Screen>
