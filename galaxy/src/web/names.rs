@@ -7,7 +7,8 @@ use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{Document, Element, HtmlElement};
 
 use crate::{
-    address::Address, camera::Camera, setting::Setting, shape::Shape, sight::Sight, stars::position,
+    address::Address, camera::Camera, pool::Pool, setting::Setting, shape::Shape, sight::Sight,
+    stars::position,
 };
 
 /// Milliseconds after which other stars can get names.
@@ -198,6 +199,11 @@ impl Names {
         self.forget();
     }
 
+    /// Gives names out again at the next chance, because other stars may be there now.
+    pub fn renew(&mut self) {
+        self.given = None;
+    }
+
     /// Whether only marked systems have names.
     pub fn only_marks(&mut self, only: bool) {
         self.only_marks = only;
@@ -240,10 +246,18 @@ impl Names {
     }
 
     /// Moves the names to their stars.
-    pub fn place(&mut self, now: f64, camera: &Camera, sight: &Sight, shape: &Shape, count: usize) {
+    pub fn place(
+        &mut self,
+        now: f64,
+        camera: &Camera,
+        sight: &Sight,
+        shape: &Shape,
+        pool: &Pool,
+        count: usize,
+    ) {
         if self.given.is_none_or(|given| now - given > PAUSE) {
             self.given = Some(now);
-            self.give(camera, sight, shape, count);
+            self.give(camera, sight, shape, pool, count);
         }
         let mut taken = Taken(Vec::with_capacity(self.list.len() + self.regions.len()));
         let (chosen, quiet) = (self.chosen, self.quiet);
@@ -296,7 +310,7 @@ impl Names {
     }
 
     /// Finds out which stars have names now. Those that keep theirs keep the element too.
-    fn give(&mut self, camera: &Camera, sight: &Sight, shape: &Shape, count: usize) {
+    fn give(&mut self, camera: &Camera, sight: &Sight, shape: &Shape, pool: &Pool, count: usize) {
         let mut wanted: Vec<(Address, bool)> = Vec::new();
         wanted.extend(self.chosen.map(|address| (address, true)));
         wanted.extend(self.pointed.map(|address| (address, true)));
@@ -305,7 +319,7 @@ impl Names {
             // The systems that everyone knows come before those that are only bright.
             let landmarks = self.setting.landmarks.iter();
             wanted.extend(landmarks.filter_map(|one| Some((one.address?, false))));
-            let bright = sight.brightest(camera, shape, count, BRIGHT);
+            let bright = sight.brightest(camera, shape, pool, count, BRIGHT);
             wanted.extend(bright.iter().map(|(address, _)| (*address, false)));
         }
 
