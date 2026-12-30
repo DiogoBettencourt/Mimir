@@ -37,7 +37,7 @@ use shared::User;
 use sheet_form::{EditProfile, EditRule};
 use sheets::{AboutSheet, OneProfile, Sheet, Sheets, Versions};
 use stories::{Story, Write};
-use teams::{ChooseSheet, EditOperative, EditTeam, Operative, Team, Teams};
+use teams::{ChooseSheet, EditOperative, EditTeam, Operative, Team, TeamHistory, TeamRules, Teams};
 use terrain::{EditTerrain, Terrain};
 
 fn main() {
@@ -104,6 +104,8 @@ fn enter(user: Option<User>) -> impl IntoView {
                 <Route path=path!("next-game") view=Plan />
                 <Route path=path!("teams") view=Teams />
                 <Route path=path!("teams/:team") view=Team />
+                <Route path=path!("teams/:team/rules") view=TeamRules />
+                <Route path=path!("teams/:team/history") view=TeamHistory />
                 <Route path=path!("edit-team") view=EditTeam />
                 <Route path=path!("team-sheet") view=ChooseSheet />
                 <Route path=path!("operatives/:operative") view=Operative />

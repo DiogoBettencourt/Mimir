@@ -20,7 +20,7 @@ Sign-in, galaxy, system view, planet page, codex, chronicle, team, operative, st
 | `game.rs` | The next games: planning them, changing them and calling them off |
 | `games.rs` | The games that were played: recording, confirming and correcting them, their pages, the question whether a report is right, and the latest ones under the galaxy |
 | `chronicle.rs` | The chronicle: the games and the stories as one history, its views of only one of them, what happened at one place or to one team, and choosing a place in it |
-| `teams.rs` | The kill teams and their operatives: their pages, and adding and editing them |
+| `teams.rs` | The kill teams and their operatives: their pages, with the operatives, the rules and the history of a team apart, and adding and editing them |
 | `stories.rs` | The codex, which is a view of the chronicle: the list of stories and the search, their pages, writing them, and the stories on the pages of what they are about |
 | `sheets.rs` | The sheets with the stats and rules of kill teams: the list, their pages, and earlier versions. Teams and operatives show parts of them too |
 | `terrain.rs` | The terrain that the group owns: the list, and the form for a piece with its outline. Also the latest changes of a list, with undo |
