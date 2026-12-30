@@ -24,12 +24,12 @@ use account::{Account, SignIn};
 use campaign::{Campaign, Settings};
 use campaigns::{Campaigns, Create, Join};
 use chronicle::{Chronicle, Games, Stories, ToStories};
-use components::{Load, Screen};
+use components::{A, Load, Screen};
 use factions::Faction;
 use game::Plan;
 use games::{Game, Record};
 use leptos::prelude::*;
-use leptos_router::components::{A, ParentRoute, Redirect, Route, Router, Routes};
+use leptos_router::components::{ParentRoute, Redirect, Route, Router, Routes};
 use leptos_router::path;
 use missions::{EditBoard, EditMission, Mission, Missions, NewMission, PlayedMission};
 use players::Players;
@@ -39,6 +39,13 @@ use sheets::{AboutSheet, OneProfile, Sheet, Sheets, Versions};
 use stories::{Story, Write};
 use teams::{ChooseSheet, EditOperative, EditTeam, Operative, Team, TeamHistory, TeamRules, Teams};
 use terrain::{EditTerrain, Terrain};
+
+/// The folder that the app is in, such as `/mimir`, if it has no address of its own. Set when it is
+/// built, for the [prototype](../prototype/README.md).
+const BASE: &str = match option_env!("MIMIR_BASE") {
+    Some(base) => base,
+    None => "",
+};
 
 fn main() {
     console_error_panic_hook::set_once();
@@ -52,7 +59,7 @@ fn main() {
 #[component]
 fn App() -> impl IntoView {
     view! {
-        <Router>
+        <Router base=BASE>
             <a class="skip" href="#content">"Skip to content"</a>
             <Load what="your account" from=api::account show=enter page=true />
         </Router>

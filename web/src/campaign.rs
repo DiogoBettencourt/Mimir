@@ -1,8 +1,9 @@
 //! A campaign: the galaxy next to its pages, its navigation, and its settings.
 
+use crate::BASE;
 use crate::api::{self, Problem};
 use crate::campaigns::Fields;
-use crate::components::{Icon, Load, Menu, Sending, ToAccount, set_title};
+use crate::components::{A, Icon, Load, Menu, Sending, ToAccount, set_title, use_path};
 use crate::galaxy::{self, Galaxy};
 use crate::games::Timeline;
 use ::galaxy::war::Entry;
@@ -10,8 +11,8 @@ use leptos::ev::SubmitEvent;
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use leptos_router::components::{A, Outlet};
-use leptos_router::hooks::{use_location, use_params_map};
+use leptos_router::components::Outlet;
+use leptos_router::hooks::use_params_map;
 use shared::{
     Battle, CampaignDetails, CampaignEdit, Faction, LoreSummary, NextGame, Operative, Team, User,
 };
@@ -178,7 +179,7 @@ fn open((details, lore, entries): Loaded) -> impl IntoView {
 
     // Next to the galaxy, the page scrolls on its own, and the browser does not reset that.
     let read = NodeRef::<html::Main>::new();
-    let path = use_location().pathname;
+    let path = use_path();
     Effect::new(move |_| {
         path.track();
         if let Some(read) = read.get_untracked() {
@@ -216,8 +217,8 @@ fn open((details, lore, entries): Loaded) -> impl IntoView {
                 </Menu>
                 <nav aria-label="Campaign">
                     // Its own pages belong to it too, and the router only knows the address of the first one.
-                    <a href=open.address("") aria-current=move || in_galaxy.get().then_some("page")><Icon path=GALAXY />"Galaxy"</a>
-                    <a href=open.address("/chronicle") aria-current=move || in_chronicle().then_some("page")><Icon path=CHRONICLE />"Chronicle"</a>
+                    <a href=format!("{BASE}{}", open.address("")) aria-current=move || in_galaxy.get().then_some("page")><Icon path=GALAXY />"Galaxy"</a>
+                    <a href=format!("{BASE}{}", open.address("/chronicle")) aria-current=move || in_chronicle().then_some("page")><Icon path=CHRONICLE />"Chronicle"</a>
                     <A href=open.address("/teams")><Icon path=TEAMS />"Teams"</A>
                 </nav>
                 <ToAccount />

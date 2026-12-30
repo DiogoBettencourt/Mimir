@@ -2,13 +2,12 @@
 
 use crate::api::{self, Library};
 use crate::board::{Grid, Piece, along, inches, parse};
-use crate::components::{Icon, Load, NEXT, Screen, Sending};
+use crate::components::{A, Icon, Load, NEXT, Screen, Sending};
 use crate::games::day;
 use crate::missions::Way;
 use leptos::ev::{PointerEvent, SubmitEvent};
 use leptos::prelude::*;
 use leptos::svg;
-use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_query_map};
 use shared::{
     ChangeAction, INCH, LONGEST_LINE, Length, LibraryChange, MOST_CORNERS, MOST_PIECES, Point,

@@ -2,12 +2,12 @@
 //! keyboard.
 
 use crate::api::{self, Library, Problem};
+use crate::components::A;
 use crate::components::Sending;
 use crate::missions::{Way, warning};
 use leptos::ev::{KeyboardEvent, PointerEvent, TouchEvent};
 use leptos::html;
 use leptos::prelude::*;
-use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
 use serde::{Deserialize, Serialize};
 use shared::{

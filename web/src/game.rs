@@ -2,12 +2,11 @@
 
 use crate::api;
 use crate::campaign::Open;
-use crate::components::{Menu, Sending};
+use crate::components::{A, Menu, Sending};
 use crate::galaxy::{self, PlaceField};
 use crate::missions::MissionOf;
 use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
-use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_query_map};
 use shared::{CampaignDetails, GamePlan, NextGame, User};
 

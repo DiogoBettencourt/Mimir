@@ -1,10 +1,10 @@
 /* An atlas of the campaign: near-black, off-white, and serifs like on an old star chart. The galaxy,
    the players and the factions bring the only colours. Lines and space divide a page, not boxes. */
 
-@font-face { font-family: Newsreader; src: url(/fonts/newsreader.woff2) format("woff2"); font-weight: 200 800; font-display: swap; }
-@font-face { font-family: Figtree; src: url(/fonts/figtree.woff2) format("woff2"); font-weight: 300 900; font-display: swap; }
+@font-face { font-family: Newsreader; src: url(fonts/newsreader.woff2) format("woff2"); font-weight: 200 800; font-display: swap; }
+@font-face { font-family: Figtree; src: url(fonts/figtree.woff2) format("woff2"); font-weight: 300 900; font-display: swap; }
 /* The names on the map. */
-@font-face { font-family: Cinzel; src: url(/fonts/cinzel.woff2) format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: Cinzel; src: url(fonts/cinzel.woff2) format("woff2"); font-weight: 500; font-display: swap; }
 
 :root {
   color-scheme: dark;
@@ -288,7 +288,7 @@ section > button { margin-top: 16px; }
 /* The way in, in front of a picture of the map. */
 .entry {
   display: grid; align-content: end; justify-items: start; gap: 18px; min-height: 100dvh; padding: 40px max(var(--side), 6vw) 56px;
-  background: linear-gradient(90deg, rgb(11 10 10 / 88%), rgb(11 10 10 / 45%) 60%, transparent), linear-gradient(transparent 55%, var(--ground)), url(/pictures/system.webp) 70% 40% / cover;
+  background: linear-gradient(90deg, rgb(11 10 10 / 88%), rgb(11 10 10 / 45%) 60%, transparent), linear-gradient(transparent 55%, var(--ground)), url(pictures/system.webp) 70% 40% / cover;
 }
 .entry h1 { font-size: clamp(76px, 12vw, 150px); line-height: .9; }
 .entry > :not(h1) { max-width: 520px; }

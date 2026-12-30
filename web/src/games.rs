@@ -2,7 +2,7 @@
 
 use crate::api;
 use crate::campaign::Open;
-use crate::components::{Icon, NEXT, PLAY, Sending, count};
+use crate::components::{A, Icon, NEXT, PLAY, Sending, count};
 use crate::galaxy::{self, Flag, PlaceField};
 use crate::game::{NobodyToPlay, Sides, are_two, can_play, likely_teams, planned, players, side};
 use crate::missions::played_mission;
@@ -10,7 +10,6 @@ use crate::teams::full_name;
 use js_sys::{Date, Reflect};
 use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
-use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use shared::{Battle, BattleReport, Deeds, Fate, Fighter, Outcome, User};
 

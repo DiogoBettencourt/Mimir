@@ -1,5 +1,6 @@
 //! Signing in and out.
 
+use crate::BASE;
 use crate::api;
 use crate::components::{Initial, Screen, Sending, set_title};
 use leptos::prelude::*;
@@ -65,7 +66,10 @@ pub fn Account() -> impl IntoView {
     let sign_out = move |_| {
         form.send(api::sign_out(), |()| {
             // Starts again, so that nothing of the player stays behind.
-            window().location().set_href("/").unwrap_or_default();
+            window()
+                .location()
+                .set_href(&format!("{BASE}/"))
+                .unwrap_or_default();
         });
     };
     view! {

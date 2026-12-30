@@ -3,13 +3,12 @@
 use crate::api;
 use crate::campaign::Open;
 use crate::chronicle::{self, Place};
-use crate::components::{Emblem, Load, Missing, Remove, Sending};
+use crate::components::{A, Emblem, Load, Missing, Remove, Sending};
 use crate::galaxy;
 use crate::games;
 use crate::teams::full_name;
 use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
-use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use shared::{
     ErrorCode, Holding, LONGEST_LORE, LONGEST_TITLE, LinkKind, LoreEdit, LoreEntry, LoreKind,
