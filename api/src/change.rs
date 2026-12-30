@@ -5,7 +5,7 @@
 
 use crate::access::Member;
 use crate::error::{self, Result};
-use crate::{galaxy, library};
+use crate::{galaxy, library, picture};
 use crate::{now, secret};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -397,6 +397,11 @@ pub async fn undo(database: &D1Database, member: &Member, id: &str) -> Result<()
             && let Some(game) = &mut undone
         {
             library::forget_removed(database, game).await?;
+        }
+        if entry.kind == ChangeKind::LoreEntry
+            && let Some(lore) = &mut undone
+        {
+            picture::forget_removed(database, member, current.as_ref(), lore).await?;
         }
         if entry.kind == ChangeKind::LoreEntry
             && changes_readers(member.user_id(), &current, &undone)

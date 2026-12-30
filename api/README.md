@@ -2,7 +2,7 @@
 
 Mimir's server: a Cloudflare Worker written in Rust with [workers-rs](https://github.com/cloudflare/workers-rs). It handles sign-in, access checks and campaign data, and serves the built [`web`](../web/README.md) files.
 
-> **Status: started.** The server runs, reports errors, has a [database](migrations) and signs players in with Discord, manages invite codes and gives players what they may see of their campaigns. Players can start campaigns, join them with a code, edit their settings, add kill teams and operatives, report and confirm the games they played, and write and search lore. Edits are logged and can be undone.
+> **Status: started.** The server runs, reports errors, has a [database](migrations) and signs players in with Discord, manages invite codes and gives players what they may see of their campaigns. Players can start campaigns, join them with a code, edit their settings, add kill teams and operatives, report and confirm the games they played, and write and search lore with pictures. Edits are logged and can be undone.
 
 ## Rules for this crate
 
@@ -71,12 +71,23 @@ Any player can do this with the codes that lead into no campaign, also with thos
 | `POST /api/campaigns/<id>/galaxy` | Nothing. Does something there, such as travelling or changing a planet. Takes `{"known":12,"deed":{…}}`, with a [`Deed`](../galaxy/src/war.rs) other than a game, and the number of the last entry that the player has seen. Gives the error `conflict` if there are more since |
 | `DELETE /api/campaigns/<id>/galaxy/<number>` | Nothing. Takes an entry back that is not a game, unless a later one needs it |
 | `GET /api/campaigns/<id>/lore` | The lore entries that the player may see, the latest first, with only the beginning of their texts. Add `?search=<words>` for those that have all of the words in the title or the text |
-| `POST /api/campaigns/<id>/lore` | The new entry. Takes `{"kind":"relic","title":"…","body":"…","visibility":"private","shared_with_id":"…","links":[{"kind":"team","id":"…"}]}`. The last two can be left out. A link leads to a `faction`, `team`, `operative`, another `entry`, or a `place` in the galaxy |
+| `POST /api/campaigns/<id>/lore` | The new entry. Takes `{"kind":"relic","title":"…","body":"…","visibility":"private","shared_with_id":"…","links":[{"kind":"team","id":"…"}],"pictures":[{"id":"…","about":"…"}]}`. The last three can be left out. A link leads to a `faction`, `team`, `operative`, another `entry`, or a `place` in the galaxy |
 | `GET /api/campaigns/<id>/lore/<id>` | One lore entry |
 | `PUT /api/campaigns/<id>/lore/<id>` | Nothing. Changes an entry, with the same fields and the `updated_at` that the player saw as `seen_at`. Gives the error `conflict` if it was changed since |
 | `DELETE /api/campaigns/<id>/lore/<id>` | Nothing. Removes an entry |
+| `POST /api/campaigns/<id>/pictures` | A new [picture](#pictures) with its `id`, `width` and `height`, for an entry to have. Takes the JPEG file itself |
+| `GET /api/campaigns/<id>/lore/<id>/pictures/<picture>` | The file of a picture that the entry has |
 | `GET /api/campaigns/<id>/changes` | The 50 latest changes that the player may see. Add `?before=<change>` for the ones before |
 | `POST /api/campaigns/<id>/changes/<change>/undo` | Nothing. Undoes the change |
+
+## Pictures
+
+The files are in the R2 bucket `IMAGES`, which has no public address. All of it is in [`picture.rs`](src/picture.rs).
+
+- **Who sees one:** whoever may read an entry that has it, checked each time. The address names the entry too. A browser may keep the file, but has to ask before it shows it again. The answer is then short, because a file never changes.
+- **Who adds one to an entry:** whoever may edit the entry, but only pictures that they sent themselves or that the entry has already. Otherwise anyone could look at a picture by putting it into an entry of their own.
+- **What is kept:** a JPEG file of at most 1,600 by 1,600 pixels and 1.5 MB, without anything that is not needed to show it. This is where [`jpeg.rs`](src/jpeg.rs) takes out the place and the time that a camera writes into its photos. The app makes pictures smaller before it sends them, because the Worker has no time for that. A player can add 100 in a day.
+- **When they go:** every day, the Worker notes which pictures no entry has. After 30 days, an undo does not bring them back any more, and a day later it removes them. This includes those that a player chose and never saved. The time is in [`wrangler.toml`](wrangler.toml).
 
 ## Sheets
 

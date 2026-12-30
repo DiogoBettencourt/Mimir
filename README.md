@@ -213,7 +213,7 @@ npx wrangler d1 export mimir --remote --output=./mimir-backup.sql
 
 The export blocks other database requests while it runs, so do it when nobody is playing. It contains private lore: store it somewhere private and never commit it. D1 cannot export a database that contains virtual tables, such as FTS5 search tables.
 
-**Images.** Wrangler copies only one R2 object at a time. Use [rclone](https://rclone.org/s3/#cloudflare-r2) with an R2 API token to copy the whole bucket:
+**Images.** Wrangler copies only one R2 object at a time. Use [rclone](https://rclone.org/s3/#cloudflare-r2) with an R2 API token to copy the whole bucket. It has pictures of private stories too, so keep the copy as private as the export:
 
 ```sh
 rclone sync <your-r2-remote>:mimir-images ./mimir-images-backup

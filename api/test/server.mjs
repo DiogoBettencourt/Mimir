@@ -1455,8 +1455,9 @@ const write = (cookie, method, path, body) =>
   post(`/api/campaigns/ours/lore${path}`, { method, headers: { cookie }, body: body && JSON.stringify(body) });
 
 const TALE = { kind: "story", title: "The Cold Lamp", body: "It burns\nwithout heat.", visibility: "public" };
-const parsed = ({ links, holders, ...entry }) => ({
+const parsed = ({ links, holders, pictures, ...entry }) => ({
   ...entry, links: links ? JSON.parse(links) : [], holders: holders ? JSON.parse(holders) : [],
+  pictures: pictures ? JSON.parse(pictures) : [],
 });
 const loreOf = async (cookie, id) => parsed(await read(`campaigns/ours/lore/${id}`, cookie));
 
@@ -1605,6 +1606,167 @@ test("a relic remembers who held it", async () => {
   assert.deepEqual((await loreOf(cookies.ansel, id)).holders, []);
   const wrong = { ...TALE, ...relic, holders: [{ kind: "entry", id: "public", since: 0 }] };
   await assertError(await write(cookies.ansel, "POST", "", wrong), 400, "invalid");
+});
+
+/** A part of a JPEG file. */
+const part = (kind, ...content) => {
+  const bytes = Buffer.concat(content.map((one) => Buffer.from(one)));
+  return Buffer.concat([Buffer.from([0xff, kind, (bytes.length + 2) >> 8, (bytes.length + 2) & 255]), bytes]);
+};
+/** A JPEG file with a place in it, as a camera writes it. The server never looks at the pixels. */
+const photo = ({ width = 40, height = 30, pixels = 100 } = {}) => Buffer.concat([
+  Buffer.from([0xff, 0xd8]), part(0xe1, "Exif\0\0", "taken at home"), part(0xdb, new Uint8Array(65)),
+  part(0xc0, [8, height >> 8, height & 255, width >> 8, width & 255, 1, 1, 0x11, 0]), part(0xda, [1, 1, 0, 0, 63, 0]),
+  Buffer.alloc(pixels, 7), Buffer.from([0xff, 0xd9]), Buffer.from("a film from home"),
+]);
+
+const upload = (cookie, body = photo(), campaign = "ours") =>
+  post(`/api/campaigns/${campaign}/pictures`, { headers: { cookie, "content-type": "image/jpeg" }, body });
+
+/** Adds a picture and returns it as an edit takes it. */
+async function pictured(cookie, about = "") {
+  const response = await upload(cookie);
+  assert.equal(response.status, 200);
+  return { ...(await response.json()), about };
+}
+
+const look = (cookie, entry, { id }, headers = {}) =>
+  server.fetch(`/api/campaigns/ours/lore/${entry}/pictures/${id}`, { headers: { ...(cookie && { cookie }), ...headers } });
+
+const stored = async () => (await (await server.getWorker().getEnv()).IMAGES.list()).objects.map(({ key }) => key);
+const cleanUp = () => server.getWorker().scheduled({ cron: "30 4 * * *", scheduledTime: new Date() });
+/** As if a picture had not been in any story for some days already. */
+const unusedFor = (days, { id }) =>
+  database.prepare("UPDATE pictures SET unused_since = ? WHERE id = ? AND unused_since IS NOT NULL").bind(now() - days * DAY, id).run();
+
+test("a story has pictures, without what a camera wrote into them", async () => {
+  const { cookies } = await campaigns();
+  const [one, two] = [await pictured(cookies.ansel, " The lamp "), await pictured(cookies.ansel)];
+  assert.deepEqual([one.width, one.height], [40, 30]);
+  // The server knows the size itself.
+  const id = await told(cookies.ansel, { pictures: [{ ...one, width: 9000 }, two, one] });
+  assert.deepEqual((await loreOf(cookies.dara, id)).pictures, [{ ...one, about: "The lamp" }, two]);
+
+  const response = await look(cookies.dara, id, one);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "image/jpeg");
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(response.headers.get("cache-control"), "private, no-cache");
+  const file = Buffer.from(await response.arrayBuffer());
+  assert.deepEqual(file.subarray(0, 4), Buffer.from([0xff, 0xd8, 0xff, 0xdb]));
+  assert.ok(!file.includes("home"));
+
+  // A browser that has it already only asks whether it may still show it.
+  const again = await look(cookies.dara, id, one, { "if-none-match": response.headers.get("etag") });
+  assert.equal(again.status, 304);
+  assert.equal((await again.arrayBuffer()).byteLength, 0);
+
+  // Lists do not say anything about pictures, so they stay as small as before.
+  assert.ok(!JSON.stringify(await read("campaigns/ours/lore", cookies.dara)).includes(one.id));
+});
+
+test("nobody gets a picture of a story that they cannot read, even with its address", async () => {
+  const { cookies, ids } = await campaigns();
+  const secret = await pictured(cookies.ansel, "Betrayal");
+  const id = await told(cookies.ansel, { pictures: [secret], visibility: "private", shared_with_id: ids.bram });
+  assert.equal((await look(cookies.ansel, id, secret)).status, 200);
+  const { headers } = await look(cookies.bram, id, secret);
+  const known = { "if-none-match": headers.get("etag") };
+  for (const name of ["dara", "cato"]) {
+    await assertError(await look(cookies[name], id, secret), 404, "not_found");
+    await assertError(await look(cookies[name], id, secret, known), 404, "not_found");
+    await assertError(await look(cookies[name], "public", secret), 404, "not_found");
+  }
+  await assertError(await look(undefined, id, secret), 401, "signed_out");
+  assert.ok(!JSON.stringify(await log(cookies.dara)).includes(secret.id));
+
+  // Putting it into a story of their own does not help.
+  const own = await told(cookies.dara, { pictures: [secret] });
+  assert.deepEqual((await loreOf(cookies.dara, own)).pictures, []);
+  await assertError(await look(cookies.dara, own, secret), 404, "not_found");
+  assert.equal((await retell(cookies.dara, own, { pictures: [secret] })).status, 204);
+  await assertError(await look(cookies.dara, own, secret), 404, "not_found");
+  const elsewhere = await write(cookies.cato, "POST", "", { ...TALE, pictures: [secret] });
+  await assertError(elsewhere, 404, "not_found");
+
+  // Whoever can read the story can keep its pictures in it, and add others.
+  const other = await pictured(cookies.bram);
+  assert.equal((await retell(cookies.bram, id, { pictures: [other, secret] })).status, 204);
+  assert.deepEqual((await loreOf(cookies.ansel, id)).pictures, [other, secret]);
+
+  // It follows the story, in both directions.
+  assert.equal((await retell(cookies.ansel, id, { visibility: "public", shared_with_id: null })).status, 204);
+  assert.equal((await look(cookies.dara, id, secret)).status, 200);
+  await assertError(await look(cookies.cato, id, secret), 404, "not_found");
+  assert.equal((await retell(cookies.ansel, id, { visibility: "private" })).status, 204);
+  await assertError(await look(cookies.dara, id, secret, known), 404, "not_found");
+});
+
+test("only pictures of a sensible size are kept", async () => {
+  const { cookies, ids } = await campaigns();
+  const before = await stored();
+  const wrong = ["", "<svg onload='alert(1)'/>", photo().subarray(0, 60), photo({ width: 1601 }), photo({ height: 0 }), photo({ pixels: 1_500_000 })];
+  for (const body of wrong) await assertError(await upload(cookies.ansel, body), 400, "invalid");
+  await assertError(await upload(cookies.cato), 404, "not_found");
+  await assertError(await upload(undefined), 401, "signed_out");
+  assert.equal((await upload(cookies.ansel)).status, 200);
+  assert.equal((await stored()).length, before.length + 1);
+  const many = Array.from({ length: 11 }, (_, index) => ({ id: `${index}`, width: 1, height: 1 }));
+  await assertError(await write(cookies.ansel, "POST", "", { ...TALE, pictures: many }), 400, "invalid");
+  const long = { ...(await pictured(cookies.ansel)), about: "x".repeat(201) };
+  await assertError(await write(cookies.ansel, "POST", "", { ...TALE, pictures: [long] }), 400, "invalid");
+
+  // Nobody fills the storage in a day.
+  await database.prepare(`INSERT INTO pictures (id, campaign_id, added_by_id, added_at, width, height)
+    SELECT 'many-' || key, 'ours', ?, ?, 1, 1 FROM json_each(?)`).bind(ids.dara, now(), JSON.stringify(Array(100).fill(0))).run();
+  await assertError(await upload(cookies.dara), 400, "invalid");
+  await database.prepare("DELETE FROM pictures WHERE id LIKE 'many-%'").run();
+  assert.equal((await upload(cookies.dara)).status, 200);
+});
+
+test("a removed picture comes back with an undo, and leaves the storage after a month", async () => {
+  const { cookies } = await campaigns();
+  const [kept, gone] = [await pictured(cookies.ansel, "Kept"), await pictured(cookies.ansel, "Gone")];
+  const id = await told(cookies.ansel, { pictures: [kept, gone] });
+  assert.equal((await retell(cookies.bram, id, { pictures: [kept] })).status, 204);
+  await assertError(await look(cookies.ansel, id, gone), 404, "not_found");
+  const [removal] = await log(cookies.ansel);
+  assert.deepEqual(removal.fields, ["pictures"]);
+
+  // It is there for a month, also for someone who did not add it.
+  await cleanUp();
+  await unusedFor(29, gone);
+  await cleanUp();
+  assert.equal((await undo(removal.id, cookies.dara)).status, 204);
+  assert.deepEqual((await loreOf(cookies.ansel, id)).pictures, [kept, gone]);
+  assert.equal((await look(cookies.dara, id, gone)).status, 200);
+  // From then on it counts as used, however long it was not.
+  await unusedFor(90, gone);
+  assert.equal((await retell(cookies.bram, id, { title: "Another title" })).status, 204);
+  await cleanUp();
+  assert.equal((await look(cookies.dara, id, gone)).status, 200);
+
+  assert.equal((await retell(cookies.bram, id, { pictures: [kept] })).status, 204);
+  const [again] = await log(cookies.ansel);
+  await cleanUp();
+  await unusedFor(32, gone);
+  await cleanUp();
+  const files = await stored();
+  assert.ok(files.includes(kept.id) && !files.includes(gone.id));
+  assert.equal(await row("pictures", gone.id), null);
+  assert.equal((await undo(again.id, cookies.ansel)).status, 204);
+  assert.deepEqual((await loreOf(cookies.ansel, id)).pictures, [kept]);
+
+  // The pictures of a removed story go the same way.
+  assert.equal((await write(cookies.ansel, "DELETE", `/${id}`)).status, 204);
+  await cleanUp();
+  assert.ok((await stored()).includes(kept.id));
+  await unusedFor(32, kept);
+  await cleanUp();
+  assert.ok(!(await stored()).includes(kept.id));
+  const [removed] = await log(cookies.ansel);
+  assert.equal((await undo(removed.id, cookies.ansel)).status, 204);
+  assert.deepEqual((await loreOf(cookies.ansel, id)).pictures, []);
 });
 
 test("a search finds titles and texts, and never hidden ones", async () => {

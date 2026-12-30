@@ -13,8 +13,10 @@ mod error;
 mod galaxy;
 mod game;
 mod invite;
+mod jpeg;
 mod library;
 mod lore;
+mod picture;
 mod secret;
 mod session;
 mod sheet;
@@ -25,7 +27,10 @@ use access::Member;
 use error::Result;
 use library::Kind;
 use shared::{Health, User};
-use worker::{Context, D1Database, Date, Env, Method, Request, Response, ResponseBuilder, event};
+use worker::{
+    Context, D1Database, Date, Env, Method, Request, Response, ResponseBuilder, ScheduleContext,
+    ScheduledEvent, event,
+};
 
 #[event(fetch)]
 async fn fetch(mut request: Request, env: Env, _context: Context) -> worker::Result<Response> {
@@ -33,9 +38,19 @@ async fn fetch(mut request: Request, env: Env, _context: Context) -> worker::Res
         Ok(response) => response,
         Err(error) => error.into_response()?,
     };
-    // The answers depend on who asks and change at any time.
-    response.headers().set("Cache-Control", "no-store")?;
+    // The answers depend on who asks and change at any time. Only a picture says otherwise.
+    if !response.headers().has("Cache-Control")? {
+        response.headers().set("Cache-Control", "no-store")?;
+    }
     Ok(response)
+}
+
+/// Runs once a day, as `wrangler.toml` says.
+#[event(scheduled)]
+async fn scheduled(_event: ScheduledEvent, env: Env, _context: ScheduleContext) {
+    if let Err(error) = picture::clean_up(&env).await {
+        error.log();
+    }
 }
 
 async fn respond(request: &mut Request, env: &Env) -> Result<Response> {
@@ -66,7 +81,7 @@ async fn respond(request: &mut Request, env: &Env) -> Result<Response> {
         parts => {
             let database = env.d1("DB")?;
             let user = session::user(request, &database).await?;
-            for_user(request, parts.1, &database, &user).await
+            for_user(request, parts.1, env, &database, &user).await
         }
     }
 }
@@ -74,6 +89,7 @@ async fn respond(request: &mut Request, env: &Env) -> Result<Response> {
 async fn for_user(
     request: &mut Request,
     parts: &[&str],
+    env: &Env,
     database: &D1Database,
     user: &User,
 ) -> Result<Response> {
@@ -94,7 +110,7 @@ async fn for_user(
         }
         (_, ["campaigns", id, rest @ ..]) => {
             let member = Member::find(database, user, id).await?;
-            for_member(request, rest, database, &member).await
+            for_member(request, rest, env, database, &member).await
         }
         _ => Err(error::not_found()),
     }
@@ -104,6 +120,7 @@ async fn for_user(
 async fn for_member(
     request: &mut Request,
     parts: &[&str],
+    env: &Env,
     database: &D1Database,
     member: &Member,
 ) -> Result<Response> {
@@ -168,6 +185,10 @@ async fn for_member(
         (Method::Get, ["lore", id]) => Ok(Response::from_json(
             &member.lore_entry(database, id).await?,
         )?),
+        (Method::Get, ["lore", entry, "pictures", id]) => {
+            picture::show(request, env, database, member, entry, id).await
+        }
+        (Method::Post, ["pictures"]) => picture::add(request, env, database, member).await,
         _ => Err(error::not_found()),
     }
 }

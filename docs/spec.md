@@ -93,6 +93,7 @@ The most important come first.
 The lore gives the games a reason and remembers their results.
 
 - Codex entries for planets, factions, kill teams, operatives, characters, relics and events, with images and cross-links. An entry can also be a story of its own. The app calls entries stories.
+- An entry has up to 10 pictures, each with a line about what it shows. Players choose them from their phone or computer, which makes them smaller and leaves out where a photo was taken. Only players who can read the entry can open its pictures, also with the address. A picture that no entry has any more is removed after a month.
 - Players search the titles and texts of the entries they may read.
 - Everyone who can read an entry can edit it, and only its author decides who reads it.
 - A link to an entry that a player may not read does not show for them, not even as a gap.

@@ -1,4 +1,5 @@
 use crate::as_text;
+use crate::picture::{LONGEST_CAPTION, MOST_PICTURES, Picture};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -121,6 +122,9 @@ pub struct LoreEntry {
     /// Who held it, the first one first. Only a relic can have them.
     #[serde(default, with = "as_text")]
     pub holders: Vec<Holding>,
+    /// The first one leads the entry.
+    #[serde(default, with = "as_text")]
+    pub pictures: Vec<Picture>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -148,6 +152,8 @@ pub struct LoreEdit {
     /// Only counts for a relic.
     #[serde(default)]
     pub holders: Vec<Holding>,
+    #[serde(default)]
+    pub pictures: Vec<Picture>,
     /// The `updated_at` of the entry that the player changed, or nothing for a new entry.
     #[serde(default)]
     pub seen_at: Option<i64>,
@@ -166,8 +172,8 @@ const LAST_TIME: i64 = 253_402_300_799;
 
 impl LoreEdit {
     /// The edit without spaces around its texts and without repeated links, or what is wrong with
-    /// it, for the player to read. Whether the links and the other player exist is for the server
-    /// to find out.
+    /// it, for the player to read. Whether the links, the pictures and the other player exist is
+    /// for the server to find out.
     pub fn checked(self) -> Result<Self, &'static str> {
         let title = self.title.trim().to_owned();
         let body = self.body.trim().to_owned();
@@ -214,12 +220,25 @@ impl LoreEdit {
             return Err("Choose a place in the chronicle.");
         }
         holders.sort_by_key(|one| one.since);
+        let mut pictures = self.pictures;
+        let mut seen = HashSet::new();
+        pictures.retain(|picture| seen.insert(picture.id.clone()));
+        if pictures.len() > MOST_PICTURES {
+            return Err("A story can have at most 10 pictures.");
+        }
+        for picture in &mut pictures {
+            picture.about = picture.about.trim().to_owned();
+            if picture.about.chars().count() > LONGEST_CAPTION {
+                return Err("What a picture shows can have at most 200 letters.");
+            }
+        }
         Ok(Self {
             title,
             body,
             shared_with_id,
             links,
             holders,
+            pictures,
             ..self
         })
     }
@@ -265,6 +284,7 @@ mod tests {
             links: vec![],
             chronicle_at: None,
             holders: vec![],
+            pictures: vec![],
             seen_at: None,
         }
     }
@@ -343,6 +363,25 @@ mod tests {
         let many = |count| vec![team("one", 0); count];
         assert!(held(LoreKind::Relic, many(MOST_HOLDINGS)).is_ok());
         assert!(held(LoreKind::Relic, many(MOST_HOLDINGS + 1)).is_err());
+    }
+
+    #[test]
+    fn an_entry_has_a_few_pictures_with_short_captions() {
+        let picture = |id: &str, about: &str| Picture {
+            id: id.into(),
+            about: about.into(),
+            width: 4,
+            height: 3,
+        };
+        let with = |pictures| LoreEdit { pictures, ..edit() }.checked();
+        let twice = vec![picture("one", " The lamp\n"), picture("one", "Again")];
+        assert_eq!(with(twice).unwrap().pictures, [picture("one", "The lamp")]);
+        let many = |count: usize| (0..count).map(|id| picture(&id.to_string(), "")).collect();
+        assert!(with(many(MOST_PICTURES)).is_ok());
+        assert!(with(many(MOST_PICTURES + 1)).is_err());
+        let about = |count| vec![picture("one", &"é".repeat(count))];
+        assert!(with(about(LONGEST_CAPTION)).is_ok());
+        assert!(with(about(LONGEST_CAPTION + 1)).is_err());
     }
 
     #[test]

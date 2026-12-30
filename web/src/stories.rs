@@ -396,6 +396,7 @@ fn Form(before: Option<LoreEntry>, links: Vec<LoreLink>) -> impl IntoView {
             links: one.links,
             chronicle_at: one.chronicle_at,
             holders: one.holders,
+            pictures: one.pictures,
             seen_at: None,
         },
         None => LoreEdit {
@@ -413,6 +414,7 @@ fn Form(before: Option<LoreEntry>, links: Vec<LoreLink>) -> impl IntoView {
             // What is about a planet or the like describes it, and does not have to happen.
             chronicle_at: links.is_empty().then(|| chronicle::latest(open)),
             holders: vec![],
+            pictures: vec![],
             links,
             seen_at: None,
         },
@@ -424,6 +426,7 @@ fn Form(before: Option<LoreEntry>, links: Vec<LoreLink>) -> impl IntoView {
     let links = RwSignal::new(start.links);
     let at = RwSignal::new(start.chronicle_at);
     let holders = RwSignal::new(start.holders);
+    let pictures = RwSignal::new(start.pictures);
     let relic = LoreKind::ALL
         .iter()
         .position(|kind| *kind == LoreKind::Relic);
@@ -456,6 +459,7 @@ fn Form(before: Option<LoreEntry>, links: Vec<LoreLink>) -> impl IntoView {
             links: links.get_untracked(),
             chronicle_at: at.get_untracked(),
             holders: holders.get_untracked(),
+            pictures: pictures.get_untracked(),
             seen_at: before.as_ref().map(|(_, seen_at)| *seen_at),
         };
         let done = async move {
