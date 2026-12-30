@@ -535,6 +535,13 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
         let wars = serde_json::Value::from_iter(wars).to_string();
         js_sys::JSON::parse(&wars).unwrap_or_default()
     };
+    // The star has the colour that it has in the galaxy.
+    let light_of = move |system: Address| {
+        let stars = stars.try_get_untracked().flatten()?;
+        let about = stars.describe(&system.to_string()).ok()?;
+        let heat = field(&about, "heat").as_f64()?;
+        Some(::galaxy::kind::colour(heat as f32))
+    };
     let drawn = StoredValue::new(None::<(Address, bool)>);
     let show = move || {
         let (Some(planets), Some(place), Some((system, map))) = (
@@ -551,6 +558,10 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
         let shown = planets
             .open(&place, &map, building || wants_calm())
             .and_then(|()| planets.set_insets(top, right, bottom, left))
+            .and_then(|()| match light_of(system) {
+                Some([red, green, blue]) => planets.set_star(red, green, blue),
+                None => Ok(()),
+            })
             .and_then(|()| planets.set_wars(&untrack(wars)))
             .and_then(|()| planets.select_planet(focus.get_untracked()));
         match shown {
