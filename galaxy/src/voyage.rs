@@ -35,6 +35,9 @@ const FRAME: Vec2 = Vec2::splat(44.0);
 const NAMES: f32 = 56.0;
 /// Seconds that the flight to such a view takes.
 pub const WIDE: f64 = 1.9;
+/// How quickly the view follows a wheel, which turns in steps. After a tenth of a second, it has
+/// done most of the way.
+const GLIDE: f64 = 18.0;
 
 /// The way between two views that looks equally fast all the time, at any scale.
 #[derive(Debug, Clone, Copy)]
@@ -121,6 +124,9 @@ pub struct Voyage {
     /// The star that the view stays with.
     star: Option<DVec3>,
     flight: Option<Flight>,
+    /// The rest of the way that the wheel asked for, as the logarithm of a factor, and the place on
+    /// the screen that stays where it is.
+    glide: Option<(f64, Vec2)>,
     changed: bool,
 }
 
@@ -196,6 +202,7 @@ impl Voyage {
             spinning: false,
             star: None,
             flight: None,
+            glide: None,
             changed: true,
         }
     }
@@ -205,7 +212,7 @@ impl Voyage {
     }
 
     pub fn is_flying(&self) -> bool {
-        self.flight.is_some()
+        self.flight.is_some() || self.glide.is_some()
     }
 
     /// Whether the view stays with a star.
@@ -275,6 +282,7 @@ impl Voyage {
     }
 
     fn fly(&mut self, to: View) {
+        self.glide = None;
         if self.calm {
             self.view = to;
         } else {
@@ -300,6 +308,7 @@ impl Voyage {
 
     /// Moves the view by hand.
     pub fn follow(&mut self, gesture: Gesture) {
+        self.glide = None;
         match gesture {
             Gesture::Move(from, to) => {
                 self.flight = None;
@@ -351,6 +360,19 @@ impl Voyage {
         self.changed = true;
     }
 
+    /// The same as [`Self::zoom`], but not all at once. More of it adds up.
+    pub fn glide(&mut self, factor: f64, place: Vec2) {
+        if self.calm {
+            return self.zoom(factor, place);
+        }
+        self.flight = None;
+        let left = self.glide.map_or(0.0, |(left, _)| left);
+        // Turning around counts at once.
+        let left = if left * factor.ln() < 0.0 { 0.0 } else { left };
+        self.glide = Some((left + factor.ln(), place));
+        self.changed = true;
+    }
+
     /// Far away, the view is about the disc and not about something above or below it.
     fn keep_inside(&mut self) {
         let height = 2600.0_f64.min(5.0e6 / self.view.distance);
@@ -372,6 +394,12 @@ impl Voyage {
 
     /// Moves everything on. Returns whether the picture is different from the last one.
     pub fn advance(&mut self, seconds: f64) -> bool {
+        if let Some((left, place)) = self.glide {
+            let rest = left * (-seconds * GLIDE).exp();
+            let rest = if rest.abs() < 1e-3 { 0.0 } else { rest };
+            self.zoom((left - rest).exp(), place);
+            self.glide = (rest != 0.0).then_some((rest, place));
+        }
         if let Some(flight) = &mut self.flight {
             let (view, arrived) = flight.advance(seconds);
             self.view = view;
@@ -425,6 +453,28 @@ mod tests {
 
     fn star() -> Address {
         nearest(&Shape::new(), DVec3::new(-20_000.0, 5.0, 9_000.0)).unwrap()
+    }
+
+    #[test]
+    fn a_wheel_glides_as_far_as_it_would_jump() {
+        let place = Vec2::new(100.0, 300.0);
+        let (mut glides, mut jumps) = (Voyage::new(SCREEN, false), Voyage::new(SCREEN, false));
+        for _ in 0..3 {
+            glides.glide(0.8, place);
+            jumps.zoom(0.8, place);
+        }
+        glides.advance(1.0 / 60.0);
+        assert!(glides.view.distance > jumps.view.distance * 1.2);
+        while glides.is_flying() {
+            glides.advance(1.0 / 60.0);
+        }
+        assert!((glides.view.distance / jumps.view.distance - 1.0).abs() < 1e-9);
+        let away = glides.view.focus.distance(jumps.view.focus);
+        assert!(away < jumps.view.distance * 1e-6, "{away}");
+        // A finger takes over at once.
+        glides.glide(0.8, place);
+        glides.follow(Gesture::Turn(Vec2::X));
+        assert!(!glides.is_flying());
     }
 
     #[test]

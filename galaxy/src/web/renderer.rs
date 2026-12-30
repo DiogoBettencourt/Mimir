@@ -23,6 +23,8 @@ use super::film::{APPROACH, Battle, Film};
 const FULL: &str = "The graphics chip is out of memory.";
 /// Numbers in a batch.
 const PARTS: i32 = (size_of::<Batch>() / 4) as i32;
+/// Rows of stars without a change that are sent along, because each call costs more than they do.
+const GAP: usize = 6;
 /// Points along each side of the noise that breaks up the haze.
 const NOISE: usize = 256;
 
@@ -210,7 +212,8 @@ impl Renderer {
         }
     }
 
-    /// Sends the stars that are new. Neighbouring rows go together.
+    /// Sends the stars that are new. Rows that are close together go in one call, with the few
+    /// between them.
     pub fn send(&self, pool: &mut Pool) {
         let gl = &self.gl;
         gl.active_texture(Gl::TEXTURE0);
@@ -221,8 +224,15 @@ impl Renderer {
                 row += 1;
                 continue;
             }
-            let rest = pool.changed[row..].iter();
-            let rows = rest.take_while(|changed| **changed).count();
+            let mut rows = 1;
+            for (step, changed) in pool.changed[row..].iter().enumerate() {
+                if step >= rows + GAP {
+                    break;
+                }
+                if *changed {
+                    rows = step + 1;
+                }
+            }
             let stars = &pool.stars[row * ROW * BLOCK..(row + rows) * ROW * BLOCK];
             // The browser reads straight from the memory of this program. Nothing else runs until
             // the call is over, so the memory cannot move.

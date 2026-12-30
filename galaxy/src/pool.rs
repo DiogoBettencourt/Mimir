@@ -8,7 +8,12 @@ use std::{
     hash::{BuildHasherDefault, Hasher},
 };
 
-use crate::{address::Cell, exact::mix, shape::Shape, stars::stars};
+use crate::{
+    address::Cell,
+    exact::mix,
+    shape::Shape,
+    stars::{Packed, stars},
+};
 
 /// Stars in a block.
 pub const BLOCK: usize = 64;
@@ -51,13 +56,19 @@ pub struct Pool {
     /// The block after each block of the same cube.
     next: Vec<u16>,
     free: Vec<u16>,
+    /// Which blocks are free, while looking for more of them.
+    loose: Vec<bool>,
     /// Used again for every cube, so that making one needs no new memory.
     made: Vec<[u32; 2]>,
     ages: Vec<u32>,
     /// Counts looks at the sky.
     now: u32,
+    /// Nothing more can be dropped during this look.
+    full: bool,
     /// Systems made since the start.
     pub total: u64,
+    /// How much work it was to make them, as [`stars`] counts it.
+    pub work: u64,
 }
 
 impl Pool {
@@ -69,11 +80,14 @@ impl Pool {
             changed: vec![true; blocks / ROW],
             entries: HashMap::default(),
             next: vec![NONE; blocks],
+            loose: vec![false; blocks],
             free: (0..blocks as u16).rev().collect(),
             made: Vec::with_capacity(4096),
             ages: Vec::new(),
             now: 0,
+            full: false,
             total: 0,
+            work: 0,
         }
     }
 
@@ -83,12 +97,18 @@ impl Pool {
 
     /// Bytes that it takes, without the few that the list of cubes needs.
     pub fn bytes(&self) -> usize {
-        size_of_val(&self.stars[..]) + self.next.len() * 4 + self.entries.capacity() * 24
+        size_of_val(&self.stars[..]) + self.next.len() * 5 + self.entries.capacity() * 24
     }
 
-    /// Starts a new look at the sky. Everything not seen since then can be replaced.
+    /// Starts a new look at the sky. Everything that the last one did not see can be replaced.
     pub fn begin(&mut self) {
         self.now += 1;
+        self.full = false;
+    }
+
+    /// How many cubes there is room for, with or without stars.
+    pub fn most_cubes(&self) -> usize {
+        self.next.len() * 2
     }
 
     /// The stars of a cube that are there already.
@@ -101,16 +121,19 @@ impl Pool {
 
     /// Makes the stars of a cube. Without enough room, there are none.
     pub fn make(&mut self, shape: &Shape, cell: Cell) -> Option<Entry> {
+        if self.full && (self.free.is_empty() || self.entries.len() >= self.most_cubes()) {
+            return None;
+        }
         self.made.clear();
         let made = &mut self.made;
-        stars(shape, cell, |_, star| made.push(star.0));
+        self.work += stars(shape, cell, |_, star| made.push(star.0));
         self.total += self.made.len() as u64;
         let blocks = self.made.len().div_ceil(BLOCK);
-        if self.free.len() < blocks || self.entries.len() > self.next.len() * 2 {
+        if !self.has_room(blocks) {
             self.forget(blocks);
-        }
-        if self.free.len() < blocks {
-            return None;
+            if !self.has_room(blocks) {
+                return None;
+            }
         }
         let mut first = NONE;
         // From the last block to the first, so that each knows the one after it.
@@ -136,6 +159,18 @@ impl Pool {
         Some(entry)
     }
 
+    /// The stars of a cube, if it is there. This does not count as seeing it.
+    pub fn stars_of(&self, cell: Cell) -> impl Iterator<Item = Packed> {
+        let entry = self.entries.get(&cell.key()).copied();
+        let blocks = entry.into_iter().flat_map(|entry| self.blocks(entry));
+        let all = blocks.flat_map(|block| {
+            let start = usize::from(block) * BLOCK;
+            &self.stars[start..start + BLOCK]
+        });
+        all.map(|star| Packed(*star))
+            .filter(|star| star.light() > 0)
+    }
+
     /// The blocks of a cube.
     pub fn blocks(&self, entry: Entry) -> impl Iterator<Item = u16> {
         let follow = |block: u16| (block != NONE).then_some(block);
@@ -144,30 +179,47 @@ impl Pool {
         })
     }
 
-    /// Frees room by dropping the older half of all cubes that are out of view.
+    fn has_room(&self, blocks: usize) -> bool {
+        self.free.len() >= blocks && self.entries.len() < self.most_cubes()
+    }
+
+    /// Frees room by dropping the older half of all cubes that are out of view, until there is
+    /// enough. This goes through all cubes, so once nothing is left to drop, it does not try again
+    /// before the next look.
     fn forget(&mut self, needed: usize) {
-        while self.free.len() < needed || self.entries.len() > self.next.len() {
+        while !self.full && !self.has_room(needed) {
             let now = self.now;
             self.ages.clear();
             let ages = self.entries.values().map(|entry| now - entry.last_seen);
-            self.ages.extend(ages.filter(|age| *age > 0));
+            // What the last look saw is probably still in view, and this one has only not come to
+            // it yet.
+            self.ages.extend(ages.filter(|age| *age > 1));
             if self.ages.is_empty() {
-                return;
+                self.full = true;
+                break;
             }
             let middle = self.ages.len() / 2;
             let (_, &mut limit, _) = self.ages.select_nth_unstable(middle);
-            let (next, free) = (&self.next, &mut self.free);
+            self.loose.fill(false);
+            for block in self.free.drain(..) {
+                self.loose[usize::from(block)] = true;
+            }
+            let (next, loose) = (&self.next, &mut self.loose);
             self.entries.retain(|_, entry| {
                 let keep = now - entry.last_seen < limit;
                 if !keep {
                     let mut block = entry.first;
                     while block != NONE {
-                        free.push(block);
+                        loose[usize::from(block)] = true;
                         block = next[usize::from(block)];
                     }
                 }
                 keep
             });
+            // New cubes then fill neighbouring rows, which go to the graphics chip together.
+            let blocks = (0..self.loose.len() as u16).rev();
+            let loose = blocks.filter(|block| self.loose[usize::from(*block)]);
+            self.free.extend(loose);
         }
     }
 
@@ -194,7 +246,12 @@ mod tests {
                 let cell = cell(look, z);
                 let entry = match pool.known(cell) {
                     Some(entry) => entry,
-                    None => pool.make(&shape, cell).expect("there is room for three"),
+                    None => pool.make(&shape, cell).unwrap_or_else(|| {
+                        // What the last look saw goes in the next one.
+                        pool.begin();
+                        used.clear();
+                        pool.make(&shape, cell).expect("there is room for three")
+                    }),
                 };
                 let blocks: Vec<_> = pool.blocks(entry).collect();
                 assert_eq!(blocks.len(), (entry.count as usize).div_ceil(BLOCK));

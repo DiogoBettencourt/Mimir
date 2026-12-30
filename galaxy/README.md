@@ -12,7 +12,9 @@ Mimir's galaxy, written in Rust and compiled to WebAssembly: about 400 billion s
 
 **The number of stars in view is fixed, and the distance follows.** After each frame, stars become visible from a little further away or a little closer, until there are as many as the device should draw. A star fades in from nothing at that distance, so none ever pops up.
 
-**A star is eight bytes**, on the processor and on the graphics chip: its place in its cube, how bright it is, and its kind. They live in a pool that never grows, and the cubes that were out of view the longest make room for new ones. The chip fetches the stars from one texture, so everything is drawn with a single call.
+**A star is eight bytes**, on the processor and on the graphics chip: its place in its cube, how bright it is, and its kind. They live in a pool that never grows, and the cubes that were out of view the longest make room for new ones. Making room means going through the whole pool, so once nothing is left to drop, it does not try again before the next frame. The chip fetches the stars from one texture, so everything is drawn with a single call.
+
+**A fast flight does not wait for stars.** A frame only puts a fixed amount of work into new ones, the brightest first, and the others follow in the next frames. A rough count of those that are missing already tells how far the view should reach, so hardly any are made for nothing.
 
 **Places are exact everywhere.** The eye is kept in 64-bit numbers, and the chip only gets differences to it. Near a star on the far side, the view is as steady as in the middle.
 
@@ -101,8 +103,9 @@ Measured on 29 December 2026 on a cloud machine with 4 virtual processors and **
 | --- | --- |
 | Star systems, counted one by one | 400,285,529,423, in 14.1 billion cubes that have room for stars. Counting took 6 minutes on 4 threads |
 | Making stars, on one thread | 370 to 420 million a second in the four smallest sizes of cube, which hold all but 0.03% of the systems. 1 to 46 million a second in the others, where each star is checked against the map |
-| Finding what is in view, while falling from the whole galaxy to one star in 5 seconds | 0.55 ms a frame with 250,000 stars, 0.25 ms with the 90,000 that phones get. Half of the frames take less than 0.25 ms. A few take up to 7 ms, when many cubes are new |
-| Choosing the stars that get a name, three times a second | Took more than half of the processor time on a phone, because it made every star in view again. Leaving out cubes that are too far away brought the time of all code in a frame from 7.4 ms to 3.4 ms, on a processor slowed down four times |
+| Finding what is in view, while falling from the whole galaxy to one star in 5 seconds | 0.55 ms a frame with 250,000 stars, 0.25 ms with the 90,000 that phones get. Half of the frames take less than 0.25 ms. A few take longer, when many cubes are new |
+| The slowest frame while moving fast, all code in a browser at 1920 × 1080 | About 8 ms on flights between stars, 5 ms with a wheel, 17 ms while dragging. Before 30 December 2026, it was 133, 13 and 83 ms, because a full pool was searched again for every new cube. The target is 16 ms. The example `rush` measures the largest part of it |
+| Choosing the stars that get a name, three times a second | 0.1 to 0.3 ms. It looks through the pool, and leaves out cubes that are too far away. When it still made the stars again, it could take over 50 ms in a browser |
 | Systems made during that fall | 4.2 million, or 0.001% of the galaxy |
 | Drawn at once | About 250,000 stars on a computer and 90,000 on a phone, in one call |
 | Memory for the stars | 7 MB on a computer and 2.2 MB on a phone, and as much again on the graphics chip. It does not grow |
@@ -113,7 +116,7 @@ Measured on 29 December 2026 on a cloud machine with 4 virtual processors and **
 | Going back to an earlier game in the replay | 0.4 µs in a campaign with 20 games, 3 µs with 200 and 12 µs with 2,000. Counting such a campaign again takes 0.1, 0.5 and 2.7 ms |
 | Playing the replay, 24 games in 6 systems | 3.9 ms for all code in a frame, on a processor slowed down four times and with the stars of a phone. A flight to one star took 10 ms there. With those of a computer and at full speed, 2.2 and 3.5 ms. This leaves out what the graphics card does |
 | Start | 50 ms for the map of the galaxy |
-| Download | 415 kB, or 174 kB compressed with gzip |
+| Download | 417 kB, or 174 kB compressed with gzip |
 
 ## Build
 
@@ -135,6 +138,7 @@ Then serve the `galaxy/` folder with any static file server.
 cargo test -p galaxy
 cargo run -p galaxy --release --example speed      # making stars
 cargo run -p galaxy --release --example zoom       # finding what is in view, frame by frame
+cargo run -p galaxy --release --example rush       # the slowest frames while moving fast
 cargo run -p galaxy --release --example search     # finding systems
 cargo run -p galaxy --release --example names      # making names, and finding systems by them
 cargo run -p galaxy --release --example campaign   # playing campaigns with the rules

@@ -18,7 +18,10 @@ fn main() {
         size: Vec2::new(1920.0, 1080.0),
         covered: [0.0; 4],
     };
-    for (name, budget, blocks) in [("computer", 250_000, 12_288), ("phone", 90_000, 4096)] {
+    for (name, budget, blocks, allowance) in [
+        ("computer", 250_000, 12_288, 250_000),
+        ("phone", 90_000, 4096, 100_000),
+    ] {
         let mut pool = Pool::new(blocks);
         let mut sight = Sight::new(budget);
         let mut distance = 120_000.0;
@@ -40,7 +43,7 @@ fn main() {
                 };
                 let started = Instant::now();
                 let camera = Camera::new(&view, screen);
-                let (cost, _) = sight.look(&camera, &shape, &mut pool, 150_000);
+                let (cost, _) = sight.look(&camera, &shape, &mut pool, allowance);
                 let time = started.elapsed().as_secs_f64() * 1e3;
                 slowest = slowest.max(time);
                 times.push(time);
