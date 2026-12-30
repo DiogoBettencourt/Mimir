@@ -6,26 +6,49 @@ void main() {
     vec3 p = facing(face, gl_FragCoord.xy / size * 2. - 1.);
     float cover = 0.;
     if (clouds.x > 0.) {
+        // Weather: air that turns around itself at every size, storms, and calm dry belts.
         vec3 q = p;
-        for (int i = 0; i < 7; i++) {
+        for (int i = 0; i < 9; i++) {
             vec3 r = rand3(ivec3(i, int(seed * 10.), 5)) * 2. - 1.;
-            r.y = (r.y < 0. ? -1. : 1.) * (.25 + .4 * abs(r.y));
+            r.y = (r.y < 0. ? -1. : 1.) * (.3 + .42 * abs(r.y));
             vec3 a = normalize(r);
-            float d = length(q - a),
-                  s = (2.3 * exp(-d * d * 42.) + .5 * exp(-d * d * 8.)) * (a.y > 0. ? 1. : -1.),
+            float d = length(q - a), z = .5 + rand3(ivec3(i, 9, int(seed))).x,
+                  s = (3.4 * exp(-d * d * 110. / z) + 1.1 * exp(-d * d * 22. / z)) *
+                      (a.y > 0. ? 1. : -1.),
                   k = cos(s), m = sin(s);
             q = q * k + cross(a, q) * m + a * dot(a, q) * (1. - k);
         }
-        vec3 s = vec3(q.x, q.y * 1.75, q.z) * 1.65 + seed * 1.7;
-        vec3 w = vec3(fbm(s, 4), fbm(s + 11., 4), fbm(s + 23., 4));
-        float big = fbm(s * .8 + 4., 3), n = fbm(s * 1.7 + w * .95, 9) + big * .5,
-              wisps = fbm(p * 13. + w * 3. + seed, 7) +
-                      .6 * fbm(vec3(q.x * 5., q.y * 10., q.z * 5.) + w * 2. + seed, 6);
-        float belt = .09 * cos(p.y * 9.) - .05;
-        n += belt + wisps * .24;
-        float e = .5 - clouds.x;
-        cover = smoothstep(e - .02, e + clouds.y, n);
-        cover = pow(cover, 1.35) * .97;
+        float f = 2.1;
+        for (int i = 0; i < 7; i++) {
+            vec3 g = noised(q * f + seed * 1.3 + float(i)).yzw;
+            q = normalize(q + cross(q, g) * .105 / f * (1. + .5 * float(i & 1)));
+            f *= 1.55;
+        }
+        float lat = abs(p.y), belt = .15 * exp(-p.y * p.y * 90.) +
+                                     .17 * exp(-pow(lat - .66, 2.) * 16.) -
+                                     .15 * exp(-pow(lat - .32, 2.) * 34.);
+        vec3 s = vec3(q.x, q.y * 1.7, q.z) * 2.1 + seed * 1.7;
+        float big = fbm(s, 10), small = fbm(s * 5.3 + 11., 7),
+              fibre = fbm(vec3(q.x * 3., q.y * 19., q.z * 3.) + seed, 7);
+        float e = .43 - clouds.x * .78, n = big + belt + small * .36;
+        float deep = smoothstep(e, e + .46, n);
+        float thin = smoothstep(e - .16, e + .25, big + belt + fibre * .5) * .2 *
+                     smoothstep(-.1, .35, fibre + .1);
+        // Fields of small clouds over the sea and warm land.
+        vec3 puff = p * 104. + small * 3.;
+        ivec3 c = ivec3(floor(puff));
+        float gap = 9.;
+        for (int x = -1; x < 2; x++)
+            for (int y = -1; y < 2; y++)
+                for (int z = -1; z < 2; z++) {
+                    ivec3 other = c + ivec3(x, y, z);
+                    gap = min(gap, length(puff - vec3(other) - rand3(other)));
+                }
+        float field =
+            smoothstep(.02, .3, fbm(q * 2.7 + seed + 90., 5) + clouds.x * .3 - .1) * (1. - lat);
+        float puffs =
+            smoothstep(.5, .12, gap + small * .5) * field * .30 * smoothstep(-.25, .3, small);
+        cover = clamp(deep + (thin + puffs) * (1. - deep), 0., 1.) * smoothstep(0., .1, clouds.x);
     }
     float glow = 0.;
     if (lit.y > 0.) {

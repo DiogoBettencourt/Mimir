@@ -23,7 +23,8 @@ void main() {
     vec3 p = facing(face, (gl_FragCoord.xy - 1.) / size * 2. - 1.), q = p * land.x + seed;
     vec3 w = vec3(fbm(q, 4), fbm(q + 17.3, 4), fbm(q + 31.7, 4));
     float base = fbm(q + w * land.y, 9), high = smoothstep(land.z - .02, land.z + .3, base),
-          h = base + land.w * (ridges(q * 1.8 + w * .7 + 5., 8) - .4) * high * .9;
+          h = base + land.w * (worn(q * 2.3 + w * .3 + 5., 12) - .28) * high * 1.6 +
+              .05 * (worn(q * 6. + 9., 9) - .3);
     if (marks.x > 0.)
         h += marks.x * (craters(p, 2.6) * .8 + craters(p, 6.) * .75 + craters(p, 14.) * .5 +
                         craters(p, 31.) * .3);

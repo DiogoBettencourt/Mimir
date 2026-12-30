@@ -12,6 +12,9 @@ use crate::{
 /// The time at which the map starts, in seconds. A calm map stays there.
 pub const START: f32 = 40.0;
 
+/// The light of a star like the sun, for a page that does not say which star it is.
+const SUNLIGHT: Vec3 = Vec3::new(1.0, 0.84, 0.78);
+
 /// Planets react to a tap this far from their middle, in CSS pixels, and this far from their edge.
 const TOUCH_RADIUS: f32 = 24.0;
 const TOUCH_EDGE: f32 = 6.0;
@@ -36,6 +39,8 @@ const SPIN_SPEED: f32 = 0.5;
 
 pub struct Map {
     pub bodies: Vec<Body>,
+    /// The colour of the light of the star.
+    pub star: Vec3,
     /// Jumps instead of flying, and nothing moves by itself.
     pub calm: bool,
     /// Turns the view steadily.
@@ -68,6 +73,7 @@ impl Map {
         let view = overview(&bodies, &screen);
         Self {
             bodies,
+            star: SUNLIGHT,
             calm,
             spinning: false,
             time: START,

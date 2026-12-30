@@ -10,7 +10,7 @@ mod renderer;
 
 use std::cell::RefCell;
 
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use js_sys::{Array, Object, Reflect};
 use wasm_bindgen::prelude::*;
 use web_sys::{Element, HtmlCanvasElement, HtmlElement, PointerEvent, WheelEvent, Window};
@@ -222,6 +222,16 @@ pub fn set_wars(wars: &Array) -> Result<(), JsValue> {
     Ok(())
 }
 
+/// Sets the light of the star as red, green and blue, of which the strongest is 1. Until then, it is
+/// a star like the sun.
+#[wasm_bindgen(js_name = setStar)]
+pub fn set_star(red: f32, green: f32, blue: f32) {
+    with_app(|app| {
+        app.map.star = Vec3::new(red, green, blue);
+        app.map.touch();
+    });
+}
+
 /// Flies to a planet by its place in the list. Without a number, shows the whole system.
 #[wasm_bindgen(js_name = selectPlanet)]
 pub fn select_planet(index: Option<usize>) {
@@ -295,7 +305,7 @@ impl App {
 
     fn start_drawing(&mut self) -> Result<(), String> {
         let gl = gl::context(&self.canvas)?;
-        self.renderer = Some(Renderer::new(gl)?);
+        self.renderer = Some(Renderer::new(gl, self.is_phone())?);
         self.drawn = false;
         self.fine = false;
         Ok(())
@@ -350,15 +360,21 @@ impl App {
         if !renderer.is_ready()? {
             return Ok(());
         }
+        // A selected planet appears at once, and the others as soon as they are painted.
         let total = self.map.bodies.len();
-        if !self.drawn && total > 0 {
-            let done = renderer.paint_coarse(&self.map, if phone { 128 } else { 256 });
-            self.events.push(Event::Loading { done, total });
-            if done < total {
-                return Ok(());
+        if renderer.painted() < total {
+            renderer.paint_coarse(&self.map, if phone { 128 } else { 256 });
+            let done = renderer.painted();
+            if self.drawn {
+                self.map.touch();
+            } else {
+                self.events.push(Event::Loading { done, total });
+                let selected = self.map.selection();
+                if done < total && !selected.is_some_and(|planet| renderer.is_painted(planet)) {
+                    return Ok(());
+                }
             }
-        }
-        if self.drawn && !self.fine && now - self.painted >= PAINT_PAUSE {
+        } else if self.drawn && !self.fine && now - self.painted >= PAINT_PAUSE {
             self.painted = now;
             self.fine = renderer.paint_fine(&self.map, if phone { 512 } else { 1024 });
             if self.fine {
@@ -367,6 +383,9 @@ impl App {
                     self.events.push(Event::Complete);
                 }
             }
+        }
+        if self.drawn && renderer.brings_fleets()? {
+            self.map.touch();
         }
         if self.drawn && !(changed && self.is_visible()) {
             return Ok(());

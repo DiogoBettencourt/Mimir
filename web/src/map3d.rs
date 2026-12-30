@@ -44,6 +44,8 @@ extern "C" {
     ) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch, js_name = setWars)]
     pub fn set_wars(this: &Map3d, wars: &JsValue) -> Result<(), JsValue>;
+    #[wasm_bindgen(method, catch, js_name = setStar)]
+    pub fn set_star(this: &Map3d, red: f32, green: f32, blue: f32) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch, js_name = selectPlanet)]
     pub fn select_planet(this: &Map3d, index: Option<usize>) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch, js_name = startAt)]
