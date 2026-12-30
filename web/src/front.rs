@@ -19,14 +19,14 @@ use leptos::ev::Custom;
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use shared::{Campaign, CampaignDetails, Planet, PlanetKind, User};
+use shared::{Campaign, CampaignDetails, Planet, PlanetKind, Ships, User};
 use wasm_bindgen::{JsCast, JsValue};
 
-/// A planet, and the colours of the two sides that fight over it.
+/// A planet, and the colours and ships of the two sides that fight over it.
 #[derive(Clone)]
 pub struct Contested {
     planet: Planet,
-    sides: Option<[&'static str; 2]>,
+    sides: Option<[(&'static str, Ships); 2]>,
     /// The light of its star, if that is not like the sun.
     star: Option<[f32; 3]>,
 }
@@ -44,7 +44,7 @@ pub fn unknown() -> Contested {
     };
     Contested {
         planet,
-        sides: Some(["#ffc04d", "#ff4f6d"]),
+        sides: Some(["#ffc04d", "#ff4f6d"].map(|colour| (colour, Ships::default()))),
         star: None,
     }
 }
@@ -108,8 +108,9 @@ pub fn Backdrop(
         .collect();
     let stars = StoredValue::new(stars);
     let wars = planets.iter().enumerate().filter_map(|(index, one)| {
-        let colours = one.sides?;
-        Some(serde_json::json!({ "planet": index, "colours": colours }))
+        let sides = one.sides?;
+        let (colours, ships) = (sides.map(|side| side.0), sides.map(|side| side.1));
+        Some(serde_json::json!({ "planet": index, "colours": colours, "ships": ships }))
     });
     let wars = serde_json::Value::from_iter(wars).to_string();
     let wars = js_sys::JSON::parse(&wars).unwrap_or_default();
@@ -254,23 +255,23 @@ fn front(campaign: Campaign, known: Option<(CampaignDetails, War)>, me: &str) ->
     let Some((details, war)) = known else {
         return front;
     };
-    let team = |id: &str| {
-        let team = details.teams.iter().find(|team| team.id == id);
-        team.map(|team| team.name.as_str()).unwrap_or_default()
-    };
+    let find = |id: &str| details.teams.iter().find(|team| team.id == id);
+    let team = |id: &str| find(id).map(|team| team.name.as_str()).unwrap_or_default();
+    let ships = |id: &str| find(id).map(|team| team.ships).unwrap_or_default();
     let mine = details.next_games.iter().find(|game| game.has_player(me));
     let next = mine.or(details.next_games.first());
     let latest = details.battles.iter().find(|battle| battle.is_confirmed());
-    let colours = |one: &str, other: &str| {
-        Some([one, other].map(|player| galaxy::colour_in(&details, player)))
-    };
     let (place, sides) = if let Some(game) = next {
         front.order = if mine.is_some() { 0 } else { 1 };
         let [one, other] = [&game.team_a_id, &game.team_b_id].map(|id| team(id));
         front.title = format!("{one} against {other}");
         front.about = Some("Next game".to_owned());
-        let sides = colours(&game.player_a_id, &game.player_b_id);
-        (game.place.parse().ok(), sides)
+        let sides = [
+            (&game.player_a_id, &game.team_a_id),
+            (&game.player_b_id, &game.team_b_id),
+        ];
+        let sides = sides.map(|(player, team)| (galaxy::colour_in(&details, player), ships(team)));
+        (game.place.parse().ok(), Some(sides))
     } else if let Some(battle) = latest {
         front.order = 2;
         let [one, other] = [&battle.team_a_id, &battle.team_b_id].map(|id| team(id));

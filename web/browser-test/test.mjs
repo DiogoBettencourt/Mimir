@@ -148,7 +148,7 @@ const TEAM = {
   kind: "Lamp keepers", ktdash: "https://ktdash.app/rosters/abc", story: "They keep the lamps.", ships: "sail", created_at: 1_798_000_000,
 };
 const RIVALS = {
-  ...TEAM, id: "rust", faction_id: factionId("Rust Synod"), owner_id: "other", name: "Ninth Cog", kind: "", ktdash: null, story: "",
+  ...TEAM, id: "rust", faction_id: factionId("Rust Synod"), owner_id: "other", name: "Ninth Cog", kind: "", ktdash: null, story: "", ships: "scrap",
 };
 const VESNA = {
   id: "vesna", campaign_id: "war", team_id: "lamps", name: "Vesna", nickname: "", role: "Sniper", story: "", created_at: 1_798_000_000,
@@ -345,6 +345,8 @@ test("the first page leads with the next game, on its planet", async () => {
   await backdrop();
   assert.equal(await page.title(), "Campaigns · Mimir");
   await inspect("first-page");
+  // Both sides have the ships of their kill teams.
+  assert.match(await page.locator(".backdrop img").getAttribute("data-planet"), /Scrap.*Sail/);
 
   const other = page.getByRole("button", { name: /^Ice war/ });
   assert.match(await other.textContent(), /Latest game, at Firstlight II in Firstlight/);
