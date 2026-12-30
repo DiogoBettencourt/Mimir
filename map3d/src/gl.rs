@@ -8,6 +8,8 @@ use web_sys::{
     WebGlProgram, WebGlShader, WebGlTexture, WebGlUniformLocation, WebGlVertexArrayObject,
 };
 
+use crate::grit;
+
 /// From the extension KHR_parallel_shader_compile.
 const COMPLETION_STATUS: u32 = 0x91B1;
 /// Comes before every shader.
@@ -179,6 +181,33 @@ impl Shape {
         gl.draw_arrays(mode, 0, self.count);
         gl.bind_vertex_array(None);
     }
+}
+
+/// The cube of noise from grit.rs, with its smaller copies.
+pub fn noise(gl: &Gl) -> Option<WebGlTexture> {
+    let texture = gl.create_texture()?;
+    gl.bind_texture(Gl::TEXTURE_3D, Some(&texture));
+    let size = grit::SIZE as i32;
+    let levels = size.ilog2() as i32 + 1;
+    gl.tex_storage_3d(Gl::TEXTURE_3D, levels, Gl::RGBA8, size, size, size);
+    gl.tex_sub_image_3d_with_opt_u8_array(
+        Gl::TEXTURE_3D,
+        0,
+        0,
+        0,
+        0,
+        size,
+        size,
+        size,
+        Gl::RGBA,
+        Gl::UNSIGNED_BYTE,
+        Some(&grit::pixels()),
+    )
+    .ok()?;
+    gl.generate_mipmap(Gl::TEXTURE_3D);
+    let filter = Gl::LINEAR_MIPMAP_LINEAR as i32;
+    gl.tex_parameteri(Gl::TEXTURE_3D, Gl::TEXTURE_MIN_FILTER, filter);
+    Some(texture)
 }
 
 /// An empty cube map with room for its smaller copies. `size` is the width of a side.

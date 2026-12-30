@@ -7,21 +7,24 @@ use super::paint::{Painter, Painting, Skin, finish_all};
 use crate::{
     camera::Camera,
     fleet::{Bombardment, Hit, Ship},
-    gl::{Program, Shape, Value},
+    gl::{Program, Shape, Value, noise},
     hull::ship as hull,
     look::{Ring, light},
     map::Map,
-    scene::{SUN, rim, stars},
+    scene::{SUN, stars},
 };
 
 const NOISE: &str = include_str!("../shaders/noise.glsl");
 const VIEW: &str = include_str!("../shaders/view.glsl");
 const TONE: &str = include_str!("../shaders/tone.glsl");
 const BALL: &str = include_str!("../shaders/ball.vert");
+/// Phones leave out what is hard to see on them.
+const LIGHT: &str = "#define LIGHT 1\n";
+const FULL: &str = "#define LIGHT 0\n";
 
 /// Ships that take up fewer CSS pixels than this leave out the finest parts.
 const SIMPLE_SHIP: f32 = 70.0;
-/// Steps along each orbit and the dial.
+/// Steps along each orbit.
 const CIRCLE: u16 = 240;
 const ENGINE: Vec3 = Vec3::new(1.0, 0.55, 0.26);
 /// How many planets keep their fine textures.
@@ -41,7 +44,6 @@ pub struct Renderer {
     sky_program: Program,
     star_program: Program,
     orbit_program: Program,
-    dial_program: Program,
     sun_program: Program,
     planet_program: Program,
     ship_program: Program,
@@ -53,6 +55,9 @@ pub struct Renderer {
     great_ship: Shape,
     small_ship: Shape,
     sky: Option<WebGlTexture>,
+    /// Detail finer than the textures of the planets.
+    noise: Option<WebGlTexture>,
+    phone: bool,
     /// Coarse textures of each planet, once it is painted.
     skins: Vec<Option<Skin>>,
     /// Fine textures of the planets seen last, the newest at the end.
@@ -62,7 +67,7 @@ pub struct Renderer {
 
 impl Renderer {
     /// Starts compiling the shaders and uploads the shapes.
-    pub fn new(gl: Gl) -> Result<Self, String> {
+    pub fn new(gl: Gl, phone: bool) -> Result<Self, String> {
         let program = |vertex: &[&str], fragment: &[&str]| Program::start(&gl, vertex, fragment);
         let circle: Vec<f32> = (0..=CIRCLE)
             .flat_map(|step| {
@@ -86,14 +91,14 @@ impl Renderer {
                 &[VIEW, include_str!("../shaders/orbit.vert")],
                 &[include_str!("../shaders/orbit.frag")],
             )?,
-            dial_program: program(
-                &[VIEW, include_str!("../shaders/dial.vert")],
-                &[include_str!("../shaders/dial.frag")],
-            )?,
             sun_program: program(&[VIEW, BALL], &[TONE, include_str!("../shaders/sun.frag")])?,
             planet_program: program(
                 &[VIEW, BALL],
-                &[TONE, include_str!("../shaders/planet.frag")],
+                &[
+                    if phone { LIGHT } else { FULL },
+                    TONE,
+                    include_str!("../shaders/planet.frag"),
+                ],
             )?,
             ship_program: program(
                 &[VIEW, include_str!("../shaders/ship.vert")],
@@ -113,6 +118,8 @@ impl Renderer {
             great_ship: ship(true)?,
             small_ship: ship(false)?,
             sky: None,
+            noise: noise(&gl),
+            phone,
             skins: Vec::new(),
             fine: Vec::new(),
             painting: None,
@@ -125,18 +132,17 @@ impl Renderer {
         if self.ready {
             return Ok(true);
         }
-        let [height, surface, veil, rift] = self.painter.programs();
+        let [height, surface, veil, milky] = self.painter.programs();
         self.ready = finish_all(
             &self.gl,
             &mut [
                 height,
                 surface,
                 veil,
-                rift,
+                milky,
                 &mut self.sky_program,
                 &mut self.star_program,
                 &mut self.orbit_program,
-                &mut self.dial_program,
                 &mut self.sun_program,
                 &mut self.planet_program,
                 &mut self.ship_program,
@@ -146,7 +152,7 @@ impl Renderer {
             ],
         )?;
         if self.ready {
-            self.sky = self.painter.sky(&self.gl);
+            self.sky = self.painter.sky(&self.gl, self.phone);
         }
         Ok(self.ready)
     }
@@ -218,6 +224,7 @@ impl Renderer {
             ("css_pixel", Value::One(width as f32 / screen.x)),
             // The size of a pixel of the canvas, one unit away from the eye.
             ("pixel", Value::One(2.0 / (camera.lens[1] * height as f32))),
+            ("star", Value::Three(map.star)),
         ];
         let choose = |program: &Program| {
             program.choose(gl);
@@ -229,6 +236,8 @@ impl Renderer {
         gl.viewport(0, 0, width as i32, height as i32);
         gl.disable(Gl::BLEND);
         gl.disable(Gl::DEPTH_TEST);
+        gl.active_texture(Gl::TEXTURE3);
+        gl.bind_texture(Gl::TEXTURE_3D, self.noise.as_ref());
         gl.active_texture(Gl::TEXTURE0);
         choose(&self.sky_program);
         self.sky_program.set(gl, &[("milky", Value::Whole(0))]);
@@ -240,11 +249,6 @@ impl Renderer {
         choose(&self.star_program);
         self.stars.draw(gl, Gl::POINTS);
         if far > 0.0 {
-            choose(&self.dial_program);
-            let rim = rim(&map.bodies);
-            let values = [("fade", Value::One(far)), ("rim", Value::One(rim))];
-            self.dial_program.set(gl, &values);
-            self.circle.draw(gl, Gl::TRIANGLE_STRIP);
             choose(&self.orbit_program);
             for (index, body) in map.bodies.iter().enumerate() {
                 let next = if map.next() == Some(index) { 1.0 } else { 0.0 };
@@ -284,7 +288,7 @@ impl Renderer {
             match thing {
                 Thing::Sun => {
                     if camera.depth(Vec3::ZERO) > 0.0 && *away > SUN * 1.05 {
-                        let reach = (SUN * 9.0).min(away * 1.4);
+                        let reach = (SUN * 14.0).min(away * 1.4);
                         choose(&self.sun_program);
                         self.sun_program.set(
                             gl,
@@ -377,6 +381,7 @@ impl Renderer {
                 ("skin", Value::Whole(0)),
                 ("bump", Value::Whole(1)),
                 ("veil", Value::Whole(2)),
+                ("grit", Value::Whole(3)),
             ],
         );
         true

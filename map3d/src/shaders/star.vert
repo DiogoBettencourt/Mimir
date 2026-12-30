@@ -5,6 +5,6 @@ out vec3 c;
 void main() {
     gl_Position = put(eye + star.xyz);
     float b = star.w;
-    gl_PointSize = css_pixel * (1.7 + 3.4 * b);
-    c = tint * (.34 + 1.5 * b);
+    c = mix(vec3(1.), pow(tint, vec3(1.6)), .8) * (.34 + 1.7 * b);
+    gl_PointSize = css_pixel * (1.15 + 3.4 * b * b);
 }

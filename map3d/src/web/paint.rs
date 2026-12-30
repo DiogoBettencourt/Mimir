@@ -15,8 +15,8 @@ const WORLD: &str = include_str!("../shaders/world.glsl");
 const HEIGHT: &str = include_str!("../shaders/height.glsl");
 const CITY: &str = include_str!("../shaders/city.glsl");
 
-/// Width of a side of the sky.
-const SKY: i32 = 512;
+/// Width of a side of the sky, on a computer and on a phone.
+const SKY: [i32; 2] = [1024, 512];
 
 /// What the graphics chip knows about a planet.
 pub struct Skin {
@@ -53,7 +53,7 @@ pub struct Painter {
     height: Program,
     surface: Program,
     veil: Program,
-    rift: Program,
+    milky: Program,
     frame: WebGlFramebuffer,
 }
 
@@ -88,7 +88,7 @@ impl Painter {
                 CITY,
                 include_str!("../shaders/veil.frag"),
             ])?,
-            rift: start(&[NOISE, include_str!("../shaders/rift.frag")])?,
+            milky: start(&[NOISE, include_str!("../shaders/milky.frag")])?,
             frame: gl
                 .create_framebuffer()
                 .ok_or("The graphics chip is not available.")?,
@@ -100,24 +100,25 @@ impl Painter {
             &mut self.height,
             &mut self.surface,
             &mut self.veil,
-            &mut self.rift,
+            &mut self.milky,
         ]
     }
 
-    /// The sky with the rift.
-    pub fn sky(&self, gl: &Gl) -> Option<WebGlTexture> {
-        let sky = cube(gl, SKY)?;
+    /// The sky with the band of the galaxy.
+    pub fn sky(&self, gl: &Gl, phone: bool) -> Option<WebGlTexture> {
+        let size = SKY[usize::from(phone)];
+        let sky = cube(gl, size)?;
         gl.disable(Gl::BLEND);
         gl.bind_framebuffer(Gl::FRAMEBUFFER, Some(&self.frame));
-        gl.viewport(0, 0, SKY, SKY);
-        self.rift.choose(gl);
+        gl.viewport(0, 0, size, size);
+        self.milky.choose(gl);
         for side in 0..6 {
             paint_side(gl, [Some(&sky), None], side);
             let values = [
                 ("face", Value::Whole(side as i32)),
-                ("size", Value::One(SKY as f32)),
+                ("size", Value::One(size as f32)),
             ];
-            self.rift.set(gl, &values);
+            self.milky.set(gl, &values);
             gl.draw_arrays(Gl::TRIANGLES, 0, 3);
         }
         gl.bind_framebuffer(Gl::FRAMEBUFFER, None);

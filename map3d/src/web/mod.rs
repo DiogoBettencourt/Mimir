@@ -10,7 +10,7 @@ mod renderer;
 
 use std::cell::RefCell;
 
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use js_sys::{Array, Object, Reflect};
 use wasm_bindgen::prelude::*;
 use web_sys::{Element, HtmlCanvasElement, HtmlElement, PointerEvent, WheelEvent, Window};
@@ -222,6 +222,16 @@ pub fn set_wars(wars: &Array) -> Result<(), JsValue> {
     Ok(())
 }
 
+/// Sets the light of the star as red, green and blue, of which the strongest is 1. Until then, it is
+/// a star like the sun.
+#[wasm_bindgen(js_name = setStar)]
+pub fn set_star(red: f32, green: f32, blue: f32) {
+    with_app(|app| {
+        app.map.star = Vec3::new(red, green, blue);
+        app.map.touch();
+    });
+}
+
 /// Flies to a planet by its place in the list. Without a number, shows the whole system.
 #[wasm_bindgen(js_name = selectPlanet)]
 pub fn select_planet(index: Option<usize>) {
@@ -287,7 +297,7 @@ impl App {
 
     fn start_drawing(&mut self) -> Result<(), String> {
         let gl = gl::context(&self.canvas)?;
-        self.renderer = Some(Renderer::new(gl)?);
+        self.renderer = Some(Renderer::new(gl, self.is_phone())?);
         self.drawn = false;
         self.fine = false;
         Ok(())

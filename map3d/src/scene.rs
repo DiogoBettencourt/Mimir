@@ -13,8 +13,6 @@ use crate::{
 
 /// The star in the middle.
 pub const SUN: f32 = 1.5;
-/// How far outside the furthest place of an orbit the dial lies.
-const DIAL: f32 = 2.3;
 
 /// Radians per second at which planets turn, and how much faster their clouds do.
 const TURN: f32 = 0.022;
@@ -71,15 +69,9 @@ impl Body {
     }
 }
 
-/// Radius of the dial around the system.
-pub fn rim(bodies: &[Body]) -> f32 {
-    let furthest = bodies.iter().map(|body| body.orbit.furthest());
-    furthest.fold(SUN * 3.0, f32::max) + DIAL
-}
-
-/// Across the rift, which the stars crowd around. The same as in rift.frag.
-const RIFT: Vec3 = Vec3::new(0.21, -0.81, 0.546);
-const STAR_COUNT: usize = 5200;
+/// Across the band of the galaxy, which the stars crowd around. The same as in milky.frag.
+const BAND: Vec3 = Vec3::new(0.21, -0.81, 0.546);
+const STAR_COUNT: usize = 46_000;
 
 /// Direction, brightness and colour of each star. Always the same ones.
 pub fn stars() -> Vec<[f32; 7]> {
@@ -88,7 +80,7 @@ pub fn stars() -> Vec<[f32; 7]> {
         seed = seed * 16_807 % 2_147_483_647;
         (seed as f64 / 2_147_483_647.0) as f32
     };
-    let pole = RIFT.normalize();
+    let pole = BAND.normalize();
     let mut stars = Vec::with_capacity(STAR_COUNT);
     while stars.len() < STAR_COUNT {
         let y = chance() * 2.0 - 1.0;
@@ -96,7 +88,7 @@ pub fn stars() -> Vec<[f32; 7]> {
         let flat = (1.0 - y * y).sqrt();
         let direction = Vec3::new(flat * cos, y, flat * sin);
         let away = direction.dot(pole);
-        if chance() > 0.3 + 0.7 * (-away * away * 9.0).exp() {
+        if chance() > 0.07 + 0.93 * (-away * away * 9.0).exp() {
             continue;
         }
         // Most are faint.
