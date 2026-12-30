@@ -1,8 +1,8 @@
 //! Decides when to draw and how sharply, and measures how fast it goes.
 
 /// Frames closer together than this are skipped, in milliseconds. It turns a 120 Hz screen into
-/// 60 frames per second and leaves 60 and 90 Hz screens alone.
-const SHORTEST_FRAME: f64 = 10.5;
+/// 60 frames per second and leaves screens with up to 100 Hz alone.
+const SHORTEST_FRAME: f64 = 9.5;
 
 /// Skips frames on fast screens, which would only cost battery and heat.
 #[derive(Debug, Default)]
@@ -255,6 +255,7 @@ mod tests {
     fn fast_screens_are_held_back() {
         assert_eq!(frames_per_second(60), 60);
         assert_eq!(frames_per_second(90), 90);
+        assert_eq!(frames_per_second(100), 100);
         assert_eq!(frames_per_second(120), 60);
     }
 

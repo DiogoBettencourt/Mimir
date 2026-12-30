@@ -12,11 +12,14 @@ use crate::{
     camera::Camera,
     pool::{BLOCK, Pool},
     shape::Shape,
-    stars::stars,
+    stars::{Packed, address_of, expected, stars},
 };
 
 /// The nearest and furthest that a cube is opened, compared to its width.
 const REACH: (f32, f32) = (0.5, 120.0);
+/// The most cubes to look at. A view that rests needs up to 140,000. More only come up when it has
+/// jumped far, and then the reach is much too long and most of them would not be needed.
+const MOST_LOOKED: u32 = 250_000;
 /// Cubes a little outside the screen are made too, so that they are there when the view turns.
 const MARGIN: f32 = 1.12;
 
@@ -40,6 +43,8 @@ pub struct Cost {
     pub made: u32,
     /// Stars in the cubes that are in view.
     pub stars: u32,
+    /// About how many more there are in the cubes that are still missing.
+    pub expected: f32,
     /// Whether some cubes are still missing, because there was no time to make them.
     pub missing: bool,
 }
@@ -75,8 +80,8 @@ impl Sight {
         }
     }
 
-    /// Finds what `camera` sees, and makes up to `allowance` stars that are missing. Returns what
-    /// that took, and whether another look would find something else.
+    /// Finds what `camera` sees, and makes stars that are missing, for up to `allowance` of work.
+    /// Returns what that took, and whether another look would find something else.
     pub fn look(
         &mut self,
         camera: &Camera,
@@ -90,12 +95,16 @@ impl Sight {
         self.cells.clear();
         self.here.clear();
         self.here.push(Cell::ALL);
-        let end = pool.total + allowance;
+        let end = pool.work + allowance;
         let window = Window::new(camera);
 
-        while !self.here.is_empty() {
+        'all: while !self.here.is_empty() {
             self.deeper.clear();
             for &cell in &self.here {
+                if cost.looked >= MOST_LOOKED {
+                    cost.missing = true;
+                    break 'all;
+                }
                 cost.looked += 1;
                 let side = cell.side() as f32;
                 let corner = (cell.corner() - camera.eye).as_vec3();
@@ -107,7 +116,7 @@ impl Sight {
                     // Asked last, because it takes the longest.
                     None if shape.most(cell) <= 0.0 => continue,
                     // Large cubes come first, so the brightest stars are never missing for long.
-                    None if pool.total >= end => None,
+                    None if pool.work >= end => None,
                     None => {
                         cost.made += 1;
                         pool.make(shape, cell)
@@ -125,6 +134,7 @@ impl Sight {
                     }));
                 } else {
                     cost.missing = true;
+                    cost.expected += expected(shape, cell);
                 }
                 if cell.level() < DEEPEST {
                     self.deeper.extend(cell.parts());
@@ -139,9 +149,13 @@ impl Sight {
     /// Changes the reach so that the next look has about as many stars as the budget. The number
     /// grows with the volume, so with the third power of the reach. Returns whether it is right.
     fn follow(&mut self, cost: &Cost, pool: &Pool) -> bool {
-        let room = (pool.stars.len() / BLOCK) as f32 * 0.8;
-        let full = (cost.stars as f32 / self.budget as f32).max(self.batches.len() as f32 / room);
-        // While stars are missing, there is no telling how many there will be.
+        let room = |most: usize, used: usize| used as f32 / (most as f32 * 0.8);
+        // The missing ones count too, so that none are made only to turn out to be too many.
+        let full = ((cost.stars as f32 + cost.expected) / self.budget as f32)
+            .max(room(pool.stars.len() / BLOCK, self.batches.len()))
+            .max(room(pool.most_cubes(), self.cells.len()))
+            .max(room(MOST_LOOKED as usize, cost.looked as usize));
+        // While stars are missing, there are not too few.
         if (0.93..1.07).contains(&full) || (cost.missing && full < 1.0) {
             return true;
         }
@@ -152,7 +166,10 @@ impl Sight {
             false => self.boldness * 0.4,
         };
         self.grew = grows;
-        let step = full.max(0.05).powf(-1.0 / 3.0).clamp(0.85, 1.08);
+        let step = full
+            .max(0.05)
+            .powf(-1.0 / 3.0)
+            .clamp(if cost.missing { 0.7 } else { 0.85 }, 1.08);
         let step = 1.0 + (step - 1.0) * self.boldness;
         self.reach = (before * step).clamp(REACH.0, REACH.1);
         if self.boldness < 0.02 && !grows {
@@ -171,14 +188,13 @@ impl Sight {
     }
 
     /// Calls `each` with every star in view that `wanted` may be interested in, by the middle of
-    /// its cube from the eye and half of its width. Stars are made again for this, which is faster
-    /// than keeping a second copy.
+    /// its cube from the eye and half of its width.
     fn visit(
         &self,
         camera: &Camera,
-        shape: &Shape,
+        pool: &Pool,
         wanted: impl Fn(Vec3, f32) -> bool,
-        mut each: impl FnMut(Address, Vec3, f32),
+        mut each: impl FnMut((Cell, Packed), Vec3, f32),
     ) {
         for &cell in &self.cells {
             let side = cell.side() as f32;
@@ -186,13 +202,13 @@ impl Sight {
             if !wanted(corner + side / 2.0, side / 2.0) {
                 continue;
             }
-            stars(shape, cell, |index, star| {
+            for star in pool.stars_of(cell) {
                 let offset = corner + Vec3::from_array(star.share()) * side;
                 let strength = self.strength(star.light(), side, offset.length_squared());
                 if strength > 1.0 {
-                    each(Address { cell, index }, offset, strength);
+                    each((cell, star), offset, strength);
                 }
-            });
+            }
         }
     }
 
@@ -202,6 +218,7 @@ impl Sight {
         &self,
         camera: &Camera,
         shape: &Shape,
+        pool: &Pool,
         place: Vec2,
         within: f32,
         count: usize,
@@ -212,8 +229,8 @@ impl Sight {
             let along = middle.dot(ray).max(0.0);
             (middle - ray * along).length() < half * 1.74 + along * slack
         };
-        let mut found: Vec<(Address, f32)> = Vec::with_capacity(count + 1);
-        self.visit(camera, shape, near_ray, |address, offset, strength| {
+        let mut found = Vec::with_capacity(count + 1);
+        self.visit(camera, pool, near_ray, |star, offset, strength| {
             let Some(spot) = camera.place(offset) else {
                 return;
             };
@@ -221,11 +238,11 @@ impl Sight {
             let least = found.get(count - 1).map_or(0.0, |(_, least)| *least);
             if score > least {
                 let after = found.partition_point(|(_, one)| *one > score);
-                found.insert(after, (address, score));
+                found.insert(after, (star, score));
                 found.truncate(count);
             }
         });
-        found
+        addresses(shape, found)
     }
 
     /// The brightest stars on the screen that are stronger than `least`, brightest first.
@@ -233,10 +250,11 @@ impl Sight {
         &self,
         camera: &Camera,
         shape: &Shape,
+        pool: &Pool,
         count: usize,
         least: f32,
     ) -> Vec<(Address, f32)> {
-        let mut found: Vec<(Address, f32)> = Vec::with_capacity(count + 1);
+        let mut found = Vec::with_capacity(count + 1);
         let least = std::cell::Cell::new(least.max(1.0));
         // Nearly all cubes are too far away for any of their stars, however bright, so those stars
         // are not made.
@@ -244,7 +262,7 @@ impl Sight {
             let closest = (middle.abs() - half).max(Vec3::ZERO).length_squared();
             self.strength(u8::MAX, half * 2.0, closest) > least.get()
         };
-        self.visit(camera, shape, strong, |address, offset, strength| {
+        self.visit(camera, pool, strong, |star, offset, strength| {
             if strength <= least.get() {
                 return;
             }
@@ -253,15 +271,21 @@ impl Sight {
             });
             if inside {
                 let after = found.partition_point(|(_, one)| *one > strength);
-                found.insert(after, (address, strength));
+                found.insert(after, (star, strength));
                 found.truncate(count);
                 if found.len() == count {
                     least.set(found[count - 1].1);
                 }
             }
         });
-        found
+        addresses(shape, found)
     }
+}
+
+/// The addresses of stars that were found in their cubes.
+fn addresses(shape: &Shape, found: Vec<((Cell, Packed), f32)>) -> Vec<(Address, f32)> {
+    let address = |((cell, star), score)| Some((address_of(shape, cell, star)?, score));
+    found.into_iter().filter_map(address).collect()
 }
 
 /// How likely it is that a finger means a star, by how far away it is, as a share of how far it may
@@ -449,23 +473,23 @@ mod tests {
         for distance in [50_000.0, 900.0, 20.0] {
             let camera = camera(DVec3::new(-20_000.0, 0.0, 9_000.0), distance);
             settle(&mut sight, &camera, &shape, &mut pool);
-            let brightest = sight.brightest(&camera, &shape, 5, 0.0);
+            let brightest = sight.brightest(&camera, &shape, &pool, 5, 0.0);
             assert_eq!(brightest.len(), 5);
             assert!(brightest.windows(2).all(|two| two[0].1 >= two[1].1));
             // Leaving out cubes that are too far away leaves out no star.
             let least = brightest[2].1;
-            let strong = sight.brightest(&camera, &shape, 5, least);
+            let strong = sight.brightest(&camera, &shape, &pool, 5, least);
             assert_eq!(strong, brightest[..2]);
             let mut all = Vec::new();
             sight.visit(
                 &camera,
-                &shape,
+                &pool,
                 |_, _| true,
-                |address, offset, strength| {
+                |star, offset, strength| {
                     let spot = camera.place(offset).unwrap_or(Vec2::ZERO);
                     let inside = spot.cmpgt(Vec2::splat(8.0)) & spot.cmplt(SCREEN.size - 8.0);
                     if inside.all() && strength >= least {
-                        all.push(address);
+                        all.push(star);
                     }
                 },
             );
@@ -473,7 +497,7 @@ mod tests {
             let (address, _) = brightest[0];
             let offset = (position(address) - camera.eye).as_vec3();
             let place = camera.place(offset).unwrap();
-            let picked = sight.pick(&camera, &shape, place, 3.0, 5);
+            let picked = sight.pick(&camera, &shape, &pool, place, 3.0, 5);
             assert_eq!(picked[0].0, address);
             assert!(picked.is_sorted_by(|one, other| one.1 >= other.1));
         }
