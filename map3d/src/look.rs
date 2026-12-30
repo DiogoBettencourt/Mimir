@@ -236,14 +236,18 @@ const ICE: [Look; 2] = [
 
 impl Look {
     pub fn of(planet: &Planet) -> &'static Self {
-        let looks: &[Self] = match planet.kind {
+        Self::pick(planet.kind, planet.seed)
+    }
+
+    pub fn pick(kind: PlanetKind, seed: u32) -> &'static Self {
+        let looks: &[Self] = match kind {
             PlanetKind::Hive => &HIVE,
             PlanetKind::Death => &DEATH,
             PlanetKind::Ice => &ICE,
             PlanetKind::Desert => &DESERT,
             PlanetKind::Forge => &FORGE,
         };
-        &looks[(planet.seed / GROUNDS) as usize % looks.len()]
+        &looks[(seed / GROUNDS) as usize % looks.len()]
     }
 }
 

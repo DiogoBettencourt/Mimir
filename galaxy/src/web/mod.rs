@@ -276,7 +276,7 @@ pub fn visit(address: &str, distance: Option<f64>) -> bool {
 #[wasm_bindgen]
 pub fn stage(systems: &str, colours: &str) {
     with_app(|app| {
-        app.film = Film::new(systems, colours);
+        app.film = Film::new(&app.shape, systems, colours);
         app.voyage.floats = false;
         app.names.only_marks(app.film.is_some());
         app.names

@@ -468,7 +468,7 @@ impl Renderer {
         let gl = &self.gl;
         let body = &map.bodies[index];
         let look = body.look;
-        let size = map.size(index);
+        let size = body.radius;
         let spot = camera.spot(body.position);
         if away < size * 1.05 || spot.depth < 0.0 {
             return false;
