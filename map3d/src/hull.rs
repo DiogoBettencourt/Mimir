@@ -427,6 +427,12 @@ mod tests {
     }
 
     #[test]
+    fn teams_can_choose_every_class() {
+        let known = Class::ALL.map(|(name, _)| name);
+        assert_eq!(shared::Ships::ALL.map(shared::Ships::name), known);
+    }
+
+    #[test]
     fn walls_are_only_where_the_ship_is() {
         let corners = ship(Class::Cathedral, true);
         let room = room(&corners);

@@ -1103,7 +1103,7 @@ test("players add kill teams and operatives, edit them and remove them", async (
   // The campaign has some already.
   const teams = async () => (await war.details()).teams.slice(war.teams.length);
   const roster = "https://ktdash.app/rosters/abc";
-  const wanted = { name: " The Lamplighters ", faction_id: war.one.id, owner_id: war.ids.bram, kind: "Lamp keepers", ktdash: roster, story: "" };
+  const wanted = { name: " The Lamplighters ", faction_id: war.one.id, owner_id: war.ids.bram, kind: "Lamp keepers", ktdash: roster, story: "", ships: "living" };
   // Any player can add a team for another one.
   const response = await war.send("POST", "teams", wanted, war.ansel);
   assert.equal(response.status, 200);
@@ -1147,7 +1147,7 @@ test("a kill team has to make sense, and concerns only its campaign", async () =
   const team = { name: "The Lamplighters", faction_id: war.one.id, owner_id: war.ids.ansel };
   for (const wrong of [
     {}, { ...team, name: " " }, { ...team, faction_id: other.factions[0].id }, { ...team, owner_id: war.ids.cato },
-    { ...team, ktdash: "https://example.org/rosters/abc" }, { ...team, ktdash: "javascript:alert(1)" },
+    { ...team, ktdash: "https://example.org/rosters/abc" }, { ...team, ktdash: "javascript:alert(1)" }, { ...team, ships: "rowing boats" },
   ]) await assertError(await war.send("POST", "teams", wrong, war.ansel), 400, "invalid");
   await assertError(await war.send("POST", "teams", team, war.cato), 404, "not_found");
   const { id } = await (await war.send("POST", "teams", team, war.ansel)).json();

@@ -1,5 +1,57 @@
 use serde::{Deserialize, Serialize};
 
+/// The kinds of ships that the map can draw. `map3d` has the same ones.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ships {
+    #[default]
+    Cathedral,
+    Renegade,
+    Scrap,
+    Living,
+    Sail,
+    Tomb,
+    Pods,
+}
+
+impl Ships {
+    pub const ALL: [Self; 7] = [
+        Self::Cathedral,
+        Self::Renegade,
+        Self::Scrap,
+        Self::Living,
+        Self::Sail,
+        Self::Tomb,
+        Self::Pods,
+    ];
+
+    /// The same as in JSON and in the database.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Cathedral => "cathedral",
+            Self::Renegade => "renegade",
+            Self::Scrap => "scrap",
+            Self::Living => "living",
+            Self::Sail => "sail",
+            Self::Tomb => "tomb",
+            Self::Pods => "pods",
+        }
+    }
+
+    /// For players to read.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Cathedral => "Cathedrals with guns and spires",
+            Self::Renegade => "Renegades with horns and blades",
+            Self::Scrap => "Scrap with a jaw full of teeth",
+            Self::Living => "Living beasts with shells and thorns",
+            Self::Sail => "Slender hulls under tall sails",
+            Self::Tomb => "Black tombs with a cold light",
+            Self::Pods => "Clean plates and round pods",
+        }
+    }
+}
+
 /// A kill team that a player leads in a campaign. Its rules and game values stay in KTDash.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Team {
@@ -18,6 +70,9 @@ pub struct Team {
     pub created_at: i64,
     /// The sheet with its stats and rules, if it has one.
     pub sheet_id: Option<String>,
+    /// What flies over the planet of its game.
+    #[serde(default)]
+    pub ships: Ships,
 }
 
 /// What players decide about a kill team.
@@ -33,6 +88,8 @@ pub struct TeamEdit {
     pub ktdash: String,
     #[serde(default)]
     pub story: String,
+    #[serde(default)]
+    pub ships: Ships,
 }
 
 impl TeamEdit {
@@ -149,6 +206,15 @@ mod tests {
             kind: String::new(),
             ktdash: String::new(),
             story: "\nThey keep\nthe lamps. ".into(),
+            ships: Ships::default(),
+        }
+    }
+
+    #[test]
+    fn ships_have_the_same_name_everywhere() {
+        for ships in Ships::ALL {
+            let json = serde_json::to_string(&ships).unwrap();
+            assert_eq!(json, format!("\"{}\"", ships.name()));
         }
     }
 

@@ -17,7 +17,7 @@ use std::time::Duration;
 const OPENING: f64 = 3.2;
 
 /// The report of a game that counts.
-fn report(open: Open, fought: &Fought) -> Option<Battle> {
+pub fn report(open: Open, fought: &Fought) -> Option<Battle> {
     open.battles.with(|battles| {
         let mut battles = battles.iter();
         battles.find(|battle| battle.id == fought.battle).cloned()

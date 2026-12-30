@@ -146,7 +146,7 @@ const HOME = `${GALAXY}/${START}`;
 
 const TEAM = {
   id: "lamps", campaign_id: "war", faction_id: factionId("Lantern Host"), owner_id: "user", name: "The Lamplighters",
-  kind: "Lamp keepers", ktdash: "https://ktdash.app/rosters/abc", story: "They keep the lamps.", created_at: 1_798_000_000,
+  kind: "Lamp keepers", ktdash: "https://ktdash.app/rosters/abc", story: "They keep the lamps.", ships: "sail", created_at: 1_798_000_000,
 };
 const RIVALS = {
   ...TEAM, id: "rust", faction_id: factionId("Rust Synod"), owner_id: "other", name: "Ninth Cog", kind: "", ktdash: null, story: "",
@@ -611,6 +611,8 @@ test("a player adds a kill team, which has a page", async () => {
   // The player who adds it, unless they say otherwise.
   assert.equal(await page.getByLabel("Led by").inputValue(), "user");
   await page.getByLabel("What is it on the tabletop?").fill("Lamp keepers");
+  assert.equal(await page.getByLabel("Its ships").inputValue(), "cathedral");
+  await page.getByLabel("Its ships").selectOption(TEAM.ships);
   await page.getByText("Link its roster in KTDash").tap();
   await page.getByLabel("Roster in KTDash").fill("example.org");
   await inspect("add-team");
@@ -629,7 +631,7 @@ test("a player adds a kill team, which has a page", async () => {
   await button.tap();
   await heading("The Lamplighters", 1).waitFor();
   assert.deepEqual(sent, {
-    name: "The Lamplighters", faction_id: TEAM.faction_id, owner_id: "user", kind: "Lamp keepers", ktdash: TEAM.ktdash, story: "",
+    name: "The Lamplighters", faction_id: TEAM.faction_id, owner_id: "user", kind: "Lamp keepers", ktdash: TEAM.ktdash, story: "", ships: "sail",
   });
   await moreAbout();
   const roster = page.getByRole("link", { name: "Roster in KTDash" });

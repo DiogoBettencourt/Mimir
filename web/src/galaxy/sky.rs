@@ -1,7 +1,7 @@
 //! The view next to the pages: the galaxy, and the planets of a system once the view is close
 //! enough. The galaxy is drawn by the `galaxy` crate, and planets by `map3d`.
 
-use super::{Star, act, address_of, colour, name_of, system_of};
+use super::{Star, act, address_of, colour, name_of, replay, system_of};
 use crate::campaign::{Open, PHONE};
 use crate::components::{BACK, Icon, SEARCH};
 pub use crate::map3d::field;
@@ -19,7 +19,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::hooks::use_navigate;
 use serde_json::json;
-use shared::{Battle, User};
+use shared::{Battle, Ships, User};
 use std::time::Duration;
 use wasm_bindgen::{JsCast, JsValue, prelude::wasm_bindgen};
 
@@ -85,6 +85,11 @@ const PAUSE: Duration = Duration::from_millis(120);
 
 /// How wide the list of stars to choose from is, in CSS pixels, as in style.css.
 const OFFER: f64 = 220.0;
+
+/// The ships of a kill team.
+fn ships(open: Open, team: &str) -> Ships {
+    open.team(team).map(|team| team.ships).unwrap_or_default()
+}
 
 #[component]
 pub fn Sky(shown: Memo<bool>) -> impl IntoView {
@@ -348,6 +353,7 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
             Some((
                 place,
                 [game.player_a_id, game.player_b_id].map(|player| colour(open, &player)),
+                [game.team_a_id, game.team_b_id].map(|team| ships(open, &team)),
             ))
         });
         plans.collect::<Vec<_>>()
@@ -361,7 +367,7 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
         }
         let war = galaxy.war.get();
         let planned: Vec<_> =
-            plans.with(|plans| plans.iter().map(|(place, _)| place.system).collect());
+            plans.with(|plans| plans.iter().map(|(place, ..)| place.system).collect());
         let mut places: Vec<Address> = war.systems.keys().copied().collect();
         places.extend(&planned);
         let at = war.warp.then(|| war.traveller(&me).at);
@@ -519,18 +525,34 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
         true => galaxy.war.with(|war| {
             let game = galaxy.step.get().checked_sub(1);
             let game = game.and_then(|game| war.games.get(game));
-            let colours =
-                |game: &Fought| game.sides.each_ref().map(|one| colour(open, &one.player));
-            game.map(|game| (game.place, colours(game)))
-                .into_iter()
-                .collect()
+            let sides = |game: &Fought| {
+                let report = replay::report(open, game);
+                // The report can name the players in the other order.
+                let team = |player: &str| {
+                    let report = report.as_ref()?;
+                    let first = report.player_a_id == player;
+                    Some(if first {
+                        &report.team_a_id
+                    } else {
+                        &report.team_b_id
+                    })
+                };
+                let players = game.sides.each_ref().map(|one| &one.player);
+                let fleets = players.map(|one| team(one).map(|team| ships(open, team)));
+                (
+                    game.place,
+                    players.map(|one| colour(open, one)),
+                    fleets.map(Option::unwrap_or_default),
+                )
+            };
+            game.map(sides).into_iter().collect()
         }),
     };
     let wars = move || {
         let system = system.get();
-        let wars = fights().into_iter().filter_map(|(place, colours)| {
+        let wars = fights().into_iter().filter_map(|(place, colours, ships)| {
             let planet = place.planet.filter(|_| Some(place.system) == system)?;
-            Some(json!({ "planet": planet - 1, "colours": colours }))
+            Some(json!({ "planet": planet - 1, "colours": colours, "ships": ships }))
         });
         let wars = serde_json::Value::from_iter(wars).to_string();
         js_sys::JSON::parse(&wars).unwrap_or_default()
@@ -632,7 +654,7 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
             let next = plans.with(|plans| {
                 let here =
                     |place: &Place| Some(place.system) == system && place.planet == Some(number);
-                plans.iter().any(|(place, _)| here(place))
+                plans.iter().any(|(place, ..)| here(place))
             });
             view! {
                 <span class="label">
