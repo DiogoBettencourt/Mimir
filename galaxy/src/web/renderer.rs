@@ -2,7 +2,11 @@
 
 use glam::{DVec3, Vec2, Vec3};
 use js_sys::{Float32Array, Uint8Array, Uint32Array};
-use map3d::gl::{Program, Value, compiles_in_parallel};
+use map3d::{
+    gl::{Program, Value, compiles_in_parallel},
+    look::{Look, Ring, light},
+};
+use shared::PlanetKind;
 use web_sys::{
     WebGl2RenderingContext as Gl, WebGlBuffer, WebGlFramebuffer, WebGlTexture,
     WebGlVertexArrayObject,
@@ -19,6 +23,13 @@ use crate::{
 };
 
 use super::film::{APPROACH, Battle, Film};
+
+/// A shader without its comments. See `build.rs`.
+macro_rules! shader {
+    ($name:literal) => {
+        include_str!(concat!(env!("OUT_DIR"), "/", $name))
+    };
+}
 
 const FULL: &str = "The graphics chip is out of memory.";
 /// Numbers in a batch.
@@ -120,14 +131,10 @@ impl Renderer {
     pub fn new(gl: Gl, shape: &Shape, pool: &mut Pool) -> Result<Self, String> {
         // Asking for it switches it on.
         let parallel = compiles_in_parallel(&gl);
-        let whole = include_str!("../shaders/fill.vert");
-        let haze = Program::start(&gl, &[whole], &[include_str!("../shaders/haze.frag")])?;
-        let copy = Program::start(&gl, &[whole], &[include_str!("../shaders/copy.frag")])?;
-        let star = Program::start(
-            &gl,
-            &[include_str!("../shaders/star.vert")],
-            &[include_str!("../shaders/star.frag")],
-        )?;
+        let whole = shader!("fill.vert");
+        let haze = Program::start(&gl, &[whole], &[shader!("haze.frag")])?;
+        let copy = Program::start(&gl, &[whole], &[shader!("copy.frag")])?;
+        let star = Program::start(&gl, &[shader!("star.vert")], &[shader!("star.frag")])?;
 
         let map = texture(&gl, Gl::LINEAR, Gl::CLAMP_TO_EDGE).ok_or(FULL)?;
         let most = shape.disc.iter().copied().fold(0.0, f32::max);
@@ -434,56 +441,6 @@ impl Renderer {
     }
 }
 
-/// The ground of each kind of planet, low and high, and what glows there in the dark, in the order of
-/// `PlanetKind::ALL`. The last number is how much of that there is.
-const GROUNDS: [([Vec3; 3], f32); 5] = [
-    // Hive worlds: grey and brown, and full of lights.
-    (
-        [
-            Vec3::new(0.16, 0.15, 0.17),
-            Vec3::new(0.62, 0.55, 0.47),
-            Vec3::new(1.0, 0.72, 0.36),
-        ],
-        1.3,
-    ),
-    // Death worlds: jungle over dark water.
-    (
-        [
-            Vec3::new(0.05, 0.16, 0.2),
-            Vec3::new(0.3, 0.46, 0.17),
-            Vec3::new(0.6, 1.0, 0.3),
-        ],
-        0.25,
-    ),
-    // Ice.
-    (
-        [
-            Vec3::new(0.28, 0.45, 0.62),
-            Vec3::new(0.76, 0.86, 0.95),
-            Vec3::new(0.5, 0.8, 1.0),
-        ],
-        0.15,
-    ),
-    // Deserts.
-    (
-        [
-            Vec3::new(0.45, 0.24, 0.12),
-            Vec3::new(0.93, 0.72, 0.43),
-            Vec3::new(1.0, 0.6, 0.25),
-        ],
-        0.2,
-    ),
-    // Forge worlds: rust, and rivers of fire.
-    (
-        [
-            Vec3::new(0.12, 0.08, 0.08),
-            Vec3::new(0.52, 0.27, 0.17),
-            Vec3::new(1.0, 0.36, 0.08),
-        ],
-        1.6,
-    ),
-];
-
 /// The programs of the replay.
 struct Stage {
     world: Program,
@@ -495,30 +452,13 @@ struct Stage {
 
 impl Stage {
     fn new(gl: &Gl) -> Result<Self, String> {
-        let program = |points, colours| {
-            Program::start(
-                gl,
-                &[include_str!("../shaders/view.glsl"), points],
-                &[colours],
-            )
-        };
+        let program =
+            |points, colours| Program::start(gl, &[shader!("view.glsl"), points], &[colours]);
         Ok(Self {
-            world: program(
-                include_str!("../shaders/world.vert"),
-                include_str!("../shaders/world.frag"),
-            )?,
-            orbit: program(
-                include_str!("../shaders/orbit.vert"),
-                include_str!("../shaders/orbit.frag"),
-            )?,
-            strike: program(
-                include_str!("../shaders/strike.vert"),
-                include_str!("../shaders/strike.frag"),
-            )?,
-            trail: program(
-                include_str!("../shaders/trail.vert"),
-                include_str!("../shaders/trail.frag"),
-            )?,
+            world: program(shader!("world.vert"), shader!("world.frag"))?,
+            orbit: program(shader!("orbit.vert"), shader!("orbit.frag"))?,
+            strike: program(shader!("strike.vert"), shader!("strike.frag"))?,
+            trail: program(shader!("trail.vert"), shader!("trail.frag"))?,
             ready: false,
         })
     }
@@ -595,9 +535,9 @@ impl Stage {
         let mut shines = false;
         let sun = |stage: &Self| {
             quad(star, 0.125);
-            stage
-                .world
-                .set(gl, &[("look", Value::Four([0.0, 0.0, 1.0, -1.0]))]);
+            let light = Value::Three(film.light(system));
+            let look = Value::Four([0.0, 0.0, 1.0, -1.0]);
+            stage.world.set(gl, &[("glow", light), ("look", look)]);
             gl.draw_arrays(Gl::TRIANGLE_STRIP, 0, 4);
         };
         for world in worlds {
@@ -608,23 +548,37 @@ impl Stage {
             let place = (world.place - camera.eye).as_vec3();
             let pixels = quad(place, world.radius);
             // Some of the light comes from the side of the eye, so that nothing hides in the dark.
-            let light = (star - place).normalize() - camera.ahead * 0.75 + camera.up * 0.25;
-            let light = Vec3::new(
-                light.dot(camera.right),
-                light.dot(camera.up),
-                -light.dot(camera.ahead),
+            let shine = (star - place).normalize() - camera.ahead * 0.75 + camera.up * 0.25;
+            let shine = Vec3::new(
+                shine.dot(camera.right),
+                shine.dot(camera.up),
+                -shine.dot(camera.ahead),
             );
-            let ([low, high, fire], lights) = GROUNDS[world.kind % GROUNDS.len()];
+            let kind = PlanetKind::ALL[world.kind % PlanetKind::ALL.len()];
+            let planet = Look::pick(kind, world.seed);
             let seed = (world.seed % 97) as f32 * 0.137;
             let turn = film.clock as f32 * 0.06 + seed;
-            let look = [turn, seed, 1.0 / (pixels * ratio), lights];
+            let paint = planet.paint.map(|colour| light(colour).to_array());
+            let ring = match planet.ring {
+                None => 0.0,
+                Some(Ring::Ice) => 1.0,
+                Some(Ring::Iron) => 2.0,
+            };
+            let Vec2 { x: cover, y: soft } = planet.clouds;
+            let sky = [cover, soft, planet.air_thickness, ring];
+            let look = [turn, seed, 1.0 / (pixels * ratio), planet.axis.to_radians()];
             self.world.set(
                 gl,
                 &[
-                    ("sun", Value::Three(light.normalize())),
-                    ("low", Value::Three(low)),
-                    ("high", Value::Three(high)),
-                    ("fire", Value::Three(fire)),
+                    ("sun", Value::Three(shine.normalize())),
+                    ("paint", Value::Colours(paint.as_flattened())),
+                    ("land", Value::Four(planet.land)),
+                    ("marks", Value::Four(planet.marks)),
+                    ("air", Value::Three(light(planet.air))),
+                    ("tint", Value::Three(light(planet.cloud))),
+                    ("glow", Value::Three(light(planet.glow))),
+                    ("lit", Value::Three(planet.lit.extend(planet.hive))),
+                    ("sky", Value::Four(sky)),
                     ("was", Value::Four(world.was.to_array())),
                     ("now", Value::Four(world.now.to_array())),
                     ("look", Value::Four(look)),
