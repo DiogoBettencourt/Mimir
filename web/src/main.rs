@@ -15,6 +15,7 @@ mod games;
 mod map3d;
 mod missions;
 mod page;
+mod pictures;
 mod players;
 mod sheet_form;
 mod sheets;

@@ -2,7 +2,7 @@
 
 The real app, with made-up sample data instead of a server. It is for trying out the screens, and is on GitHub Pages: <https://diogobettencourt.github.io/Mimir/>.
 
-Anyone with the address can open it. It has no accounts and no database, and never talks to the [API](../../api/README.md). What someone changes stays in their own browser.
+Anyone with the address can open it. It has no accounts and no database, and never talks to the [API](../../api/README.md). What someone changes stays in their own browser, also the pictures that they add to a story.
 
 ## What is in it
 

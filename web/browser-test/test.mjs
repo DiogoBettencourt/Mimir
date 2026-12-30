@@ -1553,8 +1553,8 @@ test("the page says so if the app cannot start", async () => {
 function serveLore(entries) {
   const sent = [];
   const text = (links) => (links?.length ? JSON.stringify(links) : null);
-  const whole = (entry) => ({ ...entry, links: text(entry.links), holders: text(entry.holders) });
-  const list = (found) => found.map(({ body, shared_with_id, campaign_id, holders, ...entry }) => whole({ ...entry, opening: body.slice(0, 160) }));
+  const whole = (entry) => ({ ...entry, links: text(entry.links), holders: text(entry.holders), pictures: text(entry.pictures) });
+  const list = (found) => found.map(({ body, shared_with_id, campaign_id, holders, pictures, ...entry }) => whole({ ...entry, opening: body.slice(0, 160) }));
   const serve = (entry) => {
     api[`GET campaigns/war/lore/${entry.id}`] = (response) => send(response, 200, whole(entry));
     api[`PUT campaigns/war/lore/${entry.id}`] = async (response, request) => {
@@ -1655,7 +1655,7 @@ test("a player writes a story about an operative, and changes and removes it", a
   await heading("The long watch", 1).waitFor();
   assert.deepEqual(sent[0], {
     seen_at: null, kind: "operative", title: "The long watch", body: '<img src=x onerror="window.broken = true"> <b>She</b> waits.\n\nStill.',
-    visibility: "private", shared_with_id: "other", links: [{ kind: "operative", id: "vesna" }, { kind: "entry", id: "lamp" }], chronicle_at: null, holders: [],
+    visibility: "private", shared_with_id: "other", links: [{ kind: "operative", id: "vesna" }, { kind: "entry", id: "lamp" }], chronicle_at: null, holders: [], pictures: [],
   });
   // What a player types is only ever text.
   await page.getByText('onerror="window.broken = true"> <b>She</b>').waitFor();
@@ -1673,6 +1673,89 @@ test("a player writes a story about an operative, and changes and removes it", a
   await page.getByRole("button", { name: "Yes, remove it" }).tap();
   await page.getByRole("searchbox").waitFor();
   assert.equal(await page.getByRole("link", { name: "The long watch" }).count(), 0);
+  assert.deepEqual(problems, []);
+});
+
+/** A photo with 2000 by 1000 pixels that says where it was taken, and that it has to be turned. */
+const photo = async () => {
+  const file = Buffer.from(await page.evaluate(async () => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 2000, height: 1000 });
+    const brush = canvas.getContext("2d");
+    const sky = brush.createLinearGradient(0, 0, 2000, 1000);
+    sky.addColorStop(0, "#27466b");
+    sky.addColorStop(1, "#d99a4e");
+    brush.fillStyle = sky;
+    brush.fillRect(0, 0, 2000, 1000);
+    const blob = await new Promise((done) => { canvas.toBlob(done, "image/jpeg"); });
+    return [...new Uint8Array(await blob.arrayBuffer())];
+  }));
+  const turned = Buffer.from("4d4d002a00000008000101120003000000010006000000000000", "hex");
+  const exif = Buffer.concat([Buffer.from("Exif\0\0"), turned, Buffer.from("taken at home")]);
+  const head = Buffer.from([0xff, 0xe1, 0, exif.length + 2]);
+  return Buffer.concat([file.subarray(0, 2), head, exif, file.subarray(2)]);
+};
+
+test("a player adds pictures to a story, which are small and do not say where they were taken", async () => {
+  serveCampaign();
+  const sent = serveLore([{ ...LAMP, pictures: [] }]);
+  const files = [];
+  api["POST campaigns/war/pictures"] = async (response, request) => {
+    const parts = [];
+    for await (const part of request) parts.push(part);
+    const file = Buffer.concat(parts);
+    const id = `picture-${files.push(file)}`;
+    for (const story of ["lamp", "new"]) {
+      api[`GET campaigns/war/lore/${story}/pictures/${id}`] = (response) => response.writeHead(200, { "content-type": "image/jpeg" }).end(file);
+    }
+    assert.equal(request.headers["content-type"], "image/jpeg");
+    send(response, 200, { id, about: "", width: 800, height: 1600 });
+  };
+  await page.goto(`${address}/campaigns/war/write`);
+  await page.getByLabel("Title").fill("The long watch");
+  await page.getByLabel("Text", { exact: true }).fill("She waits.");
+  const input = page.getByLabel("Add pictures");
+  const buffer = await photo();
+  const file = (name) => ({ name, mimeType: "image/jpeg", buffer });
+  await input.setInputFiles([file("one.jpg"), file("two.jpg")]);
+  await page.getByLabel("What picture 1 shows").fill("The tower");
+  await page.getByLabel("What picture 2 shows").fill("The gate");
+  // The size that the server would find, upright and made smaller.
+  const sizes = await page.locator(".chosen-pictures img").evaluateAll((all) => Promise.all(all.map(async (one) => { await one.decode(); return [one.naturalWidth, one.naturalHeight]; })));
+  assert.deepEqual(sizes, [[800, 1600], [800, 1600]]);
+  assert.ok(files.every((one) => !one.includes("home") && one.length < 200_000));
+  await page.locator(".chosen-pictures").scrollIntoViewIfNeeded();
+  await inspect("write-pictures");
+
+  await input.setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("No picture") });
+  await page.getByText("“notes.txt” is not a picture that this browser can open.").waitFor();
+  await page.getByRole("button", { name: "Remove picture 1" }).tap();
+  assert.equal(await page.getByLabel("What picture 1 shows").inputValue(), "The gate");
+  await input.setInputFiles(file("three.jpg"));
+  await page.getByLabel("What picture 2 shows").waitFor();
+  await page.getByRole("button", { name: "Save this story" }).tap();
+  await heading("The long watch", 1).waitFor();
+  assert.deepEqual(sent[0].pictures.map(({ id, about }) => [id, about]), [["picture-2", "The gate"], ["picture-3", ""]]);
+
+  // The first one leads the story, and has its room before it is there.
+  const first = page.getByRole("img", { name: "The gate" });
+  await first.evaluate((one) => one.decode());
+  await page.evaluate(() => scrollTo(0, 0));
+  await inspect("story-pictures");
+  const { width, height, text } = await first.evaluate((one) => ({ ...one.getBoundingClientRect().toJSON(), text: document.querySelector(".story").getBoundingClientRect().top }));
+  assert.ok(Math.abs(height / width - 2) < 0.02 && height <= PHONE.height * 0.8 + 1, `${width} by ${height}`);
+  assert.ok(text > height);
+  await page.getByRole("img", { name: "Picture 2" }).waitFor();
+
+  // What is there already stays, up to ten.
+  await page.getByRole("link", { name: "Edit or write more" }).tap();
+  assert.equal(await page.getByLabel("What picture 1 shows").inputValue(), "The gate");
+  await input.setInputFiles(Array.from({ length: 9 }, (_, index) => file(`${index}.jpg`)));
+  await page.getByText("A story can have at most 10 pictures.").waitFor();
+  assert.equal(await page.locator(".chosen-pictures li").count(), 10);
+  assert.equal(await input.count(), 0);
+  await page.getByRole("button", { name: "Save", exact: true }).tap();
+  await page.getByRole("link", { name: "Edit or write more" }).waitFor();
+  assert.equal(sent[1].pictures.length, 10);
   assert.deepEqual(problems, []);
 });
 

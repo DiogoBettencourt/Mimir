@@ -131,6 +131,7 @@ function startCampaign() {
       [['faction', faction('Thornborn')], ['team', 'knives']], 'public', null, 0),
     story('plan', 'B', 'event', 'A plan for the embers', 'Sample story that only friend B can read.', 3, [['team', 'embers']], 'private', null, after('game-4')),
   ];
+  one.lore[0].pictures = [{ id: 'sample-ice', about: 'Sample picture: the ice that the lamp was left on', width: 1600, height: 1600 }];
   one.lore[0].holders = [
     { kind: 'faction', id: faction('Thornborn'), since: 0 }, { kind: 'operative', id: 'osk', since: after('game-1') }, { kind: 'team', id: 'lamps', since: after('game-4') },
   ];
@@ -175,6 +176,7 @@ try { storage = window.localStorage; } catch { /* The browser keeps nothing for 
 const KEY = `mimir-prototype-${SCRIPT.searchParams.get('v')}`;
 let state;
 try { state = JSON.parse(storage.getItem(KEY)); } catch { /* It starts over. */ }
+const isNew = !state;
 state ??= { campaigns: [startCampaign(), startLongWar()], sheets: startSheets() };
 const save = () => { try { storage.setItem(KEY, JSON.stringify(state)); } catch { /* Kept until the page closes. */ } };
 let as = 'you';
@@ -363,13 +365,57 @@ function chooseSheet(method, one, team, body) {
   return answer(200, withoutVersions(chosen));
 }
 
+// The pictures of stories are too large for the place where everything else is kept.
+const PICTURES = 'mimir-prototype-pictures';
+/** Does something with the pictures that this browser keeps. */
+const withPictures = (what) => new Promise((done, fail) => {
+  const opening = indexedDB.open(PICTURES);
+  opening.onupgradeneeded = () => opening.result.createObjectStore('files');
+  opening.onerror = () => fail(opening.error);
+  opening.onsuccess = () => {
+    const work = opening.result.transaction('files', 'readwrite');
+    const asked = what(work.objectStore('files'));
+    work.oncomplete = () => { opening.result.close(); done(asked.result); };
+    work.onabort = () => { opening.result.close(); fail(work.error); };
+  };
+});
+const forgetPictures = () => withPictures((files) => files.clear()).catch(() => { /* Nothing was kept. */ });
+if (isNew) forgetPictures();
+
+/** Keeps a picture in this browser only. */
+async function addPicture(file) {
+  const id = `picture-${random()}`;
+  try {
+    const { width, height } = await createImageBitmap(file);
+    await withPictures((files) => files.put(file, id));
+    return answer(200, { id, about: '', width, height });
+  } catch {
+    return refuse(400, 'invalid', 'This browser does not keep pictures for the prototype.');
+  }
+}
+
+/** Where a picture of a story is that the player may read. */
+async function findPicture(campaign, story, id) {
+  const entry = state.campaigns.find((one) => one.campaign.id === campaign)?.lore.find((one) => one.id === story);
+  const picture = entry && mayRead(entry) && entry.pictures?.find((one) => one.id === id);
+  if (id === 'sample-ice') return picture && `${BASE}pictures/ice.webp`;
+  const file = picture && await withPictures((files) => files.get(id)).catch(() => undefined);
+  return file && URL.createObjectURL(file);
+}
+// Pictures do not go through `fetch`, so this gives them the address that works here.
+HTMLImageElement.prototype.setAttribute = function setAttribute(name, value) {
+  const asked = name === 'src' && value.match(/^\/api\/campaigns\/([^/]+)\/lore\/([^/]+)\/pictures\/([^/]+)$/);
+  if (!asked) { Element.prototype.setAttribute.call(this, name, value); return; }
+  findPicture(...asked.slice(1)).then((address) => { if (address) this.src = address; });
+};
+
 const mayRead = (one) => one.visibility === 'public' || [one.author_id, one.shared_with_id].includes(user.id);
 
 /** What the server does with stories. A link to a hidden one is left out without a word. */
 function stories(method, one, id, body, search) {
   const readable = one.lore.filter(mayRead);
   const seen = (entry) => entry.links.filter((link) => link.kind !== 'entry' || readable.some((other) => other.id === link.id));
-  const whole = (entry) => ({ ...entry, links: asText(seen(entry)), holders: asText(entry.holders) });
+  const whole = (entry) => ({ ...entry, links: asText(seen(entry)), holders: asText(entry.holders), pictures: asText(entry.pictures) });
   const known = readable.find((other) => other.id === id);
   if (id && !known) return refuse(404, 'not_found', 'There is nothing at this address.');
   if (method === 'GET' && id) return answer(200, whole(known));
@@ -378,7 +424,7 @@ function stories(method, one, id, body, search) {
     const found = readable.filter(({ title, body }) => words.every((word) => `${title}\n${body}`.toLowerCase().includes(word)));
     found.sort((a, b) => b.updated_at - a.updated_at);
     return answer(200, found.map((entry) => {
-      const { body: text, campaign_id, shared_with_id, holders, ...rest } = whole(entry);
+      const { body: text, campaign_id, shared_with_id, holders, pictures, ...rest } = whole(entry);
       return { ...rest, opening: text.slice(0, 160) };
     }));
   }
@@ -530,6 +576,7 @@ window.fetch = async (input, init) => {
   const request = input instanceof Request ? input : undefined;
   const url = new URL(request?.url ?? input, location.origin);
   if (!url.pathname.startsWith('/api/')) return realFetch(input, init);
+  if (/^\/api\/campaigns\/[^/]+\/pictures$/.test(url.pathname)) return addPicture(await request.blob());
   const text = request ? await request.text() : init?.body;
   const method = request?.method ?? init?.method ?? 'GET';
   const response = respond(method, url.pathname.slice(5).split('/'), text ? JSON.parse(text) : {}, url.searchParams.get('search') ?? '');
@@ -598,7 +645,7 @@ const addBar = () => {
     }
     for (const kept of [KEY, `${KEY}-as`, KEPT]) try { storage.removeItem(kept); } catch { /* Nothing was kept. */ }
     forgetPage();
-    location.href = BASE;
+    forgetPictures().then(() => { location.href = BASE; });
   });
 };
 // Before the app, so that nothing moves when it is there.

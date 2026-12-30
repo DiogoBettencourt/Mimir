@@ -149,6 +149,16 @@ h1 ~ .kind { margin: 18px 0 0; }
 .facts .broad { grid-column: 1 / -1; }
 .story { margin-top: 26px; font: 400 19px/1.62 var(--serif); max-width: 62ch; }
 
+/* The pictures of a story. Each fits on the screen, and has its room before it loads. */
+figure { width: min(100%, 62ch, 80dvh * var(--ratio)); margin: 26px 0 0; }
+figure img { display: block; width: 100%; height: auto; border-radius: 3px; background: #171513; }
+figcaption { margin-top: 8px; color: var(--dim); font-size: 15px; line-height: 1.4; }
+.chosen-pictures:empty { display: none; }
+.chosen-pictures > li { gap: 12px; }
+.chosen-pictures img { flex: none; width: 56px; height: 56px; border-radius: 3px; background: #171513; object-fit: cover; }
+.chosen-pictures button { flex: none; padding: 0 16px; }
+.button.busy { opacity: .6; cursor: default; }
+
 /* A title with something to do next to it. */
 .titled { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .titled > h2 { margin-bottom: 10px; }

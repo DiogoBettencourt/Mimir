@@ -134,12 +134,18 @@ test("the sample data can be used, by each player", async () => {
   await page.goto(`${origin}${BASE}campaigns/war/write`);
   await page.getByLabel("Title").fill("A new sample");
   await page.locator("main textarea").first().fill("Sample text.");
+  const picture = await readFile(new URL("../pictures/hive.webp", import.meta.url));
+  await page.getByLabel("Add pictures").setInputFiles({ name: "hive.webp", mimeType: "image/webp", buffer: picture });
+  await page.getByLabel("What picture 1 shows").fill("A sample hive");
   await page.locator("main form button[type=submit]").click();
   await page.getByRole("heading", { name: "A new sample" }).waitFor();
+  const isShown = () => page.waitForFunction(() => document.querySelector("img[alt='A sample hive']")?.naturalWidth > 0);
+  await isShown();
   // It is still there after loading again, for others too.
   const bar = page.getByRole("complementary", { name: "Prototype" });
   await bar.getByRole("combobox").selectOption("A");
   await page.getByRole("heading", { name: "A new sample" }).waitFor();
+  await isShown();
   await page.goto(`${origin}${BASE}account`);
   await page.getByText("Signed in as Sample friend A").waitFor();
   await page.getByRole("button", { name: "Sign out" }).click();

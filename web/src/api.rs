@@ -8,8 +8,8 @@ use shared::{
     ApiError, Battle, BattleReport, Campaign, CampaignDetails, CampaignEdit, ErrorCode, GamePlan,
     JoinRequest, Joined, LibraryChange, LoreEdit, LoreEntry, LoreSummary, Mission, MissionChoice,
     MissionSummary, NewCampaign, NewInvite, NewSheet, OpenInvite, Operative, OperativeEdit,
-    PlayedMission, Sheet, SheetChoice, SheetDetails, SheetEdit, SheetSummary, Team, TeamEdit,
-    Terrain, User, VersionSummary,
+    Picture, PlayedMission, Sheet, SheetChoice, SheetDetails, SheetEdit, SheetSummary, Team,
+    TeamEdit, Terrain, User, VersionSummary,
 };
 
 /// Why a request has no result.
@@ -298,6 +298,11 @@ pub async fn edit_lore(campaign: &str, id: &str, entry: &LoreEdit) -> Result<(),
 pub async fn remove_lore(campaign: &str, id: &str) -> Result<(), Problem> {
     let address = format!("/api/campaigns/{campaign}/lore/{id}");
     send(Request::delete(&address).build()).await.map(|_| ())
+}
+
+/// Sends a picture, which a story can then have.
+pub async fn add_picture(campaign: &str, file: &web_sys::Blob) -> Result<Picture, Problem> {
+    read(Request::post(&format!("/api/campaigns/{campaign}/pictures")).body(file)).await
 }
 
 /// The lists that belong to no campaign: what terrain the group owns, and the missions.
