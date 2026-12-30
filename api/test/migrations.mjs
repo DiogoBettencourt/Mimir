@@ -36,7 +36,8 @@ test("a campaign from before the galaxy still opens, without its old planets", (
   apply(files.slice(last));
   const all = (table) => database.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all();
   assert.deepEqual(all("teams").map(({ name }) => name), ["The Lamplighters", "Ninth Cog"]);
-  assert.deepEqual(all("factions").length, 2);
+  // Each faction keeps the sign that it had by its place in the list.
+  assert.deepEqual(all("factions").map(({ sign }) => sign), ["flame", "lantern"]);
   assert.deepEqual(JSON.parse(all("lore_entries")[0].links), [{ kind: "team", id: "lamps" }]);
   for (const table of ["next_games", "battles", "changes", "galaxy_entries"]) assert.deepEqual(all(table), [], table);
   assert.deepEqual(database.prepare("PRAGMA foreign_key_check").all(), []);

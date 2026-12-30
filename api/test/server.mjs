@@ -779,7 +779,7 @@ test("a player starts a campaign with the ready-made factions, in an untouched g
   });
   assert.equal((await read("campaigns", cookies.ansel))[0].id, campaign.id);
   assert.deepEqual(await read(`campaigns/${campaign.id}/galaxy`, cookies.ansel), []);
-  // Factions get their emblems by their order.
+  assert.deepEqual(factions.map(({ sign }) => sign), ["flame", "lantern", "cog", "thorns"]);
   assert.deepEqual(factions.map(({ name }) => name), ["Ashen Concord", "Lantern Host", "Rust Synod", "Thornborn"]);
   // A second campaign gets things of its own.
   const other = await read(`campaigns/${await started("Another", cookies.ansel)}`, cookies.ansel);
@@ -1139,6 +1139,62 @@ test("players add kill teams and operatives, edit them and remove them", async (
   ]);
   assert.equal((await war.undoLast()).status, 204);
   assert.deepEqual(await teams(), [team]);
+});
+
+test("players add factions, change them and remove those that nothing needs", async () => {
+  const war = await played("Factions");
+  const factions = async () => (await war.details()).factions.slice(4);
+  const wanted = { name: " Pale Choir ", colour: "#C9A0FF", sign: "eye" };
+  const response = await war.send("POST", "factions", wanted, war.bram);
+  assert.equal(response.status, 200);
+  const choir = await response.json();
+  assert.deepEqual(choir, { id: choir.id, campaign_id: war.id, name: "Pale Choir", colour: "#c9a0ff", sign: "eye" });
+  assert.deepEqual(await factions(), [choir]);
+  const change = { name: "Loud Choir", colour: "#ffe066", sign: "moon" };
+  assert.equal((await war.send("PUT", `factions/${choir.id}`, change, war.ansel)).status, 204);
+  assert.deepEqual(await factions(), [{ ...choir, ...change }]);
+  assert.equal((await war.undoLast()).status, 204);
+  assert.deepEqual(await factions(), [choir]);
+
+  const remove = (id, cookie = war.ansel) => war.send("DELETE", `factions/${id}`, undefined, cookie);
+  // A kill team fights for it.
+  assert.match((await (await remove(war.one.id)).json()).message, /Team 1/);
+  // A story links to it, or says that it held a relic.
+  const tale = (body, cookie = war.ansel) => war.send("POST", "lore", { kind: "relic", title: "The Cold Lamp", body: "It burns.", visibility: "public", links: [], holders: [], ...body }, cookie);
+  for (const about of [{ links: [{ kind: "faction", id: choir.id }] }, { holders: [{ kind: "faction", id: choir.id, since: 0 }] }]) {
+    const { id } = await (await tale(about)).json();
+    const refused = await remove(choir.id, war.bram);
+    assert.equal(refused.status, 409);
+    assert.match((await refused.json()).message, /The Cold Lamp/);
+    assert.equal((await war.send("DELETE", `lore/${id}`, undefined, war.ansel)).status, 204);
+  }
+  // Only who can read a private story learns about it.
+  const secret = await (await tale({ title: "A secret", visibility: "private", links: [{ kind: "faction", id: choir.id }] })).json();
+  await assertError(await remove(choir.id), 409, "conflict");
+  assert.equal((await remove(choir.id, war.bram)).status, 204);
+  assert.deepEqual(await factions(), []);
+  await assertError(await remove(choir.id), 404, "not_found");
+  assert.equal((await war.undoLast()).status, 204);
+  assert.deepEqual(await factions(), [choir]);
+  const { links } = await read(`campaigns/${war.id}/lore/${secret.id}`, war.ansel);
+  assert.deepEqual(JSON.parse(links), [{ kind: "faction", id: choir.id }]);
+});
+
+test("a faction has to make sense, and a campaign keeps one", async () => {
+  const war = await played("Sensible factions");
+  const wanted = { name: "Pale Choir", colour: "#c9a0ff", sign: "eye" };
+  for (const wrong of [
+    {}, { ...wanted, name: " " }, { ...wanted, name: "x".repeat(61) }, { ...wanted, colour: "red" }, { ...wanted, colour: "#000000" }, { ...wanted, sign: "hat" },
+  ]) await assertError(await war.send("POST", "factions", wrong, war.ansel), 400, "invalid");
+  await assertError(await war.send("POST", "factions", wanted, war.cato), 404, "not_found");
+  await assertError(await war.send("PUT", "factions/nothing", wanted, war.ansel), 404, "not_found");
+  const elsewhere = await started("One faction", war.ansel);
+  const send = (method, path) => post(`/api/campaigns/${elsewhere}/${path}`, { method, headers: { cookie: war.ansel } });
+  // A faction of one campaign cannot be reached through another.
+  await assertError(await send("DELETE", `factions/${war.one.id}`), 404, "not_found");
+  const [last, ...others] = (await read(`campaigns/${elsewhere}`, war.ansel)).factions;
+  for (const { id } of others) assert.equal((await send("DELETE", `factions/${id}`)).status, 204);
+  await assertError(await send("DELETE", `factions/${last.id}`), 409, "conflict");
 });
 
 test("a kill team has to make sense, and concerns only its campaign", async () => {
