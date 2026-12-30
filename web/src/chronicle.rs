@@ -1,12 +1,11 @@
 //! The chronicle: the games and the stories of a campaign as one history, and the places in it.
 
 use crate::campaign::{Open, STORIES};
-use crate::components::{GoOn, Icon, Menu, PLUS};
+use crate::components::{A, GoOn, Icon, Menu, PLUS};
 use crate::galaxy::Flag;
 use crate::games::{self, Asked, Waiting};
 use crate::stories::{self, Codex};
 use leptos::prelude::*;
-use leptos_router::components::A;
 use leptos_router::hooks::use_location;
 use shared::{Battle, Chapter, LinkKind, LoreLink, LoreSummary, chronicle, last_game};
 

@@ -1,8 +1,9 @@
 //! The first page: a planet that is fought over behind the way in, and behind the player's
 //! campaigns, where it is the planet of the next game.
 
+use crate::BASE;
 use crate::api::{self, Problem};
-use crate::components::{Icon, Load, Menu, NEXT, ToAccount, set_title};
+use crate::components::{A, Icon, Load, Menu, NEXT, ToAccount, set_title};
 use crate::galaxy;
 use crate::games;
 use crate::map3d::{Map3d, field, load_map, picture_of, save_picture, wants_calm};
@@ -17,7 +18,6 @@ use leptos::ev::Custom;
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use leptos_router::components::A;
 use shared::{Campaign, CampaignDetails, Planet, PlanetKind, User};
 use wasm_bindgen::{JsCast, JsValue};
 
@@ -47,9 +47,6 @@ pub fn unknown() -> Contested {
         star: None,
     }
 }
-
-/// A picture of this planet, which comes with the app.
-const UNKNOWN: &str = "/pictures/planet.jpg";
 
 impl Contested {
     /// What tells its picture from the pictures of others.
@@ -87,7 +84,8 @@ pub fn Backdrop(
     let key = planets[first].key();
     let is_unknown = key == unknown().key();
     let picture = match is_unknown {
-        true => Some(UNKNOWN.to_owned()),
+        // This one comes with the app.
+        true => Some(format!("{BASE}/pictures/planet.jpg")),
         false => picture_of(&key),
     };
     let has_picture = picture.is_some();

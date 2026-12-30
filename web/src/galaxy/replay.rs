@@ -3,14 +3,13 @@
 
 use super::{Flag, Galaxy, colour, is_me, name_of, named, outcome, system_of};
 use crate::campaign::Open;
-use crate::components::{BACK, Icon, NEXT, PAUSE, PLAY, count};
+use crate::components::{A, BACK, Icon, NEXT, PAUSE, PLAY, count};
 use crate::games;
 use crate::map3d::wants_calm;
 use ::galaxy::place::Place;
 use ::galaxy::replay::{Moment, Turn, battlefields, most_fought, most_taken};
 use ::galaxy::war::{Fought, Side};
 use leptos::prelude::*;
-use leptos_router::components::A;
 use shared::Battle;
 use std::time::Duration;
 

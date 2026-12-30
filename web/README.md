@@ -34,6 +34,7 @@ Sign-in, campaigns with the next game, galaxy, system view, planet page, codex, 
 | `components.rs` | Shared parts: `Screen`, `Emblem`, `Sending` for forms, `Menu` for what only some players need now and then, and `Load`, which shows that something is loading, what went wrong or the result |
 | `api.rs` | Requests to the API, and its errors |
 | [`style.css`](style.css) | The look. Colours are set once, at the top |
+| [`prototype/`](prototype/README.md) | The app with sample data instead of a server, for a website that only has files |
 | `fonts/` | [Newsreader](https://github.com/productiontype/Newsreader), [Figtree](https://github.com/erikdkennedy/figtree) and [Cinzel](https://github.com/NDISCOVER/Cinzel), under the SIL Open Font License. They come from Mimir itself, so that no one else learns who plays |
 | `pictures/` | Behind the first page: the planet of the sign-in screen, until the real one is drawn, and a star system where a planet cannot be drawn |
 | [`index.html`](index.html) | What shows before the app runs, or when it cannot start |
@@ -45,6 +46,7 @@ Use `Load` for everything that comes from the API, so that no screen forgets the
 - **Phone first.** Every screen must be readable and usable on a phone.
 - **3D is optional.** Load `galaxy` only in a campaign, and `map3d` only when a page shows planets, as the first one does. Every page must work without them. Lists and the search then lead to every place.
 - **No secrets in the browser.** Show what the API returns. Never fetch hidden content and hide it here, because players can read anything the browser receives.
+- **Links know the folder.** Use `A` from `components.rs`, not the one of the router, because the [prototype](prototype/README.md) is in a folder of its website.
 - **No rules here.** Use the ones in [`shared`](../shared/README.md) and [`galaxy`](../galaxy/README.md).
 
 The look is an atlas in near-black and off-white:
@@ -94,6 +96,8 @@ cd web/browser-test
 npm ci --ignore-scripts
 npm test
 ```
+
+`npm run prototype` does the same for the [prototype](prototype/README.md), once that is built.
 
 To use Edge instead, set the environment variable `BROWSER` to `msedge`. Pictures of the screens are saved in `pictures/`, with a new one of the sign-in screen's planet, `planet.jpg`. When planets look different, copy that one to `web/pictures/`. On GitHub they are attached to each run of the checks.
 

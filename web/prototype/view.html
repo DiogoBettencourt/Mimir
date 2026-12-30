@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mimir on another screen</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b0a09">
+<link rel="icon" href="data:,">
+<style>
+body { position: fixed; inset: 0; display: flex; flex-direction: column; margin: 0; background: #000; color: #151210; font: 400 14px/1.5 system-ui, sans-serif; }
+nav { display: flex; justify-content: center; gap: 24px; background: #f3eee6; }
+a { display: flex; align-items: center; min-height: 48px; color: inherit; }
+a[aria-current] { font-weight: 700; text-decoration: none; }
+#room { position: relative; flex: 1; overflow: hidden; }
+iframe { position: absolute; left: 50%; top: 50%; border: 0; border-radius: 12px; background: #0b0a0a; }
+</style>
+</head>
+<body>
+<nav aria-label="Screen"><a id="phone" href="?on=phone">Phone</a><a id="computer" href="?on=computer">Computer</a><a id="own" href="./">This screen</a></nav>
+<main id="room"></main>
+<script>
+// Shows the prototype in a frame with the size of another screen, scaled to fit this one.
+const SIZES = { phone: [412, 915], computer: [1440, 900] };
+const BASE = new URL('.', location).pathname;
+const on = new URLSearchParams(location.search).get('on') === 'computer' ? 'computer' : 'phone';
+const room = document.getElementById('room');
+const [width, height] = SIZES[on];
+// Only pages of the prototype, whatever the address says.
+const wanted = new URL(location.hash.slice(1) || BASE, location.origin);
+const page = wanted.origin === location.origin && wanted.pathname.startsWith(BASE) ? wanted.pathname + wanted.search : BASE;
+// The app in it knows by the name that it is in here.
+const frame = Object.assign(document.createElement('iframe'), { name: 'mimir-view', title: `Mimir on a ${on}`, src: page });
+
+function fit() {
+  const [w, h] = [room.clientWidth, room.clientHeight];
+  // On an upright phone, the computer lies on its side, or it would be tiny.
+  const turned = on === 'computer' && h > w;
+  window.shownAt = turned ? Math.min(w / height, h / width) : Math.min(w / width, h / height, 1);
+  Object.assign(frame.style, {
+    width: `${width}px`, height: `${height}px`,
+    transform: `translate(-50%, -50%) ${turned ? 'rotate(90deg)' : ''} scale(${window.shownAt})`,
+  });
+}
+fit();
+addEventListener('resize', fit);
+room.append(frame);
+
+document.getElementById(on).setAttribute('aria-current', 'page');
+// The other screens open on the page that shows in the frame by now.
+for (const link of document.querySelectorAll('nav a')) {
+  link.addEventListener('click', () => {
+    const { pathname, search } = frame.contentWindow.location;
+    link.href = link.id === 'own' ? pathname + search : `?on=${link.id}#${pathname}${search}`;
+  });
+}
+</script>
+</body>
+</html>

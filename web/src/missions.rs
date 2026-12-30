@@ -5,12 +5,11 @@ use crate::api::{self, Library, Problem};
 use crate::board::{Board, BuildBoard, Piece, inches};
 use crate::campaign::{Open, STORIES};
 use crate::components::count;
-use crate::components::{Icon, Load, NEXT, Screen, Sending};
+use crate::components::{A, Icon, Load, NEXT, Screen, Sending};
 use crate::games::result;
 use crate::terrain::{Changes, RemoveFrom};
 use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
-use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use shared::{
     CampaignDetails, ErrorCode, LONGEST_LINE, LONGEST_TERM, Layout, MOST_TURNS, Mission as Written,
