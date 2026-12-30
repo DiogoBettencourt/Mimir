@@ -541,6 +541,7 @@ window.fetch = async (input, init) => {
 function become(who) {
   save();
   try { storage.setItem(`${KEY}-as`, who); } catch { /* Then it stays the same player. */ }
+  forgetPage();
 }
 
 // There is no Discord here, so the way in leads straight to the sample player.
@@ -555,7 +556,15 @@ document.addEventListener('submit', (event) => {
 const framed = window.name === 'mimir-view';
 if (framed) Object.defineProperty(window, 'devicePixelRatio', { get: () => Math.max(1, parent.devicePixelRatio * (parent.shownAt ?? 1)) });
 
-addEventListener('DOMContentLoaded', () => {
+/** A page that nobody has seen yet starts with the one that comes with the prototype. */
+if (as !== 'out' && user.id !== 'you') window.firstPage = '';
+else if (as !== 'out') {
+  const { page, planet } = window.firstOfAll;
+  window.firstPage = page.replaceAll('{base}/', BASE);
+  window.firstPlanet = { planet, picture: `${BASE}first-planet.webp` };
+}
+
+const addBar = () => {
   const bar = document.createElement('aside');
   bar.id = 'prototype';
   bar.setAttribute('aria-label', 'Prototype');
@@ -588,7 +597,14 @@ addEventListener('DOMContentLoaded', () => {
       return;
     }
     for (const kept of [KEY, `${KEY}-as`, KEPT]) try { storage.removeItem(kept); } catch { /* Nothing was kept. */ }
+    forgetPage();
     location.href = BASE;
   });
-});
+};
+// Before the app, so that nothing moves when it is there.
+new MutationObserver((_, waiting) => {
+  if (!document.body) return;
+  waiting.disconnect();
+  addBar();
+}).observe(document.documentElement, { childList: true });
 }
