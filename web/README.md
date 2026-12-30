@@ -6,7 +6,7 @@ Mimir's interface, written in Rust with [Leptos](https://leptos.dev/) and render
 
 ## Screens
 
-Sign-in, campaigns with the next game, galaxy, system view, planet page, codex, chronicle, team, operative, stats and rules, battle report, terrain, missions with their board, galaxy settings, and campaign settings. A secret pool is [to be decided](../docs/spec.md#to-be-decided).
+Sign-in, campaigns with the next game, galaxy, system view, planet page, codex, chronicle, team, operative, stats and rules, battle report, terrain, missions with their board, galaxy settings, and campaign settings.
 
 ## How it is built up
 

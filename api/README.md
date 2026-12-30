@@ -6,10 +6,10 @@ Mimir's server: a Cloudflare Worker written in Rust with [workers-rs](https://gi
 
 ## Rules for this crate
 
-- **Check access on every request.** The user must be signed in and belong to the campaign. All members can edit everything they can see; there are no roles.
+- **Check access on every request.** The user must be signed in and belong to the campaign. There are no roles. Members can edit everything they can see, except the [sheets](#sheets) of others. The [feature specs](../feature_specs.md) also limit who edits systems, planets and stories, which is not built yet ([#91](https://github.com/DiogoBettencourt/Mimir/issues/91), [#92](https://github.com/DiogoBettencourt/Mimir/issues/92) and [#165](https://github.com/DiogoBettencourt/Mimir/issues/165)).
 - **Filter hidden content here.** Secret lore must never be sent to a player who can't see it.
 - **Log every campaign change**, with who made it, so any player can undo it.
-- **Draw from the secret pool here**, never in the browser, if Mimir [gets one](../docs/spec.md#to-be-decided). Keep the draw out of the change log that players see until the entry is revealed. If a player chooses a mission instead, return an unrevealed drawn one to the pool without showing it.
+- **Draw random missions and special events here**, never in the browser, so that nobody can draw again until they like the result. This is not built yet ([#30](https://github.com/DiogoBettencourt/Mimir/issues/30) and [#110](https://github.com/DiogoBettencourt/Mimir/issues/110)).
 - **Apply battle results only when confirmed** by a player other than the one who reported them.
 - **Batch database queries**, and stay within 10 ms of CPU and 50 D1 queries per request.
 - **Keep the rules in [`shared`](../shared/README.md).** This crate loads data, calls the rules and saves the result.

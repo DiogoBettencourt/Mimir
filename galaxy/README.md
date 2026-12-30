@@ -60,7 +60,14 @@ Players keep addresses, so the galaxy must not change once campaigns use it. A t
 
 ## Rules
 
-These are a first version to play with, and all their numbers are in `RULES`.
+These are the rules that the app has today, and all their numbers are in `RULES`. The [feature specs](../feature_specs.md#map) change some of them, which is not built yet:
+
+- Campaigns of the same War share who holds what ([#162](https://github.com/DiogoBettencourt/Mimir/issues/162)).
+- Any player can change a system and its planets until it is in play, and then only the owner can, and only the name ([#91](https://github.com/DiogoBettencourt/Mimir/issues/91) and [#92](https://github.com/DiogoBettencourt/Mimir/issues/92)).
+- Both players choose a planet, in a system they have reached ([#169](https://github.com/DiogoBettencourt/Mimir/issues/169)).
+- Warp jumps are the only way to travel, cannot be turned off, and have a danger level ([#130](https://github.com/DiogoBettencourt/Mimir/issues/130)).
+
+Today:
 
 - Players hold planets, with whichever kill team took them. That team is the garrison.
 - One win takes a planet that nobody holds. Taking one from another player needs two wins in a row there. A win of the holder starts the count again.
@@ -81,6 +88,8 @@ These are a first version to play with, and all their numbers are in `RULES`.
 It assumes that everybody fights over the same five planets. In a real campaign, players can go elsewhere.
 
 ## Settings
+
+The [feature specs](../feature_specs.md#map-1-galaxy-map) have the same galaxy in every War, so importing a setting will be removed, and famous systems will have an odd number of planets ([#131](https://github.com/DiogoBettencourt/Mimir/issues/131)). Until then:
 
 A setting is a JSON file that a player imports in the galaxy settings. [`settings/standard.json`](settings/standard.json) is what a campaign has without one.
 
