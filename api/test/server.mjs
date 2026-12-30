@@ -1211,9 +1211,17 @@ test("a faction has an icon that its campaign sees", async () => {
   await assertError(await looked(war.ansel, icon), 404, "not_found");
   assert.equal((await war.undoLast()).status, 204);
   assert.equal(await iconNow(), icon);
-  // An undo cannot bring back a file that is gone, but everything else.
+  // The daily job leaves it alone while a faction has it.
+  await unusedFor(90, { id: icon });
+  await cleanUp();
+  await cleanUp();
+  assert.equal((await looked(war.bram, icon)).status, 200);
+  // An undo cannot bring back a file that is gone.
   assert.equal((await save(null)).status, 204);
-  await database.prepare("DELETE FROM pictures WHERE id = ?").bind(icon).run();
+  await cleanUp();
+  await unusedFor(32, { id: icon });
+  await cleanUp();
+  assert.ok(!(await stored()).includes(icon));
   assert.equal((await war.undoLast()).status, 204);
   assert.equal(await iconNow(), null);
 });
