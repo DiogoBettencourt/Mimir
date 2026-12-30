@@ -83,7 +83,8 @@ textarea { resize: vertical; }
 .dots > button .icon { width: 22px; height: 22px; stroke-width: 3; }
 .panel { position: absolute; top: calc(100% + 6px); left: 0; z-index: 10; width: max-content; min-width: 220px; max-width: calc(100vw - 2 * var(--side)); padding: 6px 0; border: 1px solid var(--edge); border-radius: 6px; background: #1d1a17; box-shadow: 0 20px 50px #000; }
 .panel[hidden] { display: none; }
-.dots .panel { right: 0; left: auto; }
+.dots .panel, .adds .panel { right: 0; left: auto; }
+.adds > button { gap: 8px; }
 .panel a, .panel button { display: block; width: 100%; min-height: 48px; padding: 11px 18px; border-radius: 0; color: inherit; font: 500 20px/1.3 var(--serif); text-align: left; text-decoration: none; }
 .panel a:hover, .panel button:hover { background: #2a2622; }
 .panel :focus-visible { outline-offset: -3px; }
@@ -158,6 +159,13 @@ h1 ~ .kind { margin: 18px 0 0; }
 .titled > .again { flex: none; margin: 24px 0 0; }
 .titled > .menu { flex: none; }
 .titled + .hint { margin: 0; }
+
+/* Parts of one page, of which one shows. */
+.tabs { display: flex; gap: 22px; margin: 18px 0 14px; border-bottom: 1px solid var(--line); }
+.tabs a { display: flex; align-items: center; min-height: 44px; color: var(--dim); font-weight: 600; text-decoration: none; }
+.tabs a:hover, .tabs [aria-current] { color: var(--ink); }
+.tabs [aria-current] { box-shadow: 0 2px var(--ink); }
+.tabs + .chronicle > :first-child > .row { border-top: 0; }
 
 /* The start of a campaign. */
 h1.against { font-size: clamp(34px, 3vw, 44px); }

@@ -23,7 +23,7 @@ mod terrain;
 use account::{Account, SignIn};
 use campaign::{Campaign, Settings};
 use campaigns::{Campaigns, Create, Join};
-use chronicle::Chronicle;
+use chronicle::{Chronicle, Games, Stories, ToStories};
 use components::{Load, Screen};
 use factions::Faction;
 use game::Plan;
@@ -36,7 +36,7 @@ use players::Players;
 use shared::User;
 use sheet_form::{EditProfile, EditRule};
 use sheets::{AboutSheet, OneProfile, Sheet, Sheets, Versions};
-use stories::{Stories, Story, Write};
+use stories::{Story, Write};
 use teams::{ChooseSheet, EditOperative, EditTeam, Operative, Team, Teams};
 use terrain::{EditTerrain, Terrain};
 
@@ -96,6 +96,8 @@ fn enter(user: Option<User>) -> impl IntoView {
                 <Route path=path!("galaxy/:place/build") view=galaxy::Build />
                 <Route path=path!("factions/:faction") view=Faction />
                 <Route path=path!("chronicle") view=Chronicle />
+                <Route path=path!("chronicle/games") view=Games />
+                <Route path=path!("chronicle/stories") view=Stories />
                 <Route path=path!("games/:game") view=Game />
                 <Route path=path!("games/:game/mission") view=PlayedMission />
                 <Route path=path!("record") view=Record />
@@ -106,7 +108,7 @@ fn enter(user: Option<User>) -> impl IntoView {
                 <Route path=path!("team-sheet") view=ChooseSheet />
                 <Route path=path!("operatives/:operative") view=Operative />
                 <Route path=path!("edit-operative") view=EditOperative />
-                <Route path=path!("stories") view=Stories />
+                <Route path=path!("stories") view=ToStories />
                 <Route path=path!("stories/:story") view=Story />
                 <Route path=path!("write") view=Write />
                 <Route path=path!("players") view=Players />

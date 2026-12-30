@@ -152,11 +152,11 @@ const LINKS: [LinkKind; 5] = [
     LinkKind::Place,
 ];
 
-/// Every story that the player may read, the latest first, or those that a search finds.
+/// Every story that the player may read, the latest first, or those that a search finds. Also those
+/// without a place in the history.
 #[component]
-pub fn Stories() -> impl IntoView {
+pub fn Codex() -> impl IntoView {
     let open = expect_context::<Open>();
-    Effect::new(move |_| open.set_title("Stories"));
     let query = use_query_map();
     let asked = Memo::new(move |_| {
         let search = query.with(|query| query.get("search"));
@@ -173,7 +173,7 @@ pub fn Stories() -> impl IntoView {
             false => format!("?search={words}"),
         };
         navigate(
-            &open.address(&format!("/stories{query}")),
+            &open.address(&format!("/chronicle/stories{query}")),
             Default::default(),
         );
     };
@@ -195,19 +195,16 @@ pub fn Stories() -> impl IntoView {
                     found => format!("{found} stories found"),
                 }}</p>
                 <ul>{rows}</ul>
-                <div class="doit"><A href=open.address("/stories") attr:class="button quiet">"Show all stories"</A></div>
+                <div class="doit"><A href=open.address("/chronicle/stories") attr:class="button quiet">"Show all stories"</A></div>
             }
         };
         let from = move || api::search_lore(open.id(), words.get_value());
         view! { <Load what="the stories" from show /> }.into_any()
     };
     view! {
-        <article>
-            <h1>"Stories"</h1>
             {move || none().then(|| view! {
                 <p class="lead">"Nobody has written anything yet. Start with a planet, a kill team or a rumour."</p>
             })}
-            <div class="doit"><A href=open.address("/write") attr:class="button main">"Write a story"</A></div>
             {move || (!none()).then(|| view! {
                 <form class="search" role="search" on:submit=search.clone()>
                     <label class="unseen" for="search">"Search in titles and texts"</label>
@@ -216,7 +213,6 @@ pub fn Stories() -> impl IntoView {
                 </form>
             })}
             <section>{list}</section>
-        </article>
     }
 }
 
@@ -350,7 +346,7 @@ fn Page(entry: LoreEntry) -> impl IntoView {
             {held}
             {about}
             {named}
-            <Remove what="Remove this story" to=open.address("/stories") request />
+            <Remove what="Remove this story" to=open.address("/chronicle/stories") request />
         </article>
     }
 }

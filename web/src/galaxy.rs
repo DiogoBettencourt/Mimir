@@ -16,7 +16,7 @@ pub use ::galaxy::war::Side;
 use crate::api::{self, Problem};
 use crate::campaign::Open;
 use crate::chronicle::Happened;
-use crate::components::{Menu, Missing, Sending, count};
+use crate::components::{GoOn, Menu, Missing, Sending, count};
 use crate::game::{self, NEEDED, Next, can_play};
 use crate::games::{Asked, War as WarSoFar};
 use ::galaxy::address::Address;
@@ -28,9 +28,8 @@ use ::galaxy::stars;
 use ::galaxy::war::{Deed, Entry, Fought, RULES, War};
 use leptos::html;
 use leptos::prelude::*;
-use leptos_router::NavigateOptions;
 use leptos_router::components::A;
-use leptos_router::hooks::{use_location, use_navigate, use_params_map};
+use leptos_router::hooks::{use_location, use_params_map};
 use shared::{Battle, LinkKind, Outcome, User};
 use std::collections::BTreeSet;
 
@@ -763,14 +762,7 @@ pub fn Home() -> impl IntoView {
 #[component]
 pub fn ToHome() -> impl IntoView {
     let open = expect_context::<Open>();
-    let navigate = use_navigate();
-    Effect::new(move |_| {
-        let options = NavigateOptions {
-            replace: true,
-            ..Default::default()
-        };
-        navigate(&open.address(""), options);
-    });
+    view! { <GoOn to=open.address("") /> }
 }
 
 /// What the players rarely change: the zones and famous systems, and how they travel.
