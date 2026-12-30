@@ -22,7 +22,7 @@ Database access, network calls, interface code and rendering belong in the other
 | Change | Player, time, what changed, the record before and after |
 | Session, Invite | Hash of the secret, user, expiry |
 | Campaign | Name, template |
-| Faction | Name, colour, sign. A new campaign gets the four in [`faction.rs`](src/faction.rs), all of them original |
+| Faction | Name, colour, sign, the picture that is its icon if it has one. A new campaign gets the four in [`faction.rs`](src/faction.rs), all of them original |
 | Team | Name, faction, the player who leads it, what it is on the tabletop, KTDash link, story, the sheet that it uses |
 | Operative | Team, name, nickname, role, story, its entry in the sheet of the team. The rest of the history follows from the battles |
 | Sheet, SheetVersion | The player who filled it in, name, revision, and its content: operatives with their stats and weapons, and the rules of the team, its operatives and its weapons |

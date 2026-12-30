@@ -31,7 +31,7 @@ pub use change::{Change, ChangeAction, ChangeKind, ChangeSummary};
 pub use chronicle::{Chapter, chronicle, last_game};
 pub use deeds::{Deeds, Fate, Fighter};
 pub use error::{ApiError, ErrorCode};
-pub use faction::{Faction, FactionEdit, Sign, starter_factions};
+pub use faction::{Faction, FactionEdit, ICON_SIDE, Sign, starter_factions};
 pub use game::{Battle, BattleReport, GamePlan, NextGame, Outcome};
 pub use health::Health;
 pub use lore::{

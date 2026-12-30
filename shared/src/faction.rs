@@ -10,6 +10,9 @@ pub struct Faction {
     /// As in CSS: `#rrggbb`.
     pub colour: String,
     pub sign: Sign,
+    /// The ID of the picture that shows instead of the sign, if it has one.
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 /// The signs that a faction can have, so that colour alone never tells them apart.
@@ -59,10 +62,16 @@ pub struct FactionEdit {
     pub name: String,
     pub colour: String,
     pub sign: Sign,
+    #[serde(default)]
+    pub icon: Option<String>,
 }
+
+/// How many pixels a side of an icon can have. It is a square.
+pub const ICON_SIDE: u32 = 256;
 
 impl FactionEdit {
     /// The edit without spaces around the name, or what is wrong with it, for the player to read.
+    /// Whether the icon exists is for the server to find out.
     pub fn checked(self) -> Result<Self, &'static str> {
         let colour = self.colour.to_ascii_lowercase();
         let light = brightness(&colour).ok_or("Choose a colour, such as #58b2ff.")?;
@@ -76,6 +85,7 @@ impl FactionEdit {
             name: checked_name(&self.name)?,
             colour,
             sign: self.sign,
+            icon: self.icon,
         })
     }
 }
@@ -120,6 +130,7 @@ pub fn starter_factions<E>(
             name: name.to_owned(),
             colour: colour.to_owned(),
             sign,
+            icon: None,
         })
     });
     factions.collect()
@@ -134,6 +145,7 @@ mod tests {
             name: name.into(),
             colour: colour.into(),
             sign: Sign::Moon,
+            icon: None,
         }
         .checked()
     }

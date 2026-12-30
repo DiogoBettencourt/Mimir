@@ -2,18 +2,32 @@
 
 use crate::access::Member;
 use crate::change::{self, Step, columns};
-use crate::error::{Result, conflict, invalid};
+use crate::error::{Result, conflict, invalid, not_found};
+use crate::picture;
 use crate::secret;
 use crate::team::done;
+use serde_json::Value;
 use shared::{ChangeKind, Faction, FactionEdit, LinkKind};
 use worker::{D1Database, Request, Response};
 
-async fn read(request: &mut Request) -> Result<FactionEdit> {
+/// Reads what a player decided about a faction that has the icon `current`.
+async fn read(
+    request: &mut Request,
+    database: &D1Database,
+    member: &Member,
+    current: Option<&str>,
+) -> Result<FactionEdit> {
     let edit: FactionEdit = request
         .json()
         .await
         .map_err(|_| invalid("A faction needs a name, a colour and a sign."))?;
-    edit.checked().map_err(invalid)
+    let edit = edit.checked().map_err(invalid)?;
+    if let Some(icon) = &edit.icon
+        && !picture::can_be_icon(database, member, icon, current).await?
+    {
+        return Err(invalid("This icon cannot be used. Choose it again."));
+    }
+    Ok(edit)
 }
 
 pub async fn add(
@@ -21,13 +35,14 @@ pub async fn add(
     database: &D1Database,
     member: &Member,
 ) -> Result<Response> {
-    let edit = read(request).await?;
+    let edit = read(request, database, member, None).await?;
     let faction = Faction {
         id: secret::random()?,
         campaign_id: member.campaign_id().to_owned(),
         name: edit.name,
         colour: edit.colour,
         sign: edit.sign,
+        icon: edit.icon,
     };
     let step = Step::add(ChangeKind::Faction, &faction.id, columns(&faction)?);
     change::apply(database, member, vec![step]).await?;
@@ -40,7 +55,11 @@ pub async fn edit(
     member: &Member,
     id: &str,
 ) -> Result<Response> {
-    let fields = columns(&read(request).await?)?;
+    let old = change::row(database, member, ChangeKind::Faction, id)
+        .await?
+        .ok_or_else(not_found)?;
+    let current = old.get("icon").and_then(Value::as_str);
+    let fields = columns(&read(request, database, member, current).await?)?;
     change::edit(database, member, ChangeKind::Faction, id, fields).await?;
     done()
 }

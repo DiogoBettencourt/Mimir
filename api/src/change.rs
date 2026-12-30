@@ -406,6 +406,11 @@ pub async fn undo(database: &D1Database, member: &Member, id: &str) -> Result<()
         {
             picture::forget_removed(database, member, current.as_ref(), lore).await?;
         }
+        if entry.kind == ChangeKind::Faction
+            && let Some(faction) = &mut undone
+        {
+            picture::forget_removed_icon(database, member, current.as_ref(), faction).await?;
+        }
         if entry.kind == ChangeKind::LoreEntry
             && changes_readers(member.user_id(), &current, &undone)
         {
