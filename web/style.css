@@ -109,10 +109,6 @@ textarea { resize: vertical; }
 .row .emblem { margin-top: 2px; font-size: 24px; }
 .row .icon { align-self: center; width: 18px; height: 18px; color: var(--dim); }
 a.row:hover b { text-decoration: underline; text-underline-offset: 4px; }
-.campaigns { margin-top: 30px; }
-.campaigns .row { padding: 20px 0; }
-.campaigns b { font-size: 28px; }
-.campaigns small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .rows > li { display: flex; align-items: center; gap: 16px; padding: 13px 0; border-top: 1px solid var(--line); }
 .rows .grow { flex: 1; }
 h1 + .rows, h1 + ul { margin-top: 26px; }
@@ -285,16 +281,44 @@ section > button { margin-top: 16px; }
 
 .who { display: flex; align-items: center; gap: 18px; margin-top: 28px; }
 
-/* The way in, in front of a picture of the map. */
-.entry {
-  display: grid; align-content: end; justify-items: start; gap: 18px; min-height: 100dvh; padding: 40px max(var(--side), 6vw) 56px;
-  background: linear-gradient(90deg, rgb(11 10 10 / 88%), rgb(11 10 10 / 45%) 60%, transparent), linear-gradient(transparent 55%, var(--ground)), url(pictures/system.webp) 70% 40% / cover;
-}
-.entry h1 { font-size: clamp(76px, 12vw, 150px); line-height: .9; }
+/* One planet behind the first page, larger than the screen. It stays while the page scrolls. */
+.backdrop { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+.backdrop > * { position: absolute; left: 75%; top: -28lvh; width: 170lvh; height: 170lvh; max-width: none; margin-left: -85lvh; mask-image: radial-gradient(closest-side, #000 82%, transparent); }
+.backdrop > div { opacity: 0; transition: opacity .5s; }
+.backdrop.ready > div { opacity: 1; }
+/* The planet of the last visit, behind what the page says while it loads. */
+#last-planet { z-index: -1; }
+body:has(> #last-planet) :is(#start, .loading) { color: var(--ink); text-shadow: 0 0 3px #000, 0 0 12px #000; }
+.backdrop canvas { display: block; width: 100%; height: 100%; }
+.backdrop::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgb(11 10 10 / 92%) 24%, rgb(11 10 10 / 76%) 42%, transparent 68%), linear-gradient(rgb(11 10 10 / 70%), transparent 110px); }
+/* A picture of the map, where that cannot be drawn. */
+.backdrop.flat { background: url(pictures/system.webp) 70% 40% / cover; }
+.backdrop:has(+ .entry) > * { left: 50%; top: 26lvh; }
+.backdrop:has(+ .entry)::after { background: linear-gradient(rgb(11 10 10 / 75%), transparent 60%); }
+
+/* The way in. */
+.entry { position: relative; display: grid; align-content: start; justify-items: center; gap: 18px; min-height: 100dvh; padding: clamp(28px, 9vh, 110px) var(--side) 40px; text-align: center; }
+.entry h1 { font-size: clamp(92px, 13vw, 200px); line-height: .85; letter-spacing: -.045em; }
 .entry > :not(h1) { max-width: 520px; }
-.entry .lead { margin: 0; }
-.entry form { gap: 10px; margin: 0; }
+.entry .lead { margin: 6px 0 0; }
+.entry form { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 24px; margin: 8px 0 0; }
+.entry details { width: auto; }
+.entry details[open] { width: 100%; }
+.entry summary { justify-content: center; }
+.entry details, .entry .field { text-align: left; }
 .entry .hint { color: #cfc8be; }
+.entry details .hint, .entry .wrong { padding: 6px 10px; border-radius: 3px; background: rgb(11 10 10 / 75%); }
+
+/* The campaigns of a player. */
+.front { display: flex; flex-direction: column; min-height: 100dvh; }
+.front .top { z-index: 4; }
+.front > main { position: relative; margin-top: auto; padding: 24px var(--side) clamp(28px, 7vh, 72px); width: min(620px, 48vw); margin-left: 0; }
+.front h1 { font-size: clamp(46px, 5.4vw, 84px); }
+.front h1:first-child { font-size: clamp(52px, 6vw, 96px); }
+.others { margin-top: 34px; }
+.others button { border-radius: 0; font-weight: 400; text-align: left; }
+.others button:hover b { text-decoration: underline; text-underline-offset: 4px; }
+
 summary { display: flex; align-items: center; min-height: 48px; font-weight: 600; text-decoration: underline; text-decoration-color: var(--dim); text-underline-offset: 5px; cursor: pointer; }
 details[open] { margin-bottom: 12px; }
 
@@ -470,6 +494,23 @@ input[type="range"] { padding: 0; accent-color: var(--ink); }
   .deep.seeking .space { height: 56px; min-height: 56px; overflow: hidden; }
   .deep.seeking .sky, .deep.seeking .wait { visibility: hidden; }
   .deep.seeking .sky .galaxy-names { display: none; }
+}
+@media (max-width: 760px) {
+  .backdrop > * { left: 50%; width: 116lvh; height: 116lvh; margin-left: -58lvh; }
+  .backdrop::after { background: linear-gradient(rgb(11 10 10 / 80%), rgb(11 10 10 / 60%) 56px, transparent 110px); }
+  #last-planet::after { background: linear-gradient(rgb(11 10 10 / 85%) 130px, transparent 260px); }
+  .backdrop:has(+ .entry) > * { top: 16lvh; }
+  .backdrop:has(+ .entry)::after { background: linear-gradient(rgb(11 10 10 / 70%), transparent 40%, transparent 58%, rgb(11 10 10 / 90%) 82%); }
+  .entry { grid-template-rows: auto auto 1fr; padding: 64px var(--side) 20px; }
+  .entry:has(.wrong) { grid-template-rows: auto auto auto 1fr; }
+  .entry h1 { font-size: 31vw; }
+  .entry form { align-self: end; width: 100%; }
+  .entry .main { width: 100%; }
+  .entry .lead, .front .lead { font-size: 22px; }
+  /* What is written has its own shade, however long it is. */
+  .front > main { width: 100%; padding-top: 130px; background: linear-gradient(transparent, rgb(11 10 10 / 82%) 140px, var(--ground) 75%); }
+  .front h1, .front h1:first-child { font-size: 46px; }
+  .others { margin-top: 20px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 

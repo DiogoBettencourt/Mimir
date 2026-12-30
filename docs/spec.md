@@ -163,7 +163,7 @@ The records and rules are listed in [`shared`](../shared/README.md), which will 
 
 ## Screens
 
-Sign-in, galaxy map with what comes next, system view, planet page, codex, chronicle, team, operative, stats and rules, battle report, terrain, missions with their board, galaxy settings, and campaign settings. A secret pool is [to be decided](#to-be-decided).
+Sign-in, campaigns led by the next game on its planet, galaxy map with what comes next, system view, planet page, codex, chronicle, team, operative, stats and rules, battle report, terrain, missions with their board, galaxy settings, and campaign settings. A secret pool is [to be decided](#to-be-decided).
 
 ## 3D map
 

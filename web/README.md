@@ -2,11 +2,11 @@
 
 Mimir's interface, written in Rust with [Leptos](https://leptos.dev/) and rendered in the browser. It covers everything except the 3D views, which come from [`galaxy`](../galaxy/README.md) and [`map3d`](../map3d/README.md).
 
-> **Status: started.** Players can sign in, start, join and edit campaigns, and invite others. A campaign opens on its galaxy in 3D, with what comes next and who holds how much. Its other pages are next to it: its kill teams with their operatives, their factions, and its players. Outside a campaign, players fill in the stats and rules of their kill teams, which then show on the pages of the teams and operatives that use them. They list the terrain that the group owns and build missions with it on a board seen from above. Two players can plan their next game on a planet, which leads the start of the campaign and starts a fight there. Afterwards someone records who won, another player confirms it, and the planet can change hands. They write stories, link them to planets and star systems, factions, kill teams, operatives and each other, choose who can read them, and search them. The chronicle tells the games and those stories that have a place in it as one history, and the page of a relic shows who held it. The replay plays the war back in the galaxy, game by game.
+> **Status: started.** Players can sign in, start, join and edit campaigns, and invite others. The first page leads with their next game, on its planet in 3D. A campaign opens on its galaxy in 3D, with what comes next and who holds how much. Its other pages are next to it: its kill teams with their operatives, their factions, and its players. Outside a campaign, players fill in the stats and rules of their kill teams, which then show on the pages of the teams and operatives that use them. They list the terrain that the group owns and build missions with it on a board seen from above. Two players can plan their next game on a planet, which leads the start of the campaign and starts a fight there. Afterwards someone records who won, another player confirms it, and the planet can change hands. They write stories, link them to planets and star systems, factions, kill teams, operatives and each other, choose who can read them, and search them. The chronicle tells the games and those stories that have a place in it as one history, and the page of a relic shows who held it. The replay plays the war back in the galaxy, game by game.
 
 ## Screens
 
-Sign-in, galaxy, system view, planet page, codex, chronicle, team, operative, stats and rules, battle report, terrain, missions with their board, galaxy settings, and campaign settings. A secret pool is [to be decided](../docs/spec.md#to-be-decided).
+Sign-in, campaigns with the next game, galaxy, system view, planet page, codex, chronicle, team, operative, stats and rules, battle report, terrain, missions with their board, galaxy settings, and campaign settings. A secret pool is [to be decided](../docs/spec.md#to-be-decided).
 
 ## How it is built up
 
@@ -14,7 +14,8 @@ Sign-in, galaxy, system view, planet page, codex, chronicle, team, operative, st
 | --- | --- |
 | `main.rs` | The navigation, and which address opens which screen. Without an account, every address opens the sign-in screen |
 | `account.rs` | Signing in and out. Screens behind the sign-in screen can use the player's account with `expect_context::<User>()` |
-| `campaigns.rs` | The list of campaigns, and starting or joining one |
+| `front.rs` | The first page: the campaigns of the player, led by the next game, and the planet behind them and behind the sign-in screen |
+| `campaigns.rs` | Starting a campaign, and joining one |
 | `campaign.rs` | A campaign with its navigation, the menu under its name, where the galaxy is shown, and its settings. Everything inside can use the campaign with `expect_context::<Open>()` |
 | `factions.rs` | The page of a faction |
 | `game.rs` | The next games: planning them, changing them and calling them off |
@@ -35,7 +36,7 @@ Sign-in, galaxy, system view, planet page, codex, chronicle, team, operative, st
 | [`style.css`](style.css) | The look. Colours are set once, at the top |
 | [`prototype/`](prototype/README.md) | The app with sample data instead of a server, for a website that only has files |
 | `fonts/` | [Newsreader](https://github.com/productiontype/Newsreader), [Figtree](https://github.com/erikdkennedy/figtree) and [Cinzel](https://github.com/NDISCOVER/Cinzel), under the SIL Open Font License. They come from Mimir itself, so that no one else learns who plays |
-| `pictures/` | A picture of a star system, behind the sign-in screen |
+| `pictures/` | Behind the first page: the planet of the sign-in screen, until the real one is drawn, and a star system where a planet cannot be drawn |
 | [`index.html`](index.html) | What shows before the app runs, or when it cannot start |
 
 Use `Load` for everything that comes from the API, so that no screen forgets the loading and error states.
@@ -43,7 +44,7 @@ Use `Load` for everything that comes from the API, so that no screen forgets the
 ## Rules for this crate
 
 - **Phone first.** Every screen must be readable and usable on a phone.
-- **3D is optional.** Load `galaxy` only in a campaign, and `map3d` only when a player looks at planets. Every page must work without them. Lists and the search then lead to every place.
+- **3D is optional.** Load `galaxy` only in a campaign, and `map3d` only when a page shows planets, as the first one does. Every page must work without them. Lists and the search then lead to every place.
 - **No secrets in the browser.** Show what the API returns. Never fetch hidden content and hide it here, because players can read anything the browser receives.
 - **Links know the folder.** Use `A` from `components.rs`, not the one of the router, because the [prototype](prototype/README.md) is in a folder of its website.
 - **No rules here.** Use the ones in [`shared`](../shared/README.md) and [`galaxy`](../galaxy/README.md).
@@ -82,11 +83,13 @@ trunk build --release
 
 The result goes to `web/dist/`, which the API Worker serves. Each file must stay under Cloudflare's 25 MiB limit.
 
-On 29 December 2026, the app took 5,105 kB, of which 5,037 kB is WebAssembly (1,653 kB compressed with gzip). The pages of the galaxy are about 1,140 kB of that, and those of terrain and missions about 760 kB. The fonts add 94 kB and the picture 52 kB. The galaxy adds [417 kB](../galaxy/README.md#numbers), which the browser only loads in a campaign, on a phone only when a page shows it, as the first one does, and the planets [about 270 kB](../map3d/README.md#targets), which it only loads when a player looks at them.
+On 29 December 2026, the app took 5,105 kB, of which 5,037 kB is WebAssembly (1,653 kB compressed with gzip). The pages of the galaxy are about 1,140 kB of that, and those of terrain and missions about 760 kB. The fonts add 94 kB and the two pictures 186 kB. The galaxy adds [417 kB](../galaxy/README.md#numbers), which the browser only loads in a campaign, on a phone only when a page shows it, as the first one does, and the planets [about 270 kB](../map3d/README.md#targets), which it loads for the first page, or once a player looks at them.
+
+The planet of the first page takes a while to draw, so the page does not wait for it. When it is complete, the browser keeps a picture of it, about 150 kB in its local storage. The next visit shows that picture before the app has loaded, and fades to the real planet once that is complete. The planet of the sign-in screen is always the same, and its picture comes with the app. On the first page, the 3D code also loads and compiles its shaders next to the app instead of after it.
 
 ## Test
 
-The browser test opens the [built app](#build) in Chrome, with a stand-in for the API. It checks, on a phone and a wide screen, the navigation, the menus, the galaxy with and without 3D, the pages of factions, kill teams and operatives, planning, recording and confirming a game, the history of operatives, reading, writing and searching stories, the chronicle, who held a relic, changing planets and systems, finding systems and choosing stars there, importing a setting, the replay of the war with and without 3D, filling in the stats and rules of a kill team, listing terrain, building a board by touch, mouse and keyboard, choosing a mission, the mission that a game keeps, signing in and out, invite codes, campaigns, the loading, empty and error states, contrast and labels with [axe](https://github.com/dequelabs/axe-core), the keyboard focus, and that everything fits a small phone:
+The browser test opens the [built app](#build) in Chrome, with a stand-in for the API. It checks, on a phone and a wide screen, the first page with and without 3D, the navigation, the menus, the galaxy with and without 3D, the pages of factions, kill teams and operatives, planning, recording and confirming a game, the history of operatives, reading, writing and searching stories, the chronicle, who held a relic, changing planets and systems, finding systems and choosing stars there, importing a setting, the replay of the war with and without 3D, filling in the stats and rules of a kill team, listing terrain, building a board by touch, mouse and keyboard, choosing a mission, the mission that a game keeps, signing in and out, invite codes, campaigns, the loading, empty and error states, contrast and labels with [axe](https://github.com/dequelabs/axe-core), the keyboard focus, and that everything fits a small phone:
 
 ```sh
 cd web/browser-test
@@ -96,6 +99,6 @@ npm test
 
 `npm run prototype` does the same for the [prototype](prototype/README.md), once that is built.
 
-To use Edge instead, set the environment variable `BROWSER` to `msedge`. Pictures of the screens are saved in `pictures/`. On GitHub they are attached to each run of the checks.
+To use Edge instead, set the environment variable `BROWSER` to `msedge`. Pictures of the screens are saved in `pictures/`, with a new one of the sign-in screen's planet, `planet.jpg`. When planets look different, copy that one to `web/pictures/`. On GitHub they are attached to each run of the checks.
 
 The 3D views load and run in every test, but only the tests that call `drawMap` fill in its pixels, because that is slow without a graphics chip. In the pictures of the other tests, they are dark. How the planets look is checked by the [test of `map3d`](../map3d/README.md#test).

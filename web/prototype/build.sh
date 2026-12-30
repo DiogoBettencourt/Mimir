@@ -18,8 +18,9 @@ sed --in-place \
   -e "s#<head>#<head>$extra#" \
   -e "s#href=\"/fonts/#href=\"$base/fonts/#" \
   -e "s#import('/#import('$base/#" \
+  -e "s#pathname === '/'#pathname === '$base/'#" \
   "$result/index.html"
-if grep --quiet "[\"']/\(fonts\|map3d\|galaxy\)/" "$result/index.html"; then
+if grep --quiet "[\"']/\(\(fonts\|map3d\|galaxy\)/\|'\)" "$result/index.html"; then
   echo "index.html still leads out of $base" >&2
   exit 1
 fi

@@ -1,51 +1,11 @@
-//! The player's campaigns, and the ways to get into one.
+//! The ways to get into a campaign: starting and joining one.
 
 use crate::api;
-use crate::components::{A, Icon, Load, NEXT, Screen, Sending};
+use crate::components::{Screen, Sending};
 use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
 use leptos_router::hooks::use_navigate;
-use shared::{Campaign, NewCampaign};
-
-#[component]
-pub fn Campaigns() -> impl IntoView {
-    view! {
-        <Screen title="Campaigns" first=true>
-            <Load what="your campaigns" from=api::campaigns show=list />
-        </Screen>
-    }
-}
-
-fn list(campaigns: Vec<Campaign>) -> impl IntoView {
-    let rows = campaigns.into_iter().map(|campaign| {
-        let description = (!campaign.description.is_empty())
-            .then(|| view! { <small>{campaign.description}</small> });
-        view! {
-            <li>
-                <A href=format!("/campaigns/{}", campaign.id) attr:class="row">
-                    <span><b>{campaign.name}</b>{description}</span>
-                    <Icon path=NEXT />
-                </A>
-            </li>
-        }
-    });
-    let rows = rows.collect_view();
-    view! {
-        {if rows.is_empty() {
-            view! {
-                <p class="lead">"You are not in a campaign yet. Start one for your group, or join a friend's with the code they sent you."</p>
-            }.into_any()
-        } else {
-            view! { <ul class="campaigns">{rows}</ul> }.into_any()
-        }}
-        <div class="doit">
-            <A href="/new" attr:class="button main">"New campaign"</A>
-            <A href="/join" attr:class="button quiet">"Join with a code"</A>
-            <A href="/sheets" attr:class="button quiet">"Stats and rules"</A>
-            <A href="/missions" attr:class="button quiet">"Missions and terrain"</A>
-        </div>
-    }
-}
+use shared::NewCampaign;
 
 #[component]
 pub fn Join() -> impl IntoView {

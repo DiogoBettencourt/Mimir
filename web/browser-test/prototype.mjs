@@ -13,7 +13,7 @@ const SITE = new URL("../prototype/dist/", import.meta.url);
 const PICTURES = new URL("./pictures/", import.meta.url);
 const BASE = process.env.BASE ?? "/mimir/";
 const TYPES = {
-  ".css": "text/css", ".html": "text/html", ".js": "text/javascript",
+  ".css": "text/css", ".html": "text/html", ".jpg": "image/jpeg", ".js": "text/javascript",
   ".wasm": "application/wasm", ".webp": "image/webp", ".woff2": "font/woff2",
 };
 const PHONE = { width: 412, height: 915 };

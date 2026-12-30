@@ -1,6 +1,6 @@
 # map3d
 
-The planets of one star system in 3D, written in Rust and compiled to WebAssembly. It draws with its own small WebGL2 renderer and uses no game engine. [`web`](../web/README.md) loads it when a player looks at the planets of a system.
+The planets of one star system in 3D, written in Rust and compiled to WebAssembly. It draws with its own small WebGL2 renderer and uses no game engine. [`web`](../web/README.md) loads it when a player looks at the planets of a system, and shows one planet with it behind its first page.
 
 > **Status: prototype.** The app shows every star system of the [galaxy](../galaxy/README.md) with it, and [`index.html`](index.html) is a page to test it on. Holders are only shown by the names, which the page makes. Storms and battle scars are not drawn.
 
