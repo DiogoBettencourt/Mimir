@@ -32,8 +32,6 @@ const FRICTION: f32 = 0.94;
 const ZOOM: (f32, f32) = (0.4, 1.7);
 /// The eye stays this far from the middle of a planet, compared to its radius.
 const CLOSEST: f32 = 1.4;
-/// Up close, the other planets are as small as they would be in a real sky.
-const DISTANT_SIZE: f32 = 0.22;
 /// Speed of the steady turn used for measurements, in radians per second.
 const SPIN_SPEED: f32 = 0.5;
 
@@ -180,15 +178,6 @@ impl Map {
         self.selection == Some(planet) || self.leaving == Some(planet)
     }
 
-    /// How large to draw a planet.
-    pub fn size(&self, planet: usize) -> f32 {
-        let radius = self.bodies[planet].radius;
-        if self.is_in_focus(planet) {
-            return radius;
-        }
-        radius * (DISTANT_SIZE + (1.0 - DISTANT_SIZE) * self.farness())
-    }
-
     /// Fits the view to a canvas that has changed.
     pub fn resize(&mut self, size: Vec2, insets: Insets) {
         let before = self.screen;
@@ -293,16 +282,22 @@ impl Map {
         self.changed = true;
     }
 
-    /// The planet under a finger or the mouse, or close to it.
+    /// The planet under a finger or the mouse, or close to it. One in front hides those behind it.
     pub fn pick(&self, position: Vec2) -> Option<usize> {
         let camera = self.camera();
-        let near = (0..self.bodies.len()).filter_map(|index| {
-            let spot = camera.spot(self.bodies[index].position);
-            let radius = (self.size(index) * spot.scale + TOUCH_EDGE).max(TOUCH_RADIUS);
-            let away = spot.place.distance(position) / radius;
-            (spot.depth > 0.0 && away < 1.0).then_some((index, away))
+        let near = self.bodies.iter().enumerate().filter_map(|(index, body)| {
+            let spot = camera.spot(body.position);
+            let away = spot.place.distance(position);
+            let radius = body.radius * spot.scale;
+            let beside = away / (radius + TOUCH_EDGE).max(TOUCH_RADIUS);
+            let order = if away < radius {
+                (false, spot.depth)
+            } else {
+                (true, beside)
+            };
+            (spot.depth > 0.0 && beside < 1.0).then_some((index, order))
         });
-        near.min_by(|a, b| a.1.total_cmp(&b.1))
+        near.min_by(|(_, a), (_, b)| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))
             .map(|(index, _)| index)
     }
 
@@ -466,6 +461,20 @@ mod tests {
         settle(&mut map);
         assert!((map.view.distance - before.distance).abs() < 0.01);
         assert!(!tap(&mut map, Vec2::splat(5.0)));
+    }
+
+    #[test]
+    fn a_planet_hides_those_behind_it_from_a_tap() {
+        let mut map = map();
+        map.select(Some(0));
+        settle(&mut map);
+        let (camera, front) = (map.camera(), map.bodies[0].position);
+        // Off the middle of the planet in front, and right on the other one.
+        let behind = front + camera.ahead * 20.0 + camera.right * 0.4;
+        map.bodies[1].position = behind;
+        let place = camera.spot(behind).place;
+        assert!(place.distance(camera.spot(front).place) > 5.0);
+        assert_eq!(map.pick(place), Some(0));
     }
 
     #[test]
