@@ -4,11 +4,12 @@ use glam::{Mat3, Vec2, Vec3};
 use js_sys::{Float32Array, Object};
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
-    HtmlCanvasElement, WebGl2RenderingContext as Gl, WebGlContextAttributes, WebGlPowerPreference,
-    WebGlProgram, WebGlShader, WebGlTexture, WebGlUniformLocation, WebGlVertexArrayObject,
+    HtmlCanvasElement, WebGl2RenderingContext as Gl, WebGlContextAttributes, WebGlFramebuffer,
+    WebGlPowerPreference, WebGlProgram, WebGlShader, WebGlTexture, WebGlUniformLocation,
+    WebGlVertexArrayObject,
 };
 
-use crate::grit;
+use crate::{grit, hull::SOLID};
 
 /// From the extension KHR_parallel_shader_compile.
 const COMPLETION_STATUS: u32 = 0x91B1;
@@ -208,6 +209,53 @@ pub fn noise(gl: &Gl) -> Option<WebGlTexture> {
     let filter = Gl::LINEAR_MIPMAP_LINEAR as i32;
     gl.tex_parameteri(Gl::TEXTURE_3D, Gl::TEXTURE_MIN_FILTER, filter);
     Some(texture)
+}
+
+/// Where a ship has walls, from hull.rs, with its smaller copies.
+pub fn solid(gl: &Gl, points: &[u8]) -> Option<WebGlTexture> {
+    let texture = gl.create_texture()?;
+    gl.bind_texture(Gl::TEXTURE_3D, Some(&texture));
+    let [wide, high, deep] = SOLID.map(|size| size as i32);
+    gl.tex_storage_3d(Gl::TEXTURE_3D, 6, Gl::R8, wide, high, deep);
+    gl.tex_sub_image_3d_with_opt_u8_array(
+        Gl::TEXTURE_3D,
+        0,
+        0,
+        0,
+        0,
+        wide,
+        high,
+        deep,
+        Gl::RED,
+        Gl::UNSIGNED_BYTE,
+        Some(points),
+    )
+    .ok()?;
+    gl.generate_mipmap(Gl::TEXTURE_3D);
+    let set = |name, value: u32| gl.tex_parameteri(Gl::TEXTURE_3D, name, value as i32);
+    set(Gl::TEXTURE_MIN_FILTER, Gl::LINEAR_MIPMAP_LINEAR);
+    for side in [Gl::TEXTURE_WRAP_S, Gl::TEXTURE_WRAP_T, Gl::TEXTURE_WRAP_R] {
+        set(side, Gl::CLAMP_TO_EDGE);
+    }
+    Some(texture)
+}
+
+/// A picture of how far away things are, and what is needed to draw it. A shader can ask it whether
+/// something is in the shadow.
+pub fn depths(gl: &Gl, wide: i32, high: i32) -> Option<(WebGlFramebuffer, WebGlTexture)> {
+    let texture = gl.create_texture()?;
+    gl.bind_texture(Gl::TEXTURE_2D, Some(&texture));
+    gl.tex_storage_2d(Gl::TEXTURE_2D, 1, Gl::DEPTH_COMPONENT24, wide, high);
+    let set = |name, value: u32| gl.tex_parameteri(Gl::TEXTURE_2D, name, value as i32);
+    set(Gl::TEXTURE_MIN_FILTER, Gl::LINEAR);
+    set(Gl::TEXTURE_MAG_FILTER, Gl::LINEAR);
+    set(Gl::TEXTURE_COMPARE_MODE, Gl::COMPARE_REF_TO_TEXTURE);
+    let frame = gl.create_framebuffer()?;
+    gl.bind_framebuffer(Gl::FRAMEBUFFER, Some(&frame));
+    let place = Gl::DEPTH_ATTACHMENT;
+    gl.framebuffer_texture_2d(Gl::FRAMEBUFFER, place, Gl::TEXTURE_2D, Some(&texture), 0);
+    gl.bind_framebuffer(Gl::FRAMEBUFFER, None);
+    Some((frame, texture))
 }
 
 /// An empty cube map with room for its smaller copies. `size` is the width of a side.

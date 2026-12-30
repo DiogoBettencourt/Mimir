@@ -4,23 +4,28 @@ use glam::{Mat3, Vec3};
 
 use crate::{
     camera::{Camera, side},
+    hull::Class,
     map::START,
     scene::Body,
 };
 
-/// A planet that two sides fight over, with the colours of both.
+/// A planet that two sides fight over, with the colours and the kind of ships
+/// of both.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct War {
     /// Its place in the list of planets.
     pub planet: usize,
     pub colours: [Vec3; 2],
+    pub classes: [Class; 2],
 }
 
 /// Which of the two fleets a ship belongs to, its angle around the planet, and its height, distance
 /// and length, in sizes of the planet.
 type Berth = (usize, f32, f32, f32, f32);
 
-const BERTHS: [Berth; 6] = [
+/// How many ships there are over a planet.
+pub const SHIPS: usize = 6;
+const BERTHS: [Berth; SHIPS] = [
     (0, 1.08, -0.42, 1.3, 0.62),
     (0, 0.72, -0.2, 1.34, 0.22),
     (0, 1.42, -0.66, 1.2, 0.2),
@@ -37,6 +42,9 @@ const SWAY_SPEED: f32 = 0.014;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Ship {
     pub planet: usize,
+    /// Its place among the ships over that planet.
+    pub berth: usize,
+    pub class: Class,
     pub position: Vec3,
     pub length: f32,
     /// The directions of its bow, its masts and its right side.
@@ -54,12 +62,17 @@ impl Ship {
 pub fn ships(war: &War, body: &Body, time: f32) -> impl Iterator<Item = Ship> {
     let (sin, cos) = side(body.position).sin_cos();
     let (right, back) = (Vec3::new(cos, 0.0, -sin), Vec3::new(sin, 0.0, cos));
-    let War { planet, colours } = *war;
+    let War {
+        planet,
+        colours,
+        classes,
+    } = *war;
     let (middle, radius) = (body.position, body.radius);
     let sway = SWAY * ((time - START) * SWAY_SPEED).sin();
     BERTHS
         .into_iter()
-        .map(move |(fleet, angle, height, distance, length)| {
+        .enumerate()
+        .map(move |(berth, (fleet, angle, height, distance, length))| {
             // The fleets go around in opposite directions.
             let way = if fleet == 0 { 1.0 } else { -1.0 };
             let (sin, cos) = (angle + sway * way).sin_cos();
@@ -70,6 +83,8 @@ pub fn ships(war: &War, body: &Body, time: f32) -> impl Iterator<Item = Ship> {
             let beam = ahead.cross((Vec3::Y + out * 0.28).normalize()).normalize();
             Ship {
                 planet,
+                berth,
+                class: classes[fleet],
                 position,
                 length: length * radius,
                 turn: Mat3::from_cols(ahead, beam.cross(ahead), beam),
@@ -261,6 +276,7 @@ mod tests {
     const WAR: War = War {
         planet: 5,
         colours: [Vec3::X, Vec3::Z],
+        classes: [Class::Cathedral, Class::Living],
     };
 
     #[test]

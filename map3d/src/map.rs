@@ -371,6 +371,7 @@ impl Map {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hull::Class;
     use crate::scene::tests::sample;
 
     const PHONE: Vec2 = Vec2::new(412.0, 915.0);
@@ -481,6 +482,7 @@ mod tests {
         map.set_wars(vec![War {
             planet: 99,
             colours: [Vec3::X; 2],
+            classes: [Class::Cathedral; 2],
         }]);
         assert_eq!(map.next(), None);
     }
@@ -532,6 +534,7 @@ mod tests {
         let war = |planet| War {
             planet,
             colours: [Vec3::X, Vec3::Z],
+            classes: [Class::Cathedral; 2],
         };
         map.set_wars(vec![war(5), war(7)]);
         assert_eq!((map.next(), map.ships().len()), (Some(5), 12));

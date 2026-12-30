@@ -1,14 +1,14 @@
 //! Draws the map straight to the canvas with WebGL2, from far to near.
 
-use glam::{Vec2, Vec3};
-use web_sys::{WebGl2RenderingContext as Gl, WebGlTexture};
+use glam::{Mat3, Vec2, Vec3};
+use web_sys::{WebGl2RenderingContext as Gl, WebGlFramebuffer, WebGlTexture};
 
 use super::paint::{Painter, Painting, Skin, finish_all};
 use crate::{
     camera::Camera,
-    fleet::{Bombardment, Hit, Ship},
-    gl::{Program, Shape, Value, noise},
-    hull::ship as hull,
+    fleet::{Bombardment, Hit, SHIPS, Ship},
+    gl::{Program, Shape, Value, depths, noise, solid as solid_texture},
+    hull::{Class, room, ship as hull, solid},
     look::{Ring, light},
     map::Map,
     scene::{SUN, stars},
@@ -26,7 +26,11 @@ const FULL: &str = "#define LIGHT 0\n";
 const SIMPLE_SHIP: f32 = 70.0;
 /// Steps along each orbit.
 const CIRCLE: u16 = 240;
-const ENGINE: Vec3 = Vec3::new(1.0, 0.55, 0.26);
+/// Pixels for the shadows on one ship, and how far the light may turn before they are drawn again, in
+/// radians.
+const SHADE: [i32; 2] = [1024, 512];
+const SHADE_PHONE: [i32; 2] = [512, 256];
+const SHADE_TURN: f32 = 0.003;
 /// How many planets keep their fine textures.
 const FINE_PLANETS: usize = 2;
 
@@ -35,6 +39,25 @@ enum Thing<'a> {
     Sun,
     Planet(usize),
     Ship(&'a Ship),
+}
+
+/// What the ships of a class look like.
+struct Yard {
+    class: Class,
+    great: Shape,
+    small: Shape,
+    /// The middle and half the size of the box around it, and where in it the walls are.
+    room: [Vec3; 2],
+    solid: Option<WebGlTexture>,
+}
+
+/// The shadows on the ships: one picture with a part for each of them.
+struct Shade {
+    frame: WebGlFramebuffer,
+    picture: WebGlTexture,
+    size: [i32; 2],
+    /// Which ship each part shows, and how it lies in the light.
+    parts: [Option<(usize, Class, Mat3)>; SHIPS],
 }
 
 pub struct Renderer {
@@ -52,8 +75,10 @@ pub struct Renderer {
     strike_program: Program,
     stars: Shape,
     circle: Shape,
-    great_ship: Shape,
-    small_ship: Shape,
+    shade_program: Program,
+    shade: Option<Shade>,
+    /// Only the classes that were needed so far.
+    yards: Vec<Yard>,
     sky: Option<WebGlTexture>,
     /// Detail finer than the textures of the planets.
     noise: Option<WebGlTexture>,
@@ -77,7 +102,6 @@ impl Renderer {
                 [share, -1.0, share, 1.0]
             })
             .collect();
-        let ship = |full| Shape::new(&gl, hull(full).as_flattened(), &[3, 3, 1]);
         Ok(Self {
             ready: false,
             fleets_ready: false,
@@ -105,7 +129,16 @@ impl Renderer {
             )?,
             ship_program: program(
                 &[VIEW, include_str!("../shaders/ship.vert")],
-                &[NOISE, TONE, include_str!("../shaders/ship.frag")],
+                &[
+                    if phone { LIGHT } else { FULL },
+                    NOISE,
+                    TONE,
+                    include_str!("../shaders/ship.frag"),
+                ],
+            )?,
+            shade_program: program(
+                &[include_str!("../shaders/shade.vert")],
+                &[include_str!("../shaders/shade.frag")],
             )?,
             glow_program: program(&[VIEW, BALL], &[TONE, include_str!("../shaders/glow.frag")])?,
             beam_program: program(
@@ -118,8 +151,8 @@ impl Renderer {
             )?,
             stars: Shape::new(&gl, stars().as_flattened(), &[4, 3])?,
             circle: Shape::new(&gl, &circle, &[2])?,
-            great_ship: ship(true)?,
-            small_ship: ship(false)?,
+            shade: None,
+            yards: Vec::new(),
             sky: None,
             noise: noise(&gl),
             phone,
@@ -156,21 +189,98 @@ impl Renderer {
         Ok(self.ready)
     }
 
-    /// Whether the fleets appeared just now, as they do not hold up the planets.
-    pub fn brings_fleets(&mut self) -> Result<bool, String> {
-        if self.fleets_ready {
+    /// Whether ships appeared just now, as they do not hold up the planets. Builds at most one class of
+    /// them at a time, so that the map stays fluid.
+    pub fn brings_fleets(&mut self, map: &Map) -> Result<bool, String> {
+        if !self.fleets_ready {
+            self.fleets_ready = finish_all(
+                &self.gl,
+                &mut [
+                    &mut self.ship_program,
+                    &mut self.shade_program,
+                    &mut self.glow_program,
+                    &mut self.beam_program,
+                    &mut self.strike_program,
+                ],
+            )?;
             return Ok(false);
         }
-        self.fleets_ready = finish_all(
-            &self.gl,
-            &mut [
-                &mut self.ship_program,
-                &mut self.glow_program,
-                &mut self.beam_program,
-                &mut self.strike_program,
-            ],
-        )?;
-        Ok(self.fleets_ready)
+        let missing = |class: &Class| !self.yards.iter().any(|yard| yard.class == *class);
+        let Some(class) = map.ships().iter().map(|ship| ship.class).find(missing) else {
+            return Ok(false);
+        };
+        let gl = &self.gl;
+        let shape = |corners: &[[f32; 7]]| Shape::new(gl, corners.as_flattened(), &[3, 3, 1]);
+        let great = hull(class, true);
+        let room = room(&great);
+        self.yards.push(Yard {
+            class,
+            great: shape(&great)?,
+            small: shape(&hull(class, false))?,
+            room,
+            solid: solid_texture(gl, &solid(&great, room)),
+        });
+        if self.shade.is_none() {
+            let size = if self.phone { SHADE_PHONE } else { SHADE };
+            self.shade =
+                depths(gl, size[0] * 2, size[1] * SHIPS as i32 / 2).map(|(frame, picture)| Shade {
+                    frame,
+                    picture,
+                    size,
+                    parts: [None; SHIPS],
+                });
+        }
+        Ok(true)
+    }
+
+    /// Draws the shadows on the ships that are close, if they have changed.
+    fn cast(&mut self, ships: &[Ship], camera: &Camera) {
+        let (gl, Some(shade)) = (&self.gl, &mut self.shade) else {
+            return;
+        };
+        let mut drawing = false;
+        for ship in ships.iter().filter(|ship| is_close(ship, camera)) {
+            let Some(yard) = self.yards.iter().find(|yard| yard.class == ship.class) else {
+                continue;
+            };
+            let sun = ship.turn.transpose() * sunlight(ship);
+            let known = shade.parts[ship.berth].is_some_and(|(planet, class, onto)| {
+                let before = onto.row(2).normalize();
+                (planet, class) == (ship.planet, ship.class) && before.distance(sun) < SHADE_TURN
+            });
+            if known {
+                continue;
+            }
+            // The ship lies along the longer side of its part, and fills it.
+            let across = (Vec3::X - sun * sun.x).normalize_or(Vec3::Y);
+            let [middle, half] = yard.room;
+            let axes = [across, sun.cross(across), sun].map(|axis| axis / axis.abs().dot(half));
+            let onto = Mat3::from_cols_array_2d(&axes.map(|axis| axis.to_array())).transpose();
+            shade.parts[ship.berth] = Some((ship.planet, ship.class, onto));
+            if !drawing {
+                drawing = true;
+                gl.bind_framebuffer(Gl::FRAMEBUFFER, Some(&shade.frame));
+                gl.disable(Gl::BLEND);
+                gl.enable(Gl::DEPTH_TEST);
+                gl.enable(Gl::SCISSOR_TEST);
+                self.shade_program.choose(gl);
+            }
+            let [wide, high] = shade.size;
+            let (column, row) = (ship.berth as i32 % 2, ship.berth as i32 / 2);
+            gl.viewport(column * wide, row * high, wide, high);
+            gl.scissor(column * wide, row * high, wide, high);
+            gl.clear(Gl::DEPTH_BUFFER_BIT);
+            self.shade_program.set(
+                gl,
+                &[("onto", Value::Turn(onto)), ("heart", Value::Three(middle))],
+            );
+            yard.great.draw(gl, Gl::TRIANGLES);
+        }
+        if drawing {
+            gl.disable(Gl::SCISSOR_TEST);
+            gl.disable(Gl::DEPTH_TEST);
+            gl.bind_framebuffer(Gl::FRAMEBUFFER, None);
+        }
     }
 
     /// Forgets the planets, for a map with other ones.
@@ -239,9 +349,13 @@ impl Renderer {
         false
     }
 
-    pub fn draw(&self, map: &Map, (width, height): (u32, u32)) {
-        let gl = &self.gl;
+    pub fn draw(&mut self, map: &Map, (width, height): (u32, u32)) {
         let camera = map.camera();
+        let ships: Vec<_> = map.ships();
+        let built = |ship: &Ship| self.yards.iter().any(|yard| yard.class == ship.class);
+        let ships: Vec<_> = ships.into_iter().filter(built).collect();
+        self.cast(&ships, &camera);
+        let gl = &self.gl;
         let screen = map.screen().size;
         let far = map.farness();
         let shared = [
@@ -297,10 +411,6 @@ impl Renderer {
             }
         }
 
-        let ships = match self.fleets_ready {
-            true => map.ships(),
-            false => Vec::new(),
-        };
         let bombardment = map.bombardment(&ships, &camera);
         let away = |position: Vec3| position.distance(camera.position);
         let mut things = vec![(away(Vec3::ZERO), Thing::Sun)];
@@ -347,7 +457,7 @@ impl Renderer {
                     }
                 }
             }
-            if last_war == Some(index) && self.fleets_ready {
+            if last_war == Some(index) && !ships.is_empty() {
                 self.draw_bombardment(&bombardment, &choose);
             }
         }
@@ -424,20 +534,28 @@ impl Renderer {
     }
 
     fn draw_ship(&self, map: &Map, camera: &Camera, ship: &Ship, choose: &impl Fn(&Program)) {
+        let Some(yard) = self.yards.iter().find(|yard| yard.class == ship.class) else {
+            return;
+        };
         let gl = &self.gl;
         let body = &map.bodies[ship.planet];
         let pixels = ship.length * camera.spot(ship.position).scale;
         // Dark behind the planet.
-        let sun = -ship.position.normalize_or(Vec3::X);
+        let sun = sunlight(ship);
         let from = ship.position - body.position;
         let along = from.dot(sun);
         let clear = (from - sun * along).length() / body.radius;
         let shine = match along {
-            behind if behind < 0.0 => ((clear - 0.94) * 8.0).clamp(0.0, 1.0),
+            behind if behind < 0.0 => ((clear - 0.98) * 14.0).clamp(0.0, 1.0),
             _ => 1.0,
         };
+        // What the planet sends back depends on how much of its day the ship can see.
+        let out = from.normalize_or(Vec3::Y);
+        let day = (0.5 + 0.5 * out.dot(sun)).powf(1.6);
+        let ground = light(body.look.air) * 0.5 + light(body.look.paint[4]) * 0.7;
 
-        let stern = ship.position - ship.ahead() * 0.505 * ship.length;
+        let (engine, power) = ship.class.engine();
+        let stern = ship.position - ship.ahead() * 0.5 * ship.length;
         choose(&self.beam_program);
         self.beam_program.set(
             gl,
@@ -447,17 +565,36 @@ impl Renderer {
                     "two",
                     Value::Three(stern - ship.ahead() * 0.42 * ship.length),
                 ),
-                ("tint", Value::Three(ENGINE)),
-                ("power", Value::One(0.5)),
+                ("tint", Value::Three(engine)),
+                ("power", Value::One(0.4 * power)),
                 ("tail", Value::One(1.0)),
                 ("wide", Value::One((0.05 * pixels).min(60.0))),
             ],
         );
         gl.draw_arrays(Gl::TRIANGLE_STRIP, 0, 4);
         choose(&self.glow_program);
-        self.set_glow(stern, ship.length * 0.24, ENGINE, 0.7);
+        self.set_glow(stern, ship.length * 0.24, engine, 0.6 * power);
         gl.draw_arrays(Gl::TRIANGLE_STRIP, 0, 4);
 
+        // Its place in the picture of the shadows, if it has one.
+        let close = is_close(ship, camera);
+        let part = self.shade.as_ref().filter(|_| close).and_then(|shade| {
+            let (_, _, onto) = shade.parts[ship.berth]?;
+            gl.active_texture(Gl::TEXTURE4);
+            gl.bind_texture(Gl::TEXTURE_2D, Some(&shade.picture));
+            Some(onto)
+        });
+        gl.active_texture(Gl::TEXTURE5);
+        gl.bind_texture(Gl::TEXTURE_3D, yard.solid.as_ref());
+        gl.active_texture(Gl::TEXTURE0);
+        let [middle, half] = yard.room;
+        let high = 2.0 / SHIPS as f32;
+        let tile = [
+            (ship.berth % 2) as f32 * 0.5,
+            (ship.berth / 2) as f32 * high,
+            0.5,
+            high,
+        ];
         choose(&self.ship_program);
         self.ship_program.set(
             gl,
@@ -467,17 +604,24 @@ impl Renderer {
                 ("turn", Value::Turn(ship.turn)),
                 ("sun", Value::Three(sun)),
                 ("tint", Value::Three(ship.colour)),
-                ("bounce", Value::Three(light(body.look.air))),
+                ("fire", Value::Three(engine)),
+                ("bounce", Value::Three(ground * day)),
+                ("below", Value::Three(-out)),
                 ("shine", Value::One(shine)),
+                ("kind", Value::Whole(ship.class as i32)),
+                ("heart", Value::Three(middle)),
+                ("room", Value::Three(half)),
+                ("onto", Value::Turn(part.unwrap_or_default())),
+                ("dark", Value::One(if part.is_some() { 1.0 } else { 0.0 })),
+                ("tile", Value::Four(tile)),
+                ("grit", Value::Whole(3)),
+                ("shade", Value::Whole(4)),
+                ("solid", Value::Whole(5)),
             ],
         );
         gl.enable(Gl::DEPTH_TEST);
         gl.clear(Gl::DEPTH_BUFFER_BIT);
-        let shape = if pixels > SIMPLE_SHIP {
-            &self.great_ship
-        } else {
-            &self.small_ship
-        };
+        let shape = if close { &yard.great } else { &yard.small };
         shape.draw(gl, Gl::TRIANGLES);
         gl.disable(Gl::DEPTH_TEST);
     }
@@ -548,4 +692,15 @@ impl Renderer {
             gl.draw_arrays(Gl::TRIANGLE_STRIP, 0, 4);
         }
     }
+}
+
+/// The direction of the star from a ship.
+fn sunlight(ship: &Ship) -> Vec3 {
+    -ship.position.normalize_or(Vec3::X)
+}
+
+/// Whether a ship is large enough on the screen to see its finest parts.
+fn is_close(ship: &Ship, camera: &Camera) -> bool {
+    camera.depth(ship.position) > 0.1
+        && ship.length * camera.spot(ship.position).scale > SIMPLE_SHIP
 }
