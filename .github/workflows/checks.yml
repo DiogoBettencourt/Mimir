@@ -168,7 +168,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.web == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -188,6 +188,13 @@ jobs:
       - run: npm ci --ignore-scripts
         working-directory: web/browser-test
       - run: npm test
+        working-directory: web/browser-test
+      # The same app in a folder and without a server, as the Prototype workflow puts it online.
+      - run: web/prototype/build.sh /mimir
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        id: prototype
+      - run: npm run prototype
+        if: ${{ !cancelled() && steps.prototype.outcome == 'success' }}
         working-directory: web/browser-test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}

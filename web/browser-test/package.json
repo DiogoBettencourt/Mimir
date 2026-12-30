@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test.mjs"
+    "test": "node --test test.mjs",
+    "prototype": "node --test prototype.mjs"
   },
   "devDependencies": {
     "axe-core": "4.14.1",
