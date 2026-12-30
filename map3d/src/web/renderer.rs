@@ -58,8 +58,10 @@ pub struct Renderer {
     /// Detail finer than the textures of the planets.
     noise: Option<WebGlTexture>,
     phone: bool,
-    /// Coarse textures of each planet, once it is painted.
-    skins: Vec<Option<Skin>>,
+    /// Whether the shaders of the fleets are compiled too.
+    fleets_ready: bool,
+    /// Coarse textures by the place of their planet, for each planet that is painted.
+    skins: Vec<(usize, Option<Skin>)>,
     /// Fine textures of the planets seen last, the newest at the end.
     fine: Vec<(usize, Skin)>,
     painting: Option<Painting>,
@@ -78,6 +80,7 @@ impl Renderer {
         let ship = |full| Shape::new(&gl, hull(full).as_flattened(), &[3, 3, 1]);
         Ok(Self {
             ready: false,
+            fleets_ready: false,
             painter: Painter::new(&gl)?,
             sky_program: program(
                 &[VIEW, include_str!("../shaders/sky.vert")],
@@ -127,7 +130,7 @@ impl Renderer {
         })
     }
 
-    /// Whether every shader is compiled. Fails when one does not work on this device.
+    /// Whether the shaders are compiled that a planet needs. Fails when one does not work on this device.
     pub fn is_ready(&mut self) -> Result<bool, String> {
         if self.ready {
             return Ok(true);
@@ -145,10 +148,6 @@ impl Renderer {
                 &mut self.orbit_program,
                 &mut self.sun_program,
                 &mut self.planet_program,
-                &mut self.ship_program,
-                &mut self.glow_program,
-                &mut self.beam_program,
-                &mut self.strike_program,
             ],
         )?;
         if self.ready {
@@ -157,10 +156,28 @@ impl Renderer {
         Ok(self.ready)
     }
 
+    /// Whether the fleets appeared just now, as they do not hold up the planets.
+    pub fn brings_fleets(&mut self) -> Result<bool, String> {
+        if self.fleets_ready {
+            return Ok(false);
+        }
+        self.fleets_ready = finish_all(
+            &self.gl,
+            &mut [
+                &mut self.ship_program,
+                &mut self.glow_program,
+                &mut self.beam_program,
+                &mut self.strike_program,
+            ],
+        )?;
+        Ok(self.fleets_ready)
+    }
+
     /// Forgets the planets, for a map with other ones.
     pub fn clear(&mut self) {
         let fine = self.fine.drain(..).map(|(_, skin)| skin);
-        for skin in self.skins.drain(..).flatten().chain(fine) {
+        let coarse = self.skins.drain(..).filter_map(|(_, skin)| skin);
+        for skin in coarse.chain(fine) {
             skin.delete(&self.gl);
         }
         if let Some(painting) = self.painting.take() {
@@ -168,18 +185,31 @@ impl Renderer {
         }
     }
 
-    /// Paints the next planet that has no textures yet, all at once. Returns how many have some.
-    pub fn paint_coarse(&mut self, map: &Map, size: i32) -> usize {
-        let index = self.skins.len();
-        if let Some(body) = map.bodies.get(index) {
+    /// How many planets have textures.
+    pub fn painted(&self) -> usize {
+        self.skins.len()
+    }
+
+    pub fn is_painted(&self, planet: usize) -> bool {
+        self.skins.iter().any(|(painted, _)| *painted == planet)
+    }
+
+    /// Paints the next planet that has no textures yet, all at once. The selected one comes first.
+    pub fn paint_coarse(&mut self, map: &Map, size: i32) {
+        let next = map
+            .selection()
+            .into_iter()
+            .chain(0..map.bodies.len())
+            .find(|index| !self.is_painted(*index));
+        if let Some(index) = next {
+            let body = &map.bodies[index];
             let gl = &self.gl;
             let skin = self.painter.start(gl, index, size).map(|mut painting| {
                 while !self.painter.step(gl, &mut painting, body) {}
                 self.painter.finish(gl, painting)
             });
-            self.skins.push(skin);
+            self.skins.push((index, skin));
         }
-        self.skins.len()
     }
 
     /// Does a short step of the fine textures of the selected planet. Returns whether there is
@@ -267,7 +297,10 @@ impl Renderer {
             }
         }
 
-        let ships = map.ships();
+        let ships = match self.fleets_ready {
+            true => map.ships(),
+            false => Vec::new(),
+        };
         let bombardment = map.bombardment(&ships, &camera);
         let away = |position: Vec3| position.distance(camera.position);
         let mut things = vec![(away(Vec3::ZERO), Thing::Sun)];
@@ -314,7 +347,7 @@ impl Renderer {
                     }
                 }
             }
-            if last_war == Some(index) {
+            if last_war == Some(index) && self.fleets_ready {
                 self.draw_bombardment(&bombardment, &choose);
             }
         }
@@ -339,7 +372,10 @@ impl Renderer {
             return false;
         }
         let fine = self.fine.iter().find(|(planet, _)| *planet == index);
-        let coarse = || self.skins.get(index).and_then(Option::as_ref);
+        let coarse = || {
+            let mut skins = self.skins.iter();
+            skins.find(|(planet, _)| *planet == index)?.1.as_ref()
+        };
         let Some(skin) = fine.map(|(_, skin)| skin).or_else(coarse) else {
             return false;
         };

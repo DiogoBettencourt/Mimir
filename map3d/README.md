@@ -33,7 +33,7 @@ It draws only the map data it is given. The API leaves out whatever a player may
 
 Everything except `web/` and `shaders/` runs and is tested without a browser.
 
-The graphics chip paints each planet once, onto the sides of a cube, and every frame only looks up those pictures. All planets get small textures before the map appears. A planet gets fine ones when the player flies to it, painted in short steps between frames so that the flight stays smooth. Up close, noise that is made once at the start (`grit.rs`) adds the detail that is too fine for those pictures.
+The graphics chip paints each planet once, onto the sides of a cube, and every frame only looks up those pictures. All planets get small textures before the map appears, except on a page about one planet: that one appears at once, and the others follow. The shaders of the fleets do not hold up the first picture either. A planet gets fine ones when the player flies to it, painted in short steps between frames so that the flight stays smooth. Up close, noise that is made once at the start (`grit.rs`) adds the detail that is too fine for those pictures.
 
 Phones draw a lighter version of the planets, with fewer steps through the air, one less look at the clouds, and a smaller picture of the sky.
 
@@ -44,13 +44,13 @@ The map skips frames on fast screens to save battery, so a 120 Hz screen shows 6
 | Target | Limit | State |
 | --- | --- | --- |
 | Speed | At least 30 frames per second on the test phone, a Nothing Phone 2a in its Android browser | Met on an Android phone, in an app's web view, on 28 December 2026: 59 on average and 30 during the slowest 1% of frames. This was a campaign's map with fleets, at 723×637 pixels. On the full screen, at 723×1157 pixels, 54 and 22, measured before the names stopped being painted again for every frame. In the browser itself, last measured on 24 December 2026, before the redraw: 60. The realistic planets of 30 December 2026 were not measured on a phone yet. Without a graphics chip, a planet up close takes about 1.3 times as long per frame as before in the version for phones, and 1.5 times in the one for computers |
-| Size | Everything the map downloads under 300 kB in total, and every hosted file under Cloudflare's 25 MiB | Met: 279 kB |
+| Size | Everything the map downloads under 300 kB in total, and every hosted file under Cloudflare's 25 MiB | Met: 280 kB |
 
 Sizes on 30 December 2026, after the [build steps](#build) below:
 
 | File | Size | Compressed with gzip |
 | --- | --- | --- |
-| `pkg/map3d_bg.wasm` | 231,525 bytes | 97 kB |
+| `pkg/map3d_bg.wasm` | 231,743 bytes | 97 kB |
 | `pkg/map3d.js` | 37,856 bytes | 8 kB |
 | `index.html` | 8,173 bytes | 3 kB |
 | `sample.json` | 1,265 bytes | 1 kB |

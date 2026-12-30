@@ -352,15 +352,21 @@ impl App {
         if !renderer.is_ready()? {
             return Ok(());
         }
+        // A selected planet appears at once, and the others as soon as they are painted.
         let total = self.map.bodies.len();
-        if !self.drawn && total > 0 {
-            let done = renderer.paint_coarse(&self.map, if phone { 128 } else { 256 });
-            self.events.push(Event::Loading { done, total });
-            if done < total {
-                return Ok(());
+        if renderer.painted() < total {
+            renderer.paint_coarse(&self.map, if phone { 128 } else { 256 });
+            let done = renderer.painted();
+            if self.drawn {
+                self.map.touch();
+            } else {
+                self.events.push(Event::Loading { done, total });
+                let selected = self.map.selection();
+                if done < total && !selected.is_some_and(|planet| renderer.is_painted(planet)) {
+                    return Ok(());
+                }
             }
-        }
-        if self.drawn && !self.fine && now - self.painted >= PAINT_PAUSE {
+        } else if self.drawn && !self.fine && now - self.painted >= PAINT_PAUSE {
             self.painted = now;
             self.fine = renderer.paint_fine(&self.map, if phone { 512 } else { 1024 });
             if self.fine {
@@ -369,6 +375,9 @@ impl App {
                     self.events.push(Event::Complete);
                 }
             }
+        }
+        if self.drawn && renderer.brings_fleets()? {
+            self.map.touch();
         }
         if self.drawn && !(changed && self.is_visible()) {
             return Ok(());
