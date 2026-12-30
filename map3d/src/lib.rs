@@ -5,6 +5,7 @@
 pub mod camera;
 pub mod fleet;
 pub mod gesture;
+pub mod grit;
 pub mod hull;
 pub mod look;
 pub mod map;

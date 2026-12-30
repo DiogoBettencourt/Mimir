@@ -29,7 +29,20 @@ void main() {
     c *= 1. + fine * .42 + mid * .28;
     c *= 1. - .32 * smoothstep(.35, 1.6, steep);
     c = mix(c, c * vec3(.34, .3, .3), here.z * min(marks.y, 1.) * (paint[2].r > .4 ? .35 : .8));
-    vec3 water = mix(paint[1], paint[0], smoothstep(0., .2, sea - h + mid * .03));
+    // Lowland changes from place to place, rock shows on steep ground, and valleys are dark and
+    // ridges bright.
+    float curve = (high(t + ivec2(1, 0)) + high(t - ivec2(1, 0)) + high(t + ivec2(0, 1)) +
+                   high(t - ivec2(0, 1)) - 4. * h) *
+                  size / 1024.;
+    float region = fbm(p * 5.5 + seed + 7., 7), patches = fbm(p * 17. + seed, 6);
+    c = mix(c, mix(paint[3], paint[4], smoothstep(-.2, .3, patches)),
+            smoothstep(-.05, .35, region) * .55);
+    c = mix(c, mix(paint[4], paint[5], .35) * .8, smoothstep(.5, 1.6, steep) * .6);
+    c *= clamp(1. - curve * 9., .55, 1.5) * (1. + patches * .35);
+    c = mix(c, vec3(.75, .78, .82),
+            marks.w > .2 ? smoothstep(.5, .72, up + fine * .2 + abs(p.y) * .35) : 0.);
+    vec3 water =
+        mix(paint[1] * .8, paint[0] * vec3(.6, .5, .42), smoothstep(0., .1, sea - h + mid * .012));
     float cold = abs(p.y) + mid * .16 + fine * .06 + up * .08,
           ice = marks.w > 0. ? smoothstep(1. - marks.w * .62, 1.03 - marks.w * .55, cold) : 0.;
     c = mix(vec3(dot(c, vec3(.3, .59, .11))), c, .82);
@@ -39,7 +52,13 @@ void main() {
         vec3 v = city(p);
         float b = blocks(p, 46.) * .5 + blocks(p, 120.) * .35 + blocks(p, 260.) * .15,
               s = smoothstep(.12, .5, v.x * (1. - wet) + (b - .5) * .3) * hive;
-        vec3 iron = mix(vec3(.022, .021, .021), vec3(.17, .15, .13), b * b) * (1. - .45 * v.z);
+        // From orbit, whole coasts are grey with cities.
+        s = max(s, smoothstep(.0, .3, fbm(p * 3.1 + seed + 20., 5) + mid * .3 + (b - .5) * .25) *
+                       (1. - wet) * (1. - ice) * hive * .85);
+        float ways = min(abs(fract(dot(p, vec3(31., 17., 9.)) + b * .1) - .5),
+                         abs(fract(dot(p, vec3(-11., 23., 29.)) + b * .1) - .5));
+        vec3 iron = mix(vec3(.05, .052, .056), vec3(.34, .32, .30), b * b) *
+                    (.55 + .45 * smoothstep(.02, .06, ways)) * (1. - .4 * v.z);
         iron = mix(iron, vec3(.3, .27, .23), v.y * .7);
         c = mix(c, iron, s * .94);
         c *= 1. - .35 * v.z * (1. - wet) * hive;

@@ -80,7 +80,7 @@ trunk build --release
 
 The result goes to `web/dist/`, which the API Worker serves. Each file must stay under Cloudflare's 25 MiB limit.
 
-On 29 December 2026, the app took 5,105 kB, of which 5,037 kB is WebAssembly (1,653 kB compressed with gzip). The pages of the galaxy are about 1,140 kB of that, and those of terrain and missions about 760 kB. The fonts add 94 kB and the picture 52 kB. The galaxy adds [417 kB](../galaxy/README.md#numbers), which the browser only loads in a campaign, on a phone only when a page shows it, as the first one does, and the planets [about 260 kB](../map3d/README.md#targets), which it only loads when a player looks at them.
+On 29 December 2026, the app took 5,105 kB, of which 5,037 kB is WebAssembly (1,653 kB compressed with gzip). The pages of the galaxy are about 1,140 kB of that, and those of terrain and missions about 760 kB. The fonts add 94 kB and the picture 52 kB. The galaxy adds [417 kB](../galaxy/README.md#numbers), which the browser only loads in a campaign, on a phone only when a page shows it, as the first one does, and the planets [about 270 kB](../map3d/README.md#targets), which it only loads when a player looks at them.
 
 ## Test
 

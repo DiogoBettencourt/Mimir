@@ -27,12 +27,29 @@ float noise(vec3 p) {
     ivec3 i = ivec3(floor(p));
     vec3 f = fract(p), u = f * f * f * (f * (f * 6. - 15.) + 10.);
     ivec2 e = ivec2(0, 1);
-    return mix(
-        mix(mix(grad(i, f), grad(i + e.yxx, f - vec3(1, 0, 0)), u.x),
-            mix(grad(i + e.xyx, f - vec3(0, 1, 0)), grad(i + e.yyx, f - vec3(1, 1, 0)), u.x), u.y),
-        mix(mix(grad(i + e.xxy, f - vec3(0, 0, 1)), grad(i + e.yxy, f - vec3(1, 0, 1)), u.x),
-            mix(grad(i + e.xyy, f - vec3(0, 1, 1)), grad(i + e.yyy, f - vec3(1)), u.x), u.y),
-        u.z);
+    return mix(mix(mix(grad(i, f), grad(i + e.yxx, f - vec3(1, 0, 0)), u.x),
+                   mix(grad(i + e.xyx, f - vec3(0, 1, 0)), grad(i + e.yyx, f - vec3(1, 1, 0)), u.x),
+                   u.y),
+               mix(mix(grad(i + e.xxy, f - vec3(0, 0, 1)), grad(i + e.yxy, f - vec3(1, 0, 1)), u.x),
+                   mix(grad(i + e.xyy, f - vec3(0, 1, 1)), grad(i + e.yyy, f - vec3(1)), u.x), u.y),
+               u.z);
+}
+
+// Noise, and which way it rises.
+vec4 noised(vec3 p) {
+    ivec3 i = ivec3(floor(p));
+    vec3 f = fract(p), u = f * f * f * (f * (f * 6. - 15.) + 10.),
+         du = 30. * f * f * (f * (f - 2.) + 1.);
+    vec4 s = vec4(0.);
+    for (int k = 0; k < 8; k++) {
+        ivec3 c = ivec3(k & 1, (k >> 1) & 1, k >> 2);
+        vec3 b = vec3(c), at = mix(1. - u, u, b), d = mix(-du, du, b);
+        uint h = cell(i + c);
+        vec3 g = vec3(h & 1023u, (h >> 10) & 1023u, (h >> 20) & 1023u) / 511.5 - 1.;
+        float v = dot(g, f - b), w = at.x * at.y * at.z;
+        s += vec4(v * w, g * w + v * vec3(d.x * at.y * at.z, at.x * d.y * at.z, at.x * at.y * d.z));
+    }
+    return s;
 }
 
 const mat3 TURN = mat3(0., .8, .6, -.8, .36, -.48, -.6, -.48, .64);
@@ -46,14 +63,16 @@ float fbm(vec3 p, int n) {
     return s;
 }
 
-float ridges(vec3 p, int n) {
-    float s = 0., a = .5, w = 1.;
+// Mountains that water has worn down: steep places get less detail, so valleys run between them.
+float worn(vec3 p, int n) {
+    float s = 0., a = .5;
+    vec3 d = vec3(0.);
     for (int i = 0; i < n; i++) {
-        float r = 1. - abs(noise(p) * 1.5);
-        r *= r;
-        s += r * a * w;
-        w = clamp(r * 1.6, 0., 1.);
-        p = TURN * p * 2.1;
+        vec4 v = noised(p);
+        d += v.yzw * .9;
+        s += a * (1. - abs(v.x) * 1.7) / (1. + dot(d, d) * .75);
+        p = TURN * p * 2.04;
+        d = TURN * d;
         a *= .5;
     }
     return s;
