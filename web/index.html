@@ -37,6 +37,67 @@ const loadMap = async () => (await import('/map3d/load.js')).load();
 // And this once someone opens the galaxy.
 const loadGalaxy = async () => (await import('/galaxy/load.js')).load();
 const loadGalaxySearch = () => import('/galaxy/search.js');
+
+// The planet of the first page takes a while to draw. Until then, the page shows a picture of how
+// it looked last time, which only this browser has.
+const PICTURE = 'planet';
+const savedPlanet = () => {
+  try {
+    return JSON.parse(localStorage.getItem(PICTURE)) ?? {};
+  } catch {
+    return {};
+  }
+};
+const pictureOf = (planet) => {
+  const saved = savedPlanet();
+  return saved.planet === planet ? saved.picture : undefined;
+};
+// Called when the planet is complete.
+function savePicture(planet, canvas, tries = 30) {
+  // The browser only keeps what is on the canvas until the end of the frame, so this waits for one
+  // in which the map draws.
+  requestAnimationFrame(() => {
+    if (!canvas.isConnected || !tries) return;
+    const picture = document.createElement('canvas');
+    picture.width = picture.height = Math.min(1200, canvas.width);
+    const brush = picture.getContext('2d', { willReadFrequently: true });
+    brush.drawImage(canvas, 0, 0, picture.width, picture.height);
+    const middle = brush.getImageData(picture.width / 4, picture.height / 2, picture.width / 2, 1).data;
+    if (!middle.some((value, index) => index % 4 < 3 && value > 40)) {
+      savePicture(planet, canvas, tries - 1);
+      return;
+    }
+    try {
+      const saved = { planet, picture: picture.toDataURL('image/jpeg', 0.8) };
+      localStorage.setItem(PICTURE, JSON.stringify(saved));
+    } catch {
+      // Without room for it, the next visit starts without a picture.
+    }
+  });
+}
+if (location.pathname === '/') {
+  const { picture } = savedPlanet();
+  if (picture) {
+    const backdrop = document.createElement('div');
+    backdrop.id = 'last-planet';
+    backdrop.className = 'backdrop';
+    backdrop.append(Object.assign(new Image(), { src: picture, alt: '' }));
+    document.body.prepend(backdrop);
+  }
+  // The map gets ready while the app and the campaigns load. The page opens it again, with its
+  // planets, and tells when that does not work.
+  loadMap().then((map) => {
+    if (document.querySelector('.backdrop canvas')) return;
+    const nowhere = document.createElement('div');
+    const rest = ({ detail }) => {
+      if (detail.type !== 'ready') return;
+      removeEventListener('map3d', rest);
+      if (nowhere.firstChild) map.pause();
+    };
+    addEventListener('map3d', rest);
+    map.open(nowhere, '[]', true);
+  }).catch(() => {});
+}
 </script>
 </body>
 </html>

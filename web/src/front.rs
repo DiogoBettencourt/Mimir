@@ -5,7 +5,7 @@ use crate::api::{self, Problem};
 use crate::components::{Icon, Load, Menu, NEXT, ToAccount, set_title};
 use crate::galaxy;
 use crate::games;
-use crate::map3d::{Map3d, field, load_map, wants_calm};
+use crate::map3d::{Map3d, field, load_map, picture_of, save_picture, wants_calm};
 use ::galaxy::place::Place;
 use ::galaxy::war::War;
 use futures::future::join_all;
@@ -41,13 +41,34 @@ pub fn unknown() -> Contested {
     }
 }
 
+/// A picture of this planet, which comes with the app.
+const UNKNOWN: &str = "/pictures/planet.jpg";
+
+impl Contested {
+    /// What tells its picture from the pictures of others.
+    fn key(&self) -> String {
+        format!(
+            "{:?} {} {:?}",
+            self.planet.kind, self.planet.seed, self.sides
+        )
+    }
+}
+
+/// Takes away the planet of the last visit, which the page shows until the app knows better.
+fn forget_last() {
+    if let Some(last) = document().get_element_by_id("last-planet") {
+        last.remove();
+    }
+}
+
 /// How far from their star the planets are, and the angle between two of them. The view flies from
 /// one to the next, so they are not close together.
 const DISTANCE: f32 = 12.0;
 const APART: f32 = 2.4;
 
 /// One of these planets, larger than the screen, behind the page. It only decorates the page, which
-/// is the same without it.
+/// is the same without it. Until the first one is drawn completely, a picture of it shows, if there
+/// is one.
 #[component]
 pub fn Backdrop(
     planets: Vec<Contested>,
@@ -55,6 +76,14 @@ pub fn Backdrop(
     #[prop(into)]
     shown: Signal<usize>,
 ) -> impl IntoView {
+    let first = shown.get_untracked();
+    let key = planets[first].key();
+    let is_unknown = key == unknown().key();
+    let picture = match is_unknown {
+        true => Some(UNKNOWN.to_owned()),
+        false => picture_of(&key),
+    };
+    let has_picture = picture.is_some();
     let wars = planets.iter().enumerate().filter_map(|(index, one)| {
         let colours = one.sides?;
         Some(serde_json::json!({ "planet": index, "colours": colours }))
@@ -74,19 +103,39 @@ pub fn Backdrop(
 
     let place = NodeRef::<html::Div>::new();
     let map = RwSignal::new_local(None::<Map3d>);
-    let (ready, flat) = (RwSignal::new(false), RwSignal::new(false));
-    let told =
-        window_event_listener(
-            Custom::new("map3d"),
-            move |event: web_sys::CustomEvent| match field(&event.detail(), "type")
-                .as_string()
-                .as_deref()
-            {
-                Some("ready") => ready.set(true),
-                Some("failed") => flat.set(true),
-                _ => {}
-            },
-        );
+    let (drawn, complete) = (RwSignal::new(false), RwSignal::new(false));
+    let failed = RwSignal::new(false);
+    // The first drawing is less sharp than the picture.
+    let ready = move || match has_picture && shown.get() == first {
+        true => complete.get(),
+        false => drawn.get(),
+    };
+    let flat = move || failed.get() && !has_picture;
+    let told = window_event_listener(Custom::new("map3d"), move |event: web_sys::CustomEvent| {
+        // Before that, the map gets ready without planets.
+        if map.with_untracked(Option::is_none) {
+            return;
+        }
+        match field(&event.detail(), "type").as_string().as_deref() {
+            Some("ready") => drawn.set(true),
+            Some("complete") => {
+                let canvas = place
+                    .get_untracked()
+                    .and_then(|place| place.first_element_child());
+                if let (false, true, false, Some(canvas)) = (
+                    complete.get_untracked(),
+                    shown.get_untracked() == first,
+                    is_unknown,
+                    canvas,
+                ) {
+                    save_picture(&key, &canvas);
+                }
+                complete.set(true);
+            }
+            Some("failed") => failed.set(true),
+            _ => {}
+        }
+    });
     on_cleanup(move || {
         told.remove();
         if let Some(Some(map)) = map.try_get_untracked() {
@@ -95,6 +144,7 @@ pub fn Backdrop(
     });
     Effect::new(move |_| {
         let Some(place) = place.get() else { return };
+        forget_last();
         let (bodies, wars) = (bodies.clone(), wars.clone());
         spawn_local(async move {
             let loaded = load_map().await;
@@ -111,7 +161,7 @@ pub fn Backdrop(
             };
             match loaded.and_then(open) {
                 Ok(loaded) => map.set(Some(loaded)),
-                Err(_) => flat.set(true),
+                Err(_) => failed.set(true),
             }
         });
     });
@@ -122,7 +172,10 @@ pub fn Backdrop(
         }
     });
     view! {
-        <div class="backdrop" class:ready=ready class:flat=flat aria-hidden="true"><div node_ref=place></div></div>
+        <div class="backdrop" class:ready=ready class:flat=flat aria-hidden="true">
+            {picture.map(|picture| view! { <img src=picture alt="" decoding="sync" /> })}
+            <div node_ref=place></div>
+        </div>
     }
 }
 
@@ -220,6 +273,7 @@ fn front(campaign: Campaign, known: Option<(CampaignDetails, War)>, me: &str) ->
 #[component]
 pub fn Campaigns() -> impl IntoView {
     set_title("Campaigns");
+    on_cleanup(forget_last);
     let me = expect_context::<User>().id;
     let me = StoredValue::new(me);
     view! {

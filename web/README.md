@@ -35,7 +35,7 @@ Sign-in, campaigns with the next game, galaxy, system view, planet page, codex, 
 | `api.rs` | Requests to the API, and its errors |
 | [`style.css`](style.css) | The look. Colours are set once, at the top |
 | `fonts/` | [Newsreader](https://github.com/productiontype/Newsreader), [Figtree](https://github.com/erikdkennedy/figtree) and [Cinzel](https://github.com/NDISCOVER/Cinzel), under the SIL Open Font License. They come from Mimir itself, so that no one else learns who plays |
-| `pictures/` | A picture of a star system, behind the first page where the planet cannot be drawn |
+| `pictures/` | Behind the first page: the planet of the sign-in screen, until the real one is drawn, and a star system where a planet cannot be drawn |
 | [`index.html`](index.html) | What shows before the app runs, or when it cannot start |
 
 Use `Load` for everything that comes from the API, so that no screen forgets the loading and error states.
@@ -81,7 +81,9 @@ trunk build --release
 
 The result goes to `web/dist/`, which the API Worker serves. Each file must stay under Cloudflare's 25 MiB limit.
 
-On 29 December 2026, the app took 5,105 kB, of which 5,037 kB is WebAssembly (1,653 kB compressed with gzip). The pages of the galaxy are about 1,140 kB of that, and those of terrain and missions about 760 kB. The fonts add 94 kB and the picture 52 kB. The galaxy adds [417 kB](../galaxy/README.md#numbers), which the browser only loads in a campaign, on a phone only when a page shows it, as the first one does, and the planets [about 260 kB](../map3d/README.md#targets), which it loads for the first page, or once a player looks at them.
+On 29 December 2026, the app took 5,105 kB, of which 5,037 kB is WebAssembly (1,653 kB compressed with gzip). The pages of the galaxy are about 1,140 kB of that, and those of terrain and missions about 760 kB. The fonts add 94 kB and the two pictures 161 kB. The galaxy adds [417 kB](../galaxy/README.md#numbers), which the browser only loads in a campaign, on a phone only when a page shows it, as the first one does, and the planets [about 260 kB](../map3d/README.md#targets), which it loads for the first page, or once a player looks at them.
+
+The planet of the first page takes a while to draw, so the page does not wait for it. When it is complete, the browser keeps a picture of it, about 150 kB in its local storage. The next visit shows that picture before the app has loaded, and fades to the real planet once that is complete. The planet of the sign-in screen is always the same, and its picture comes with the app. On the first page, the 3D code also loads and compiles its shaders next to the app instead of after it.
 
 ## Test
 
@@ -93,6 +95,6 @@ npm ci --ignore-scripts
 npm test
 ```
 
-To use Edge instead, set the environment variable `BROWSER` to `msedge`. Pictures of the screens are saved in `pictures/`. On GitHub they are attached to each run of the checks.
+To use Edge instead, set the environment variable `BROWSER` to `msedge`. Pictures of the screens are saved in `pictures/`, with a new one of the sign-in screen's planet, `planet.jpg`. When planets look different, copy that one to `web/pictures/`. On GitHub they are attached to each run of the checks.
 
 The 3D views load and run in every test, but only the tests that call `drawMap` fill in its pixels, because that is slow without a graphics chip. In the pictures of the other tests, they are dark. How the planets look is checked by the [test of `map3d`](../map3d/README.md#test).

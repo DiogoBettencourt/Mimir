@@ -2,7 +2,7 @@
 // Uses Chrome, or the browser in BROWSER, such as msedge.
 
 import assert from "node:assert/strict";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { extname } from "node:path";
@@ -16,6 +16,7 @@ const AXE = createRequire(import.meta.url).resolve("axe-core/axe.min.js");
 const TYPES = {
   ".css": "text/css",
   ".html": "text/html",
+  ".jpg": "image/jpeg",
   ".js": "text/javascript",
   ".wasm": "application/wasm",
   ".webp": "image/webp",
@@ -317,6 +318,8 @@ const drawnMeanwhile = () => page.evaluate(async () => {
 /** Waits for the planet behind the first page. */
 const backdrop = () => page.locator(".backdrop.ready").waitFor({ timeout: 60_000 });
 
+const lastPicture = () => page.evaluate(() => localStorage.getItem("planet"));
+
 /** Adds a second campaign, with these games. */
 function serveSecond(details) {
   const campaign = { ...CAMPAIGN, id: "ice", name: "Ice war", description: "" };
@@ -371,6 +374,35 @@ test("the first page shows a picture where the planet cannot be drawn", async ()
   await page.locator(".backdrop.flat").waitFor({ state: "attached" });
   await heading("Ninth Cog against The Lamplighters", 1).waitFor();
   await inspect("first-page-flat");
+  assert.deepEqual(problems, []);
+});
+
+test("the first page shows the planet of the last visit at once", async () => {
+  await drawMap();
+  serveCampaign({ next_games: [PLAN] });
+  await page.goto(address);
+  await backdrop();
+  assert.equal(await page.locator(".backdrop img").count(), 0);
+  await page.waitForFunction(() => localStorage.getItem("planet"));
+
+  // Already there while the app does not know anything yet.
+  let answer;
+  const answered = new Promise((resolve) => { answer = resolve; });
+  api.me = async (response) => { await answered; signedIn(response); };
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector("#last-planet img")?.naturalWidth);
+  await page.getByText("Loading your account…").waitFor();
+  await inspect("first-page-again");
+  answer();
+  await page.locator(".backdrop:not(#last-planet) img").waitFor();
+  assert.equal(await page.locator("#last-planet").count(), 0);
+  await backdrop();
+
+  // The next game may be on another planet by now.
+  serveCampaign({ next_games: [{ ...PLAN, place: `${START}.2` }] });
+  await page.reload();
+  await backdrop();
+  assert.equal(await page.locator(".backdrop img").count(), 0);
   assert.deepEqual(problems, []);
 });
 
@@ -1278,6 +1310,31 @@ test("every address leads to the sign-in screen without an account", async () =>
   assert.equal(await page.title(), "Sign in · Mimir");
   assert.equal(await page.getByRole("alert").count(), 0);
   await inspect("sign-in");
+  assert.deepEqual(problems, []);
+});
+
+test("a picture of the planet comes with the sign-in screen", async () => {
+  api.me = signedOut;
+  await drawMap();
+  await page.setViewportSize(WIDE);
+  await page.route("**/map3d_bg.wasm", (route) => route.abort(), { times: 2 });
+  await page.goto(address);
+  // It stays where the planet cannot be drawn.
+  await page.waitForFunction(() => document.querySelector(".backdrop img")?.naturalWidth);
+  assert.equal(await page.locator(".backdrop.flat").count(), 0);
+
+  await page.reload();
+  await backdrop();
+  assert.equal(await lastPicture(), null, "it takes room, although it comes with the app");
+  // Goes to web/pictures/ when planets look different.
+  await page.evaluate(async () => {
+    (await loadMap()).resume();
+    savePicture("sign-in", document.querySelector(".backdrop canvas"));
+  });
+  await page.waitForFunction(() => localStorage.getItem("planet"));
+  const { picture } = JSON.parse(await lastPicture());
+  await mkdir(PICTURES, { recursive: true });
+  await writeFile(new URL("planet.jpg", PICTURES), Buffer.from(picture.split(",")[1], "base64"));
   assert.deepEqual(problems, []);
 });
 

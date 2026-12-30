@@ -13,6 +13,12 @@ extern "C" {
     /// In index.html.
     #[wasm_bindgen(js_name = loadMap, catch)]
     pub async fn load_map() -> Result<JsValue, JsValue>;
+    /// The picture of a planet from the last visit, if there is one.
+    #[wasm_bindgen(js_name = pictureOf)]
+    pub fn picture_of(planet: &str) -> Option<String>;
+    /// Keeps a picture of a planet on the map for the next visit.
+    #[wasm_bindgen(js_name = savePicture)]
+    pub fn save_picture(planet: &str, canvas: &web_sys::Element);
 
     // The map throws when it breaks, which must not stop the app.
     #[wasm_bindgen(method, catch)]
