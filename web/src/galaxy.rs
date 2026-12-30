@@ -2,10 +2,12 @@
 //! are and fight. The rules are in the `galaxy` crate.
 
 mod build;
+mod replay;
 mod search;
 mod sky;
 
 pub use build::Build;
+pub use replay::Replay;
 pub use search::Search;
 pub use sky::Sky;
 
@@ -19,6 +21,7 @@ use crate::stories::StoriesAbout;
 use ::galaxy::address::Address;
 use ::galaxy::place::Place;
 use ::galaxy::planets::StarSystem;
+use ::galaxy::replay::{Beat, beats};
 use ::galaxy::setting::Setting;
 use ::galaxy::stars;
 use ::galaxy::war::{Deed, Entry, Fought, RULES, War};
@@ -43,6 +46,19 @@ pub struct Galaxy {
     pub flat: RwSignal<bool>,
     /// Whether that page is the search.
     pub seeking: Memo<bool>,
+    /// Whether that page is the replay.
+    pub replaying: Memo<bool>,
+    /// The last game that the replay shows, by the ID of its report, or nothing before the first.
+    pub moment: RwSignal<Option<String>>,
+    /// The number of that game, or 0.
+    pub step: Memo<usize>,
+    /// How the replay shows each game.
+    pub beats: Memo<Vec<Beat>>,
+    /// Whether the replay goes on by itself, and whether it is past the last game.
+    playing: RwSignal<bool>,
+    ended: RwSignal<bool>,
+    /// Whether the view shows the galaxy by now.
+    ready: RwSignal<bool>,
     /// Whether the view is among the planets of the system, instead of among the stars.
     pub inside: RwSignal<bool>,
     /// The system as a player is changing it, and the planet that they work on.
@@ -74,10 +90,26 @@ impl Galaxy {
         let entries = RwSignal::new(entries);
         let params = use_params_map();
         let path = use_location().pathname;
+        let war = Memo::new(move |_| entries.with(|entries| War::of(entries)));
+        let replaying = Memo::new(move |_| path.with(|path| path.ends_with("/galaxy/replay")));
+        let moment = RwSignal::new(None::<String>);
+        // By the report, so that the replay stays where it is when an earlier game is taken back.
+        let ended = RwSignal::new(false);
+        let step = Memo::new(move |_| {
+            let moment = moment.get();
+            war.with(|war| {
+                let mut games = war.games.iter();
+                let place = games.position(|game| Some(&game.battle) == moment.as_ref());
+                place.map_or(0, |place| place + 1)
+            })
+        });
         Self {
             entries,
-            war: Memo::new(move |_| entries.with(|entries| War::of(entries))),
+            war,
             place: Memo::new(move |_| {
+                if replaying.get() {
+                    return None;
+                }
                 let param = |name| params.with(|params| params.get(name));
                 let fought = || {
                     let game = param("game")?;
@@ -91,6 +123,13 @@ impl Galaxy {
             flat: RwSignal::new(false),
             shown: Memo::new(move |_| path.with(|path| path.split('/').nth(3) == Some("galaxy"))),
             seeking: Memo::new(move |_| path.with(|path| path.ends_with("/galaxy/search"))),
+            replaying,
+            beats: Memo::new(move |_| war.with(beats)),
+            moment,
+            step,
+            playing: RwSignal::new(false),
+            ended,
+            ready: RwSignal::new(false),
             inside: RwSignal::new(false),
             draft: RwSignal::new(None),
             working_on: RwSignal::new(None),
@@ -355,7 +394,7 @@ fn change(open: Open, fought: &Fought, changed: bool) -> String {
         text = format!("{text} {}", needs(open, attacker, *wins));
     }
     match &fought.system {
-        Some([_, Some(new)]) => format!("{text} {} the whole system now.", holds(new)),
+        Some([_, Some(new)]) => format!("{text} {} most of the system now.", holds(new)),
         Some([Some(old), None]) => {
             let loses = match (changed, is_me(old)) {
                 (true, _) => "lost",
@@ -381,7 +420,7 @@ pub fn taken(open: Open, battle: &str) -> Option<String> {
         let fought = war.games.iter().find(|one| one.battle == battle)?;
         let winner = fought.winner().filter(|_| fought.taken)?;
         let system = match &fought.system {
-            Some([_, Some(new)]) if *new == winner.player => ", and the whole system",
+            Some([_, Some(new)]) if *new == winner.player => ", and most of the system",
             _ => "",
         };
         Some(format!(". {} took it{system}", named(open, &winner.player)))
@@ -467,6 +506,19 @@ fn TakeBack() -> impl IntoView {
     view! { {last} {form.problem()} }
 }
 
+/// How much a player holds, such as `4 planets and 1 system`.
+fn held(planets: usize, systems: usize) -> String {
+    match (planets, systems) {
+        (0, _) => "No planets yet".to_owned(),
+        (planets, 0) => count(planets, "planet"),
+        _ => format!(
+            "{} and {}",
+            count(planets, "planet"),
+            count(systems, "system")
+        ),
+    }
+}
+
 /// What each player holds.
 #[component]
 pub fn Holders() -> impl IntoView {
@@ -476,15 +528,7 @@ pub fn Holders() -> impl IntoView {
         let players = open.details.with(|details| details.players.clone());
         let rows = players.into_iter().map(|player| {
             let traveller = war.traveller(&player.id);
-            let held = match war.planets(&player.id) {
-                0 => "No planets yet".to_owned(),
-                planets => match war.systems(&player.id) {
-                    0 => count(planets, "planet"),
-                    systems => {
-                        format!("{} and {}", count(planets, "planet"), count(systems, "system"))
-                    }
-                },
-            };
+            let held = held(war.planets(&player.id), war.systems(&player.id));
             let at = war.warp.then(|| {
                 let place = system_of(traveller.at);
                 let (name, jumps) = (name_of(open, place), count(traveller.jumps as usize, "jump"));
@@ -610,6 +654,9 @@ pub fn Overview() -> impl IntoView {
             }}</p>
             <div class="doit">
                 <A href=open.address("/galaxy/search") attr:class="button quiet">"Search"</A>
+                <Show when=move || galaxy.war.with(|war| !war.games.is_empty())>
+                    <A href=open.address("/galaxy/replay") attr:class="button quiet">"Replay the war"</A>
+                </Show>
                 <Show when=move || !galaxy.flat.get()>
                     <button type="button" class="quiet" on:click=move |_| galaxy.home.notify()>"Show the whole galaxy"</button>
                 </Show>

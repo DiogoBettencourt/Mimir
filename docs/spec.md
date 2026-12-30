@@ -85,7 +85,7 @@ The most important come first.
 - The place where the games happen: choosing a planet opens its battles and its story.
 - The map of a campaign is the [galaxy](#galaxy). Every player has a colour, which marks the planets and systems that they hold.
 - Each planet has lore and the history of its battles and rulers.
-- A replay slider shows past borders.
+- A replay plays the war so far as a short film over the whole view: who took what, who held what then, and the way to each report. Each battle is at the planet that it was about, which takes the colour of the winner if it changes hands. The view of the galaxy shows who holds each planet of every system. Most games pass quickly. Turning points, such as a system of which one player holds every planet, or a new leader, get a title, a closer look and a far larger battle. It ends with who is ahead. Nothing shakes or flashes for people who ask their device for less motion. A slider and buttons go to any game. It is worked out from the games that count, so corrected and removed results are not in it, and it tells nothing about stories.
 
 ### Story
 
@@ -170,7 +170,7 @@ Sign-in, galaxy map, system view, planet page, codex, chronicle, team, operative
 - Orbit, zoom and click controls, with player colours.
 - Planets are generated in the browser from a seed and a type: hive, death, ice, desert or forge.
 - Noise-based terrain, atmosphere and clouds, plus effects for storms and battle scars.
-- Weak devices get lists of places and the search instead.
+- Weak devices get lists of places and the search instead, and the replay as a list of what changed.
 
 ## Quality targets
 

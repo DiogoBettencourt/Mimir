@@ -36,6 +36,8 @@ pub struct Mark {
     pub address: Address,
     pub name: String,
     pub colour: String,
+    /// The colours of those who hold the planets of the system, as beads below its name.
+    pub planets: Option<Vec<Option<String>>>,
 }
 
 struct Name {
@@ -44,8 +46,12 @@ struct Name {
     position: DVec3,
     /// Marked, or selected.
     always: bool,
+    /// Its star has a dot, so the name can go where there is no room for it.
+    dotted: bool,
     size: Vec2,
     shown: bool,
+    /// The class of a dotted one that has to go to the left of its star, or has no room at all.
+    side: &'static str,
 }
 
 pub struct Names {
@@ -53,6 +59,9 @@ pub struct Names {
     place: HtmlElement,
     marks: Vec<Mark>,
     chosen: Option<Address>,
+    only_marks: bool,
+    /// Hides all of them.
+    pub quiet: bool,
     pointed: Option<Address>,
     setting: Arc<Setting>,
     regions: Vec<Region>,
@@ -111,6 +120,8 @@ impl Names {
             place,
             marks: Vec::new(),
             chosen: None,
+            only_marks: false,
+            quiet: false,
             pointed: None,
             setting: Arc::default(),
             regions: Vec::new(),
@@ -154,6 +165,26 @@ impl Names {
         Ok(element)
     }
 
+    fn write_planets(
+        &self,
+        element: &HtmlElement,
+        planets: &[Option<String>],
+    ) -> Result<(), JsValue> {
+        let row = self.document.create_element("i")?;
+        for colour in planets {
+            let dot: HtmlElement = self.document.create_element("i")?.unchecked_into();
+            if let Some(colour) = colour {
+                dot.style().set_property("--by", colour)?;
+            }
+            row.append_child(&dot)?;
+        }
+        // Inside the name, so that both find room or neither.
+        if let Some(name) = element.first_element_child() {
+            name.append_child(&row)?;
+        }
+        Ok(())
+    }
+
     /// Writes all names of systems again.
     fn forget(&mut self) {
         for name in self.list.drain(..) {
@@ -165,6 +196,12 @@ impl Names {
     pub fn mark(&mut self, marks: Vec<Mark>) {
         self.marks = marks;
         self.forget();
+    }
+
+    /// Whether only marked systems have names.
+    pub fn only_marks(&mut self, only: bool) {
+        self.only_marks = only;
+        self.given = None;
     }
 
     pub fn choose(&mut self, address: Option<Address>) {
@@ -209,14 +246,34 @@ impl Names {
             self.give(camera, sight, shape, count);
         }
         let mut taken = Taken(Vec::with_capacity(self.list.len() + self.regions.len()));
+        let (chosen, quiet) = (self.chosen, self.quiet);
         let put = |name: &mut Name, taken: &mut Taken| {
             let offset = (name.position - camera.eye).as_vec3();
-            let spot = camera.place(offset).filter(|spot| {
+            let spot = camera.place(offset).filter(|_| !quiet).filter(|spot| {
                 let inside = spot.cmpgt(Vec2::ZERO) & spot.cmplt(camera.screen.size);
                 let low = *spot + Vec2::new(BESIDE, -name.size.y / 2.0);
                 // Half a name at the edge of a phone says nothing.
                 let whole = name.always || low.x + name.size.x < camera.screen.size.x;
-                inside.all() && whole && taken.take(low, name.size, name.always)
+                let chosen = Some(name.address) == chosen;
+                let room = inside.all()
+                    && whole
+                    && taken.take(low, name.size, name.always && (chosen || !name.dotted));
+                if name.dotted && inside.all() {
+                    let low = *spot - Vec2::new(BESIDE + name.size.x, name.size.y / 2.0);
+                    let side = match room {
+                        true => "",
+                        false if low.x > 0.0 && taken.take(low, name.size, false) => "left",
+                        false => "crowded",
+                    };
+                    if name.side != side {
+                        name.side = side;
+                        let classes = name.element.class_list();
+                        for one in ["left", "crowded"] {
+                            let _ = classes.toggle_with_force(one, one == side);
+                        }
+                    }
+                }
+                inside.all() && (room || name.dotted)
             });
             show(&name.element, spot, &mut name.shown);
         };
@@ -224,7 +281,7 @@ impl Names {
         let first = self.list.partition_point(|name| name.always);
         let (always, others) = self.list.split_at_mut(first);
         always.iter_mut().for_each(|name| put(name, &mut taken));
-        let outside = camera.eye.y.abs() > OUTSIDE;
+        let outside = camera.eye.y.abs() > OUTSIDE && !self.only_marks;
         for region in &mut self.regions {
             let spot = outside.then(|| camera.place((region.position - camera.eye).as_vec3()));
             let spot = spot.flatten().map(|middle| middle - region.size / 2.0);
@@ -244,11 +301,13 @@ impl Names {
         wanted.extend(self.chosen.map(|address| (address, true)));
         wanted.extend(self.pointed.map(|address| (address, true)));
         wanted.extend(self.marks.iter().map(|mark| (mark.address, true)));
-        // The systems that everyone knows come before those that are only bright.
-        let landmarks = self.setting.landmarks.iter();
-        wanted.extend(landmarks.filter_map(|one| Some((one.address?, false))));
-        let bright = sight.brightest(camera, shape, count, BRIGHT);
-        wanted.extend(bright.iter().map(|(address, _)| (*address, false)));
+        if !self.only_marks {
+            // The systems that everyone knows come before those that are only bright.
+            let landmarks = self.setting.landmarks.iter();
+            wanted.extend(landmarks.filter_map(|one| Some((one.address?, false))));
+            let bright = sight.brightest(camera, shape, count, BRIGHT);
+            wanted.extend(bright.iter().map(|(address, _)| (*address, false)));
+        }
 
         let mut before = std::mem::take(&mut self.list);
         for (address, always) in wanted {
@@ -287,8 +346,17 @@ impl Names {
     }
 
     fn create(&self, address: Address) -> Option<Name> {
-        let element = match self.marks.iter().find(|mark| mark.address == address) {
-            Some(mark) => self.write(&mark.name, "marked", &mark.colour),
+        let mark = self.marks.iter().find(|mark| mark.address == address);
+        let planets = mark.and_then(|mark| mark.planets.as_ref());
+        let element = match mark {
+            Some(mark) => {
+                let class = if planets.is_some() {
+                    "dotted"
+                } else {
+                    "marked"
+                };
+                self.write(&mark.name, class, &mark.colour)
+            }
             None => {
                 let known = self.setting.landmark(address).is_some();
                 let class = if known { "landmark" } else { "" };
@@ -296,13 +364,18 @@ impl Names {
             }
         };
         let element = element.ok()?;
+        if let Some(planets) = planets {
+            self.write_planets(&element, planets).ok()?;
+        }
         Some(Name {
             size: Vec2::ZERO,
             element,
             address,
             position: position(address),
             always: false,
+            dotted: planets.is_some(),
             shown: false,
+            side: "",
         })
     }
 }

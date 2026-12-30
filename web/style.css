@@ -296,6 +296,84 @@ button.all { padding: 0; border-radius: 0; }
 .galaxy-names .zone b { transform: none; color: color-mix(in srgb, var(--by) 55%, #fff); font-size: 15px; letter-spacing: .14em; text-transform: uppercase; opacity: .9; }
 .galaxy-names .landmark b { font-weight: 700; }
 .galaxy-names .pointed:not(.chosen)::before { content: ""; position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; border: 1px solid var(--dim); border-radius: 50%; }
+/* In the replay, a dot is where a system is and shows who held it, and its planets have small ones. */
+.galaxy-names .dotted::after { content: ""; position: absolute; left: -5px; top: -5px; width: 10px; height: 10px; border: 1.5px solid var(--by, var(--dim)); border-radius: 50%; background: var(--by, rgb(11 10 10 / 60%)); }
+.galaxy-names .crowded b { visibility: hidden; }
+.galaxy-names .left b { transform: translate(calc(-100% - 11px), -50%); text-align: right; }
+.galaxy-names .left b > i { justify-content: flex-end; }
+.galaxy-names b > i { display: flex; gap: 4px; margin-top: 4px; }
+.galaxy-names b > i > i { width: 8px; height: 8px; border: 1px solid var(--by, var(--dim)); border-radius: 50%; background: var(--by, transparent); }
+.galaxy-names .dotted b > i { gap: 5px; margin-top: 5px; }
+.galaxy-names .dotted b > i > i { width: 12px; height: 12px; }
+.galaxy-names .dotted b > i > i[style] { box-shadow: 0 0 10px var(--by); }
+.galaxy-names .dotted b > i > i:not([style]) { scale: .7; }
+/* When the ships are there, as in galaxy/src/web/mod.rs. */
+@keyframes fought { from { background: var(--was, transparent); border-color: var(--was, var(--dim)); } 30% { background: #fff; border-color: #fff; scale: 2; } }
+.replaying .time { display: none; }
+/* The replay is a film: the view takes the whole screen, and everything else lies over it. */
+.app:has(.film) { position: relative; }
+.app:has(.film) .space { grid-column: 1 / -1; }
+.app:has(.film) .space::after { background: linear-gradient(0deg, rgb(11 10 10 / 92%), transparent 240px), linear-gradient(rgb(11 10 10 / 70%), transparent 90px); }
+.app:has(.film) .read { grid-area: 2 / 1 / -1 / -1; z-index: 2; overflow: hidden; padding: 0; pointer-events: none; }
+.replay:has(.film) { height: 100%; }
+.film { position: relative; display: flex; flex-direction: column; height: 100%; }
+.film a, .film button, .film input { pointer-events: auto; }
+.told { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding: 0 var(--side) 18px; text-align: center; text-shadow: 0 0 18px #000, 0 0 5px #000; }
+.title { max-width: 1160px; margin: auto; animation: title 1.1s .1s cubic-bezier(.2, .7, .2, 1) both; }
+.title .kind { justify-content: center; margin: 0 0 8px; color: var(--ink); }
+.title h1 { font-size: clamp(44px, 5.6vw, 88px); }
+.title p:last-child { margin-top: 12px; font: 500 22px/1.3 var(--serif); }
+.title a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; text-decoration-color: var(--edge); text-decoration-thickness: 1px; text-underline-offset: 6px; }
+/* The place of the battle is in the middle, so that the title of one stays above it. */
+.title.peak { display: flex; flex: 1; flex-direction: column; margin: 3vh auto 0; animation: none; }
+.title.peak p:last-child { margin-top: auto; }
+/* It slams in when the ships collide. */
+.title.peak h1, .title.end h1 { animation: slam .5s var(--hit) cubic-bezier(.2, .9, .3, 1) both, glow 1.6s calc(var(--hit) + .15s) ease-out both; }
+.title.peak p { animation: title .6s calc(var(--hit) + .35s) both; }
+.title.peak .kind { animation-delay: calc(var(--hit) + .1s); }
+.title.peak h1 { color: color-mix(in srgb, var(--by) 45%, #fff); font-weight: 600; }
+.title.end { --by: var(--ink); animation: none; }
+.title.end h1 { animation-delay: .5s, .65s; }
+.title.end > :not(h1) { animation: title .8s 1.1s both; }
+@keyframes slam { from { opacity: 0; scale: 2.6; filter: blur(14px); } 45% { opacity: 1; scale: .95; filter: none; } 70% { scale: 1.02; } }
+@keyframes glow { from { text-shadow: 0 0 18px var(--by), 0 0 70px var(--by), 0 0 140px var(--by); } }
+.film.playing .told:has(.peak) + .below { animation: thump .5s var(--hit) linear both; }
+@keyframes thump { 0%, 100% { translate: 0; } 15% { translate: -5px 7px; } 35% { translate: 4px -5px; } 55% { translate: -3px 3px; } 78% { translate: 2px -1px; } }
+.film:not(.playing) .title { animation-delay: 0s; }
+@keyframes title { from { opacity: 0; letter-spacing: .06em; filter: blur(10px); translate: 0 14px; } }
+.title.end { display: flex; flex: 1; flex-direction: column; align-items: center; margin: 3vh auto 0; }
+.end ul { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px 44px; margin-top: auto; }
+.end li { display: grid; }
+.end li b { font: 500 26px/1.2 var(--serif); }
+.line { font: 500 22px/1.25 var(--serif); letter-spacing: 0; animation: line .35s both; }
+.line a { display: inline-flex; align-items: center; gap: 12px; min-height: 48px; color: inherit; text-align: left; text-decoration: none; }
+.line b { display: block; font-weight: 500; }
+.line small { display: block; color: var(--dim); font: 400 14px/1.4 Figtree, system-ui, sans-serif; }
+@keyframes line { from { opacity: 0; translate: 0 8px; } }
+/* The planets of the system where a battle is. The one that is fought over has a ring. */
+.worlds { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 9px; min-height: 26px; margin-top: 8px; color: var(--dim); font: 400 15px/1.3 Figtree, system-ui, sans-serif; }
+.worlds span { margin-right: 4px; }
+.worlds i { width: 14px; height: 14px; border: 1.5px solid var(--by, var(--dim)); border-radius: 50%; background: var(--by, transparent); }
+.worlds .here { outline: 1.5px solid var(--ink); outline-offset: 3px; margin: 0 4px; animation: fought .9s var(--hit) both; }
+.below { width: 100%; max-width: 860px; margin: 0 auto; padding: 0 var(--side) 16px; }
+/* How the planets are divided: the width of a player is what they hold. */
+.power { display: flex; height: 6px; background: var(--line); }
+.power i { flex: 0 1 0; background: var(--by); transition: flex-grow .9s cubic-bezier(.3, 0, .2, 1); }
+.film.playing .power i { transition-delay: var(--hit); }
+.holds { display: flex; flex-wrap: wrap; gap: 0 18px; padding-top: 6px; font-size: 14px; }
+.holds li { display: flex; align-items: center; gap: 6px; }
+.holds .flag { width: 9px; height: 9px; }
+.player { display: flex; align-items: center; margin-top: 4px; }
+.player .tool { padding: 0; border-radius: 50%; width: 48px; height: 48px; }
+.player .tool:first-child { margin-left: -13px; }
+.player .tool:disabled { opacity: .35; }
+.slide { position: relative; flex: 1; margin-left: 10px; }
+.slide input { display: block; height: 44px; margin: 0; border: 0; background: none; opacity: .85; }
+/* Which games took a planet, below their place on the slider, whose handle is 16 pixels wide. */
+.taken { position: absolute; inset: auto 8px 3px; height: 8px; pointer-events: none; }
+.taken i { position: absolute; bottom: 0; width: 2px; height: 5px; margin-left: -1px; background: var(--by, var(--line)); }
+.taken i.big { width: 4px; height: 9px; margin-left: -2px; }
+.changes { margin-top: 26px; }
 .all.seek { right: var(--side); left: auto; }
 /* The stars that a finger could mean, next to it. */
 .offer { position: absolute; z-index: 3; width: 220px; border: 1px solid var(--line); background: rgb(23 21 19 / 97%); }
@@ -326,6 +404,13 @@ input[type="range"] { padding: 0; accent-color: var(--ink); }
 @media (max-width: 760px) {
   .galaxy-names .zone b { font-size: 11px; letter-spacing: .1em; }
   .deep .space { height: calc(56dvh + 56px); }
+  .app:has(.film) .space { height: calc(100dvh - var(--nav)); }
+  .app:has(.film) .read { position: absolute; inset: 56px 0 var(--nav); }
+  .title h1 { font-size: clamp(38px, 12vw, 60px); }
+  .title p:last-child { font-size: 19px; }
+  .line { font-size: 20px; }
+  .below { padding-bottom: 6px; }
+  .holds { gap: 0 12px; font-size: 13px; }
   /* Typing needs the room that is left above the keyboard. */
   .deep.seeking .space { height: 56px; min-height: 56px; overflow: hidden; }
   .deep.seeking .sky, .deep.seeking .wait { visibility: hidden; }

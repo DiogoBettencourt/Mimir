@@ -10,7 +10,7 @@ The games themselves are played on the tabletop. Afterwards, players record who 
 
 - **Battles:** after a game on the tabletop, one player reports what happened and another confirms it. The battle joins the chronicle, and the planet can change hands.
 - **Teams:** each operative has a history of battles, scars, kills, nicknames and rivalries, and the fallen have a memorial. Players fill in the stats and rules of their teams once, in their own words, and have them at hand in every campaign. Mimir ships none.
-- **Map:** a [galaxy](galaxy/README.md) of full size, where players hold planets and star systems. Each planet opens its story, and a replay shows past borders.
+- **Map:** a [galaxy](galaxy/README.md) of full size, where players hold planets and star systems. Each planet opens its story, and a replay shows how planets changed hands.
 - **Story:** a codex of planets, factions, characters, relics and events, plus a chronicle of battle reports and written entries. Entries can be public, or private to the author and one other player.
 - **Planet and system builder:** whoever holds a planet or a star system decides what it is like.
 - **Campaign builder:** campaigns can be created without code.

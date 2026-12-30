@@ -151,6 +151,8 @@ pub struct Traveller {
 pub struct Fought {
     /// The ID of its report.
     pub battle: String,
+    /// When it counted, in seconds since 1970.
+    pub at: i64,
     pub place: Place,
     pub sides: [Side; 2],
     pub winner: Option<u8>,
@@ -554,6 +556,7 @@ impl War {
                 let siege = self.claim(*place).and_then(|claim| claim.siege.clone());
                 self.games.push(Fought {
                     battle: battle.clone(),
+                    at: entry.at,
                     place: *place,
                     sides: sides.clone(),
                     winner: *winner,
