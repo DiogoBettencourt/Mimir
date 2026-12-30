@@ -56,6 +56,8 @@ pub struct Pool {
     /// The block after each block of the same cube.
     next: Vec<u16>,
     free: Vec<u16>,
+    /// Which blocks are free, while looking for more of them.
+    loose: Vec<bool>,
     /// Used again for every cube, so that making one needs no new memory.
     made: Vec<[u32; 2]>,
     ages: Vec<u32>,
@@ -78,6 +80,7 @@ impl Pool {
             changed: vec![true; blocks / ROW],
             entries: HashMap::default(),
             next: vec![NONE; blocks],
+            loose: vec![false; blocks],
             free: (0..blocks as u16).rev().collect(),
             made: Vec::with_capacity(4096),
             ages: Vec::new(),
@@ -94,7 +97,7 @@ impl Pool {
 
     /// Bytes that it takes, without the few that the list of cubes needs.
     pub fn bytes(&self) -> usize {
-        size_of_val(&self.stars[..]) + self.next.len() * 4 + self.entries.capacity() * 24
+        size_of_val(&self.stars[..]) + self.next.len() * 5 + self.entries.capacity() * 24
     }
 
     /// Starts a new look at the sky. Everything that the last one did not see can be replaced.
@@ -197,20 +200,26 @@ impl Pool {
             }
             let middle = self.ages.len() / 2;
             let (_, &mut limit, _) = self.ages.select_nth_unstable(middle);
-            let (next, free) = (&self.next, &mut self.free);
+            self.loose.fill(false);
+            for block in self.free.drain(..) {
+                self.loose[usize::from(block)] = true;
+            }
+            let (next, loose) = (&self.next, &mut self.loose);
             self.entries.retain(|_, entry| {
                 let keep = now - entry.last_seen < limit;
                 if !keep {
                     let mut block = entry.first;
                     while block != NONE {
-                        free.push(block);
+                        loose[usize::from(block)] = true;
                         block = next[usize::from(block)];
                     }
                 }
                 keep
             });
             // New cubes then fill neighbouring rows, which go to the graphics chip together.
-            self.free.sort_unstable_by(|one, other| other.cmp(one));
+            let blocks = (0..self.loose.len() as u16).rev();
+            let loose = blocks.filter(|block| self.loose[usize::from(*block)]);
+            self.free.extend(loose);
         }
     }
 
