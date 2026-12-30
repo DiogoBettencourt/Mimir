@@ -4,11 +4,11 @@ Mimir is an invite-only web app for a group of friends who play Kill Team campai
 
 The games themselves are played on the tabletop. Afterwards, players record who won, which becomes part of the story and can change who holds a planet.
 
-> **Status: in development.** Players can sign in, start and join campaigns, fight over a galaxy in 3D, plan, report and confirm games, keep kill teams and their operatives, build missions, and write stories. It is not deployed yet, and signing in with the real Discord still has to be tried. The app does not follow all of the [feature specs](feature_specs.md) yet. The [technical spec](docs/spec.md) says where.
+> **Status: in development.** Players can sign in, start and join campaigns, fight over a galaxy in 3D, plan, report and confirm games, keep kill teams and their operatives, build missions, and write stories. It is not deployed yet, and signing in with the real Discord still has to be tried. The app does not follow all of the [feature specs](docs/feature_specs.md) yet. The [technical spec](docs/spec.md) says where.
 
 ## What it does
 
-The [feature specs](feature_specs.md) decide what Mimir should do. This is the short version, and parts of it are not built yet.
+The [feature specs](docs/feature_specs.md) decide what Mimir should do. This is the short version, and parts of it are not built yet.
 
 - **Wars:** a War has one galaxy and holds several campaigns, which share who owns which planet, and the teams.
 - **Battles:** after a game on the tabletop, one player reports what happened and another confirms it. The battle joins the chronicle, and the planet can change hands.
@@ -20,7 +20,7 @@ The [feature specs](feature_specs.md) decide what Mimir should do. This is the s
 - **Missions:** an open pool of missions, some that come with Mimir and others by the players. Before a battle, they draw one at random or pick one.
 - **Mission builder:** players build missions for the tabletop without code, with the terrain the group owns drawn as simple shapes at real scale. It is for planning a game and setting up the table.
 
-Some features are still to be decided, such as resources, diplomacy and Renown. They are listed in the [feature specs](feature_specs.md#to-be-decided) and the [technical spec](docs/spec.md#to-be-decided).
+Some features are still to be decided, such as resources, diplomacy and Renown. They are listed in the [feature specs](docs/feature_specs.md#to-be-decided) and the [technical spec](docs/spec.md#to-be-decided).
 
 Out of scope: chat, private messages, scheduling, RSVPs, notifications, painting features, and a roster builder that checks teams against the official rules.
 
@@ -51,7 +51,7 @@ New accounts need an invite code, which any player can create. The very first ac
 | [`galaxy`](galaxy/README.md) | The galaxy, its rules and its view, loaded only in a campaign | Rust and WebGL2, compiled to WebAssembly |
 | [`api`](api/README.md) | Sign-in, access checks, data and campaign changes | Cloudflare Workers with workers-rs |
 
-The [feature specs](feature_specs.md) say what each feature should do, and the [technical spec](docs/spec.md) how the app is built and what it does today. Data lives in Cloudflare D1 (SQLite) and images in Cloudflare R2. One Worker serves both the API, under `/api/`, and the built web files.
+The [feature specs](docs/feature_specs.md) say what each feature should do, and the [technical spec](docs/spec.md) how the app is built and what it does today. Data lives in Cloudflare D1 (SQLite) and images in Cloudflare R2. One Worker serves both the API, under `/api/`, and the built web files.
 
 ## Setup
 
@@ -243,7 +243,7 @@ Mimir is open source, and everyone is welcome to suggest ideas and add features,
 - Check current documentation for Leptos, workers-rs and Cloudflare limits before adding a dependency.
 - AI tools do not change the feature specs without approval from a contributor.
 - Agree changes to the stack, paid services and out-of-scope features before starting them.
-- Where the [feature specs](feature_specs.md) are silent about a feature, ask before building it. Where the [technical spec](docs/spec.md) is silent about how to build it, pick the simplest option and record it below.
+- Where the [feature specs](docs/feature_specs.md) are silent about a feature, ask before building it. Where the [technical spec](docs/spec.md) is silent about how to build it, pick the simplest option and record it below.
 - Update the READMEs in the same change as the code they describe.
 - Use original placeholder content. Never add official content from Games Workshop: no names of kill teams or operatives, stats, rules text, datacards or art.
 

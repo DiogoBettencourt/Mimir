@@ -1,6 +1,6 @@
 # Technical spec
 
-How Mimir is built, and how its features work in the app. The [feature specs](../feature_specs.md) decide what Mimir should do. Where the two differ, the feature specs count. The [README](../README.md) covers setup, deployment, backup and decisions. Update this file in the same change as anything that makes it untrue.
+How Mimir is built, and how its features work in the app. The [feature specs](feature_specs.md) decide what Mimir should do. Where the two differ, the feature specs count. The [README](../README.md) covers setup, deployment, backup and decisions. Update this file in the same change as anything that makes it untrue.
 
 Notes that start with **Today** say where the app does not follow the feature specs yet, with the issue that changes it.
 
@@ -14,7 +14,7 @@ An invite-only web app, open source under the [MIT licence](../LICENSE), for a g
 
 **Mimir is for before and after a game, not during it.** Players plan games, prepare missions, record results, write stories and look at the map. While they play, they should not have to look at their phones, so nothing in Mimir needs anyone to open it then.
 
-Some features are not decided yet, such as resources and diplomacy. They are listed under [To be decided](#to-be-decided) and in the [feature specs](../feature_specs.md#to-be-decided), and should not be built before that.
+Some features are not decided yet, such as resources and diplomacy. They are listed under [To be decided](#to-be-decided) and in the [feature specs](feature_specs.md#to-be-decided), and should not be built before that.
 
 Out of scope:
 
@@ -114,7 +114,7 @@ The lore gives the games a reason and remembers their results.
 - A Main Story sets the setting, the tone and the quest. It is tied to a chapter, a book or the whole campaign, and stands out from the others.
 - A story about a battle shows the players, teams and winner from the battle record. Only its author can edit a story.
 - **Today**, there are no books and chapters ([#164](https://github.com/DiogoBettencourt/Mimir/issues/164)) and no Main Stories ([#166](https://github.com/DiogoBettencourt/Mimir/issues/166)), and everyone who can read a story can edit it ([#165](https://github.com/DiogoBettencourt/Mimir/issues/165)).
-- The app also has codex entries and private entries, described below. In the feature specs, both are still [to be decided](../feature_specs.md#to-be-decided), so nothing should be added to them until then.
+- The app also has codex entries and private entries, described below. In the feature specs, both are still [to be decided](feature_specs.md#to-be-decided), so nothing should be added to them until then.
 - Codex entries for planets, factions, kill teams, operatives, characters, relics and events, with images and cross-links. An entry can also be a story of its own. The app calls entries stories.
 - An entry has up to 10 pictures, each with a line about what it shows. Players choose them from their phone or computer, which makes them smaller and leaves out where a photo was taken. Only players who can read the entry can open its pictures, also with the address. A picture that no entry has any more is removed after a month.
 - Players search the titles and texts of the entries they may read.
@@ -185,7 +185,7 @@ The [rules](../galaxy/README.md#rules) are a first version to play with.
 
 ## To be decided
 
-The [feature specs](../feature_specs.md#to-be-decided) list what is intended for Mimir but not decided yet: resources, diplomacy, a story engine, what the danger of a warp jump does, warp portal invasions, private stories, codex entries, larger battles, and changing the odds of the mission draw.
+The [feature specs](feature_specs.md#to-be-decided) list what is intended for Mimir but not decided yet: resources, diplomacy, a story engine, what the danger of a warp jump does, warp portal invasions, private stories, codex entries, larger battles, and changing the odds of the mission draw.
 
 The features below come from an earlier plan, when Mimir also ran the gameplay, and are not in the feature specs. Each could stay, change into something about the story, or go.
 
