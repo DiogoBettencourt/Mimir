@@ -1,13 +1,14 @@
 //! Parts that every screen uses.
 
+use crate::BASE;
 use crate::api::Problem;
 use crate::campaign::Open;
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::NavigateOptions;
-use leptos_router::components::A;
-use leptos_router::hooks::use_navigate;
+use leptos_router::components::ToHref;
+use leptos_router::hooks::{use_location, use_navigate};
 use shared::User;
 use wasm_bindgen::JsCast;
 
@@ -170,6 +171,25 @@ pub fn Initial(name: String) -> impl IntoView {
         .next()
         .map(|one| one.to_uppercase().to_string());
     view! { <span class="initial" aria-hidden="true">{letter}</span> }
+}
+
+/// The address of the page, without the folder that the app is in.
+pub fn use_path() -> Memo<String> {
+    let path = use_location().pathname;
+    Memo::new(move |_| path.with(|path| path.strip_prefix(BASE).unwrap_or(path).to_owned()))
+}
+
+/// A link to a page of the app, which knows the folder that the app is in.
+#[component]
+pub fn A(
+    href: impl ToHref + Send + Sync + 'static,
+    /// Whether only this very page counts as the one it leads to, and none of those below it.
+    #[prop(optional)]
+    exact: bool,
+    children: Children,
+) -> impl IntoView {
+    let href = move || format!("{BASE}{}", href.to_href()());
+    view! { <leptos_router::components::A href exact>{children()}</leptos_router::components::A> }
 }
 
 /// Leads on from an old address, without a step back to it.

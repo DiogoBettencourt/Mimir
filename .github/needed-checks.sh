@@ -21,7 +21,7 @@ while IFS= read -r file; do
     # Tests that only one job runs.
     api/test/* | api/debug.mjs) needs=(server) ;;
     map3d/browser-test/*) needs=(map) ;;
-    web/browser-test/*) needs=(web) ;;
+    web/browser-test/* | web/prototype/*) needs=(web) ;;
     shared/tests/*) needs=(rust) ;;
 
     # The tests of `shared` build a database with the migrations.

@@ -3,7 +3,7 @@
 use crate::api;
 use crate::campaign::Open;
 use crate::chronicle::Happened;
-use crate::components::{Emblem, Load, Menu, Missing, Remove, Sending, count};
+use crate::components::{A, Emblem, Load, Menu, Missing, Remove, Sending, count};
 use crate::galaxy;
 use crate::games;
 use crate::sheets;
@@ -11,7 +11,6 @@ use crate::stories::StoriesAbout;
 use leptos::ev::SubmitEvent;
 use leptos::html;
 use leptos::prelude::*;
-use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use shared::{
     Battle, Deeds, LONGEST_LINE, LONGEST_STORY, LinkKind, Operative as Person, OperativeEdit,
