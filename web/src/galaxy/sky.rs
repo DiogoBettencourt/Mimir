@@ -564,6 +564,20 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
         let heat = field(&about, "heat").as_f64()?;
         Some(::galaxy::kind::colour(heat as f32))
     };
+    let shine = move |planets: &Map3d, system: Address| match light_of(system) {
+        Some([red, green, blue]) => planets.set_star(red, green, blue),
+        None => Ok(()),
+    };
+    // The planets can be there before the galaxy, which knows the colour.
+    Effect::new(move |_| {
+        if let (true, Some(planets), Some(system)) = (
+            opened.get(),
+            planets.get_untracked(),
+            system.get_untracked(),
+        ) {
+            let _ = shine(&planets, system);
+        }
+    });
     let drawn = StoredValue::new(None::<(Address, bool)>);
     let show = move || {
         let (Some(planets), Some(place), Some((system, map))) = (
@@ -580,10 +594,7 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
         let shown = planets
             .open(&place, &map, building || wants_calm())
             .and_then(|()| planets.set_insets(top, right, bottom, left))
-            .and_then(|()| match light_of(system) {
-                Some([red, green, blue]) => planets.set_star(red, green, blue),
-                None => Ok(()),
-            })
+            .and_then(|()| shine(&planets, system))
             .and_then(|()| planets.set_wars(&untrack(wars)))
             .and_then(|()| planets.select_planet(focus.get_untracked()));
         match shown {
