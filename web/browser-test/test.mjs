@@ -205,8 +205,10 @@ async function choose(name) {
   await page.getByRole("banner").getByRole("link", { name }).tap();
 }
 
+/** Opens the three dots next to the title of a planet or a system. */
+const moreAbout = () => page.getByRole("button", { name: /^More about this/ }).tap();
 /** Opens the three dots next to the buttons of a page. */
-const more = () => page.locator(".read").getByRole("button", { name: "More" }).tap();
+const more = () => page.locator(".read").getByRole("button", { name: "More", exact: true }).tap();
 
 test("the sections of a campaign", async () => {
   serveCampaign();
@@ -436,7 +438,10 @@ test("two players plan their next game, see it in the galaxy, and call it off", 
   await page.locator("main").getByRole("link", { name: PLANET }).first().tap();
   await planets();
   await label(PLANET).getByText("Next game").waitFor({ state: "attached" });
-  await heading("Next game: Ninth Cog against The Lamplighters", 2).waitFor();
+  await heading("Ninth Cog against The Lamplighters", 2).waitFor();
+  // Only that game counts now.
+  assert.equal(await page.getByRole("link", { name: "Plan a game here" }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: /^More about/ }).count(), 0);
   await inspect("next-game-planet");
 
   await section("Galaxy").tap();
@@ -964,8 +969,8 @@ test("another player confirms a result, and the planet changes hands", async () 
   assert.deepEqual(seen, reported);
   await inspect("confirmed");
   await page.locator("main").getByRole("link", { name: PLANET }).tap();
-  await page.getByText("held by Bram").first().waitFor();
-  await heading("Games fought here", 2).waitFor();
+  await page.getByText(`Bram holds ${PLANET}.`).waitFor();
+  await heading("What happened here", 2).waitFor();
   await page.getByText("Bram took it").waitFor();
   await inspect("planet-with-games");
   await page.locator("main").getByRole("link", { name: "Ninth Cog", exact: true }).tap();
@@ -1589,18 +1594,21 @@ test("whoever holds a planet changes what it is like", async () => {
   await inspect("galaxy-system");
   await page.locator(".read").getByRole("link", { name: "Firstlight I", exact: false }).first().tap();
   await heading("Firstlight I", 1).waitFor();
+  await moreAbout();
+  await page.getByRole("link", { name: "Record a game here" }).waitFor();
   assert.equal(await page.getByRole("link", { name: "Change this planet" }).count(), 0);
   await inspect("galaxy-planet");
 
   winAt(1);
   await page.reload();
+  await moreAbout();
   await page.getByRole("link", { name: "Change this planet" }).tap();
   await page.getByLabel("Name").fill("Lantern Hold");
   await page.getByLabel("Type").selectOption({ label: "Ice world" });
   await inspect("galaxy-design");
   await page.getByRole("button", { name: "Save", exact: true }).tap();
   await heading("Lantern Hold", 1).waitFor();
-  await page.getByText("Ice world, held by you").first().waitFor();
+  await page.getByText("Ice world in Firstlight, guarded by").waitFor();
   assert.equal(entries.length, 2);
   assert.deepEqual(problems, []);
 });
@@ -1610,10 +1618,11 @@ test("whoever holds more than half of the planets changes the system", async () 
   winAt(1);
   await page.goto(address + HOME);
   await heading("Planets", 2).waitFor();
-  assert.equal(await page.getByRole("link", { name: "Change this system" }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: /^More about/ }).count(), 0);
   winAt(2);
   winAt(3);
   await page.reload();
+  await moreAbout();
   await page.getByRole("link", { name: "Change this system" }).tap();
   await page.locator(".choice").first().waitFor();
   await inspect("galaxy-build");
@@ -1684,9 +1693,6 @@ test("the names of planets go away on every way back to the stars", async () => 
   await enter();
   await page.locator(".space").getByRole("button", { name: "Back to the stars" }).click();
   await gone("the button on the map");
-  await enter();
-  await page.locator(".read").getByRole("button", { name: "Back to the stars" }).click();
-  await gone("the button on the page");
   await enter();
   await page.goBack();
   await heading("Search", 1).waitFor();

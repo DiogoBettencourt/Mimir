@@ -1,13 +1,13 @@
 //! The chronicle: the games and the stories of a campaign as one history, and the places in it.
 
 use crate::campaign::{Open, STORIES};
-use crate::components::Icon;
+use crate::components::{Icon, PLUS};
 use crate::galaxy::Flag;
 use crate::games::{self, Waiting};
 use crate::stories;
 use leptos::prelude::*;
 use leptos_router::components::A;
-use shared::{Battle, Chapter, LoreSummary, chronicle, last_game};
+use shared::{Battle, Chapter, LinkKind, LoreLink, LoreSummary, chronicle, last_game};
 
 fn game(open: Open, battle: &Battle) -> AnyView {
     let address = open.address(&format!("/games/{}", battle.id));
@@ -88,6 +88,52 @@ pub fn Chronicle() -> impl IntoView {
             <Waiting />
             {history}
         </article>
+    }
+}
+
+/// What happened at a place or to someone, the latest first: the games that `which` picks, and the
+/// stories about it, with the way to write one.
+#[component]
+pub fn Happened(
+    heading: &'static str,
+    kind: LinkKind,
+    #[prop(into)] id: String,
+    which: impl Fn(&Battle) -> bool + Send + 'static,
+) -> impl IntoView {
+    let open = expect_context::<Open>();
+    let write = open.address(&stories::write_about(kind, &id));
+    let link = LoreLink { kind, id };
+    let rows = move || {
+        let (battles, lore) = (open.battles.get(), open.lore.get());
+        let games = battles
+            .iter()
+            .filter(|battle| battle.is_confirmed() && which(battle))
+            .map(|battle| (battle.reported_at, game(open, battle)));
+        // A story without a place in the chronicle is where it was written.
+        let stories = lore
+            .iter()
+            .filter(|entry| entry.links.contains(&link))
+            .map(|entry| {
+                let at = entry.chronicle_at.unwrap_or(entry.created_at);
+                (at, story(open, entry))
+            });
+        // A story that follows a game has the time of that game, so it is above it.
+        let mut rows: Vec<_> = stories.chain(games).collect();
+        rows.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+        match rows.is_empty() {
+            true => view! { <p class="hint">"Nothing yet."</p> }.into_any(),
+            false => {
+                let rows: Vec<_> = rows.into_iter().map(|(_, row)| row).collect();
+                view! { <ul class="chronicle">{rows}</ul> }.into_any()
+            }
+        }
+    };
+    view! {
+        <div class="titled">
+            <h2>{heading}</h2>
+            <A href=write attr:class="again"><Icon path=PLUS />"Write a story"</A>
+        </div>
+        {rows}
     }
 }
 

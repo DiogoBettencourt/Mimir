@@ -15,10 +15,10 @@ pub use ::galaxy::war::Side;
 
 use crate::api::{self, Problem};
 use crate::campaign::Open;
-use crate::components::{Missing, Sending, count};
+use crate::chronicle::Happened;
+use crate::components::{Menu, Missing, Sending, count};
 use crate::game::{self, NEEDED, Next, can_play};
-use crate::games::{self, Asked, War as WarSoFar};
-use crate::stories::StoriesAbout;
+use crate::games::{Asked, War as WarSoFar};
 use ::galaxy::address::Address;
 use ::galaxy::place::Place;
 use ::galaxy::planets::StarSystem;
@@ -1011,19 +1011,24 @@ fn SystemPage(system: Address) -> impl IntoView {
         }
     };
     let can_build = Memo::new(move |_| galaxy.war.with(|war| war.can_build(&me, system)));
-    let build = format!("{}/build", address_of(open, place));
+    let build = StoredValue::new(format!("{}/build", address_of(open, place)));
+    let fought_here = move |one: &Battle| {
+        let place = one.place.parse::<Place>();
+        place.is_ok_and(|place| place.system == system)
+    };
     view! {
         <article>
             <p class="kind">{kind}</p>
-            <h1>{move || name_of(open, place)}</h1>
-            <div class="doit">
-                <Show when=move || !galaxy.flat.get()>
-                    <button type="button" class="quiet" on:click=move |_| galaxy.inside.update(|inside| *inside = !*inside)>
-                        {move || if galaxy.inside.get() { "Back to the stars" } else { "See its planets" }}
-                    </button>
-                </Show>
+            <div class="titled">
+                <h1>{move || name_of(open, place)}</h1>
                 <Show when=move || can_build.get().is_ok()>
-                    <A href=build.clone() attr:class="button quiet">"Change this system"</A>
+                    <Menu about="More about this system"><A href=build.get_value()>"Change this system"</A></Menu>
+                </Show>
+            </div>
+            <div class="doit">
+                // Once it is there, the map has the way back.
+                <Show when=move || !galaxy.flat.get() && !galaxy.inside.get()>
+                    <button type="button" class="quiet" on:click=move |_| galaxy.inside.set(true)>"See its planets"</button>
                 </Show>
             </div>
             <dl class="facts">
@@ -1037,12 +1042,26 @@ fn SystemPage(system: Address) -> impl IntoView {
             <p class="hint">"Whoever holds more than half of the planets holds the system."</p>
             {traveller}
             {form.problem()}
-            <StoriesAbout kind=LinkKind::Place id=place.to_string() />
-            {move || games::list(open, "Games fought here", |one| {
-                one.place.parse::<Place>().is_ok_and(|place| place.system == system)
-            })}
+            <Happened heading="What happened here" kind=LinkKind::Place id=place.to_string()
+                which=fought_here />
         </article>
     }
+}
+
+/// Who holds a planet, and what it takes to change that now.
+fn state(open: Open, place: Place) -> String {
+    let siege = open.galaxy.war.with(|war| {
+        let claim = war.claim(place)?;
+        let (attacker, wins) = claim.siege.as_ref()?;
+        let holder = named(open, &claim.holder.player);
+        let holds = if holder == "You" { "hold" } else { "holds" };
+        let needs = needs(open, attacker, *wins);
+        Some(format!(
+            "{holder} {holds} {}. {needs}",
+            name_of(open, place)
+        ))
+    });
+    siege.unwrap_or_else(|| stake(open, place))
 }
 
 #[component]
@@ -1051,53 +1070,57 @@ fn PlanetPage(place: Place) -> impl IntoView {
     let galaxy = open.galaxy;
     let me = expect_context::<User>().id;
     Effect::new(move |_| open.set_title(&name_of(open, place)));
+    let system = system_of(place.system);
     let about = move || {
         let war = galaxy.war.get();
-        standing(open, &war, &war.system(place.system), place)
+        let index = usize::from(place.planet.unwrap_or(1)) - 1;
+        let design = war.system(place.system);
+        let kind = design.planets.get(index).map(|one| one.kind.label());
+        let team = war
+            .claim(place)
+            .and_then(|claim| open.team(&claim.holder.team));
+        let guard = team.map(|team| {
+            let address = open.address(&format!("/teams/{}", team.id));
+            view! { ", guarded by "<A href=address>{team.name}</A> }
+        });
+        view! {
+            <span>{kind}" in "<A href=address_of(open, system)>{name_of(open, system)}</A>{guard}</span>
+        }
     };
-    let held = move || {
-        let war = galaxy.war.get();
-        let claim = war.claim(place)?;
-        let team = open.team(&claim.holder.team)?;
-        Some(view! {
-            <div><dt>"Garrison"</dt><dd><A href=open.address(&format!("/teams/{}", team.id))>{team.name}</A></dd></div>
-        })
-    };
-    let system = system_of(place.system);
-    let design = format!("{}/build", address_of(open, place));
-    let can_build = Memo::new(move |_| galaxy.war.with(|war| war.can_design(&me, place)));
+    let design = StoredValue::new(format!("{}/build", address_of(open, place)));
+    let can_build = Memo::new(move |_| galaxy.war.with(|war| war.can_design(&me, place)).is_ok());
     let here = StoredValue::new(place.to_string());
     let plan = open.address(&format!("/next-game?place={place}"));
-    let record = open.address(&format!("/record?place={place}"));
-    let next = move || {
-        let games = open.next_games.get();
-        let rows = games
-            .iter()
-            .filter(|game| here.with_value(|here| *here == game.place));
-        let rows: Vec<_> = rows
-            .map(|game| view! { <crate::game::Next game=game.clone() small=true /> })
-            .collect();
-        rows
-    };
+    let record = StoredValue::new(open.address(&format!("/record?place={place}")));
+    let planned = Memo::new(move |_| {
+        let games = open.next_games.get().into_iter();
+        let games = games.filter(|game| here.with_value(|here| *here == game.place));
+        games.collect::<Vec<_>>()
+    });
+    let is_free = Memo::new(move |_| planned.with(Vec::is_empty));
+    let fought_here = move |one: &Battle| here.with_value(|here| *here == one.place);
     view! {
         <article>
             <p class="kind">{about}</p>
-            <h1>{move || name_of(open, place)}</h1>
-            <p class="lead">{move || stake(open, place)}</p>
-            {next}
-            <div class="doit">
-                <A href=record attr:class="button quiet">"Record a game here"</A>
-                <A href=plan attr:class="button quiet">"Plan a game here"</A>
-                <Show when=move || can_build.get().is_ok()>
-                    <A href=design.clone() attr:class="button quiet">"Change this planet"</A>
+            <div class="titled">
+                <h1>{move || name_of(open, place)}</h1>
+                <Show when=move || is_free.get() || can_build.get()>
+                    <Menu about="More about this planet">
+                        {move || is_free.get().then(|| view! { <A href=record.get_value()>"Record a game here"</A> })}
+                        {move || can_build.get().then(|| view! { <A href=design.get_value()>"Change this planet"</A> })}
+                    </Menu>
                 </Show>
             </div>
-            <dl class="facts">
-                {held}
-                <div><dt>"Star system"</dt><dd><A href=address_of(open, system)>{move || name_of(open, system)}</A></dd></div>
-            </dl>
-            <StoriesAbout kind=LinkKind::Place id=place.to_string() />
-            {move || games::list(open, "Games fought here", |one| here.with_value(|here| *here == one.place))}
+            <p class="lead">{move || state(open, place)}</p>
+            {move || planned.get().into_iter().map(|game| view! {
+                <section class="planned"><Next game small=true /></section>
+            }).collect_view()}
+            // One thing to do at a time: with a game planned, that one.
+            <Show when=move || is_free.get()>
+                <div class="doit"><A href=plan.clone() attr:class="button main">"Plan a game here"</A></div>
+            </Show>
+            <Happened heading="What happened here" kind=LinkKind::Place id=place.to_string()
+                which=fought_here />
         </article>
     }
 }

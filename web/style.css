@@ -47,6 +47,7 @@ button, .button {
 .quiet { box-shadow: inset 0 0 0 1px var(--edge); }
 .quiet:hover { box-shadow: inset 0 0 0 1px var(--ink); }
 button:disabled { opacity: .6; cursor: default; }
+.doit:empty { display: none; }
 .doit { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 26px; }
 
 form { display: grid; justify-items: start; gap: 22px; margin-top: 28px; }
@@ -151,8 +152,17 @@ h1 ~ .kind { margin: 18px 0 0; }
 .facts .broad { grid-column: 1 / -1; }
 .story { margin-top: 26px; font: 400 19px/1.62 var(--serif); max-width: 62ch; }
 
+/* A title with something to do next to it. */
+.titled { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.titled > h2 { margin-bottom: 10px; }
+.titled > .again { flex: none; margin: 24px 0 0; }
+.titled > .menu { flex: none; }
+.titled + .hint { margin: 0; }
+
 /* The start of a campaign. */
-.against { font-size: clamp(34px, 3vw, 44px); }
+h1.against { font-size: clamp(34px, 3vw, 44px); }
+h2.against { margin: 0; }
+.planned { margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--line); }
 .against a { color: inherit; text-decoration-color: var(--edge); text-decoration-thickness: 1px; text-underline-offset: 6px; }
 .against + ul .row { border-bottom: 1px solid var(--line); }
 .against + ul { margin-top: 20px; }

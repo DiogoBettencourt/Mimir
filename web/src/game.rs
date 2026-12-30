@@ -165,7 +165,11 @@ pub fn Next(
     };
     view! {
         {match small {
-            true => view! { <h2>{format!("Next game: {}", sides(open, &game))}</h2> }.into_any(),
+            true => view! {
+                <p class="kind">"Next game here"</p>
+                <h2 class="against">{one}" against "{other}</h2>
+            }
+            .into_any(),
             false => view! {
                 <p class="kind"><span>"Next game, at "{galaxy::link(open, &game.place)}</span></p>
                 <h1 class="against">{one}" against "{other}</h1>
