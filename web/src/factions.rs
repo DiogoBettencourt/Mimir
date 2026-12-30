@@ -221,10 +221,10 @@ fn RemoveFaction(id: String) -> impl IntoView {
             links.any(|one| one.kind == LinkKind::Faction && id.with_value(|id| id == &one.id))
         });
         match (has_team, has_story) {
-            (true, _) => Some("It stays while a kill team fights for it."),
-            (_, true) => Some("It stays while a story links to it."),
+            (true, _) => Some("You can remove it once no kill team fights for it."),
+            (_, true) => Some("You can remove it once no story links to it."),
             _ if open.factions.with(Vec::len) == 1 => {
-                Some("It stays while it is the only faction.")
+                Some("You can remove it once there is another faction.")
             }
             _ => None,
         }

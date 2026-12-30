@@ -132,8 +132,8 @@ async function inspect(name) {
 const CAMPAIGN = {
   id: "war", name: "Ember war", template: "conquest", description: "For the gate.", created_at: 1_798_000_000,
 };
-const FACTIONS = [["Ashen Concord", "#ff7a45"], ["Lantern Host", "#ffc04d"], ["Rust Synod", "#ff4f6d"], ["Thornborn", "#8fdc4a"]]
-  .map(([name, colour], index) => ({ id: `faction-${index}`, campaign_id: "war", name, colour }));
+const FACTIONS = [["Ashen Concord", "#ff7a45", "flame"], ["Lantern Host", "#ffc04d", "lantern"], ["Rust Synod", "#ff4f6d", "cog"], ["Thornborn", "#8fdc4a", "thorns"]]
+  .map(([name, colour, sign], index) => ({ id: `faction-${index}`, campaign_id: "war", name, colour, sign }));
 const factionId = (name) => FACTIONS.find((faction) => faction.name === name).id;
 
 // Where everyone starts, and the planet that most tests fight for.
@@ -162,9 +162,9 @@ const fight = ({ id, place, player_a_id, team_a_id, player_b_id, team_b_id, outc
 });
 
 /** Puts a campaign into the stand-in, with two kill teams unless told otherwise. */
-function serveCampaign({ next_games = [], battles = [], teams = [TEAM, RIVALS], operatives = [] } = {}) {
+function serveCampaign({ next_games = [], battles = [], teams = [TEAM, RIVALS], operatives = [], factions = FACTIONS } = {}) {
   const players = [{ id: "user", name: "Ansel" }, { id: "other", name: "Bram" }];
-  const details = { campaign: CAMPAIGN, players, factions: FACTIONS, teams, operatives, next_games, battles };
+  const details = { campaign: CAMPAIGN, players, factions, teams, operatives, next_games, battles };
   api["GET campaigns"] = (response) => send(response, 200, [CAMPAIGN]);
   api["GET campaigns/war"] = (response) => send(response, 200, details);
   api["GET campaigns/war/lore"] ??= (response) => send(response, 200, []);
@@ -238,7 +238,7 @@ test("the sections of a campaign", async () => {
   await page.goto(address + GALAXY);
   await page.waitForURL("**/campaigns/war");
   // Everything else is in the menu.
-  for (const [name, title] of [["Players and invites", "Players"], [/^Galaxy settings/, "Galaxy settings"], ["Campaign settings", "Settings"]]) {
+  for (const [name, title] of [["Players and invites", "Players"], [/^Galaxy settings/, "Galaxy settings"], [/^Campaign settings/, "Settings"]]) {
     await choose(name);
     await heading(title, 1).waitFor();
   }
@@ -488,7 +488,7 @@ test("on a phone, the galaxy only runs where it can be seen", async () => {
   await planets();
   await viewMoves();
   assert.ok(await colours() > 60, "the planet cannot be seen");
-  await choose("Campaign settings");
+  await choose(/^Campaign settings/);
   await heading("Settings", 1).waitFor();
   assert.ok(await page.locator(".space").isHidden());
   assert.equal(await drawnMeanwhile(), 0, "the view runs while nobody sees it");
@@ -693,6 +693,75 @@ test("a player adds a kill team, which has a page", async () => {
   await section("Teams").tap();
   await page.getByText("Led by Bram for Rust Synod").waitFor();
   await inspect("teams");
+  assert.deepEqual(problems, []);
+});
+
+test("a player adds a faction, changes it and removes it", async () => {
+  serveCampaign();
+  await page.goto(`${address}/campaigns/war/settings`);
+  await heading("Factions", 2).waitFor();
+  await inspect("settings-with-factions");
+  await page.getByRole("link", { name: "Add a faction" }).tap();
+  await heading("Add a faction", 1).waitFor();
+  // It starts with a sign that no other faction has.
+  assert.ok(await page.getByRole("radio", { name: "Moon" }).isChecked());
+  await page.getByLabel("Name").fill("Pale Choir");
+  await page.getByText("Eye", { exact: true }).tap();
+  await page.getByLabel("Colour").fill("#201010");
+  await inspect("add-faction");
+  const sent = [];
+  let factions = FACTIONS;
+  const choir = { id: "choir", campaign_id: "war", name: "Pale Choir", colour: "#c9a0ff", sign: "eye" };
+  api["POST campaigns/war/factions"] = async (response, request) => {
+    sent.push(await bodyOf(request));
+    factions = [...FACTIONS, choir];
+    serveCampaign({ factions });
+    send(response, 200, choir);
+  };
+  await page.getByRole("button", { name: "Add this faction" }).tap();
+  await page.getByRole("alert").getByText("too dark to see").waitFor();
+  assert.deepEqual(sent, []);
+  await page.getByLabel("Colour").fill("#c9a0ff");
+  await page.getByRole("button", { name: "Add this faction" }).tap();
+  await heading("Pale Choir", 1).waitFor();
+  assert.deepEqual(sent, [{ name: "Pale Choir", colour: "#c9a0ff", sign: "eye" }]);
+
+  await moreAbout();
+  await page.getByRole("link", { name: "Edit this faction" }).tap();
+  await heading("Edit the faction", 1).waitFor();
+  assert.ok(await page.getByRole("radio", { name: "Eye" }).isChecked());
+  await page.getByLabel("Name").fill("Loud Choir");
+  api["PUT campaigns/war/factions/choir"] = async (response, request) => {
+    sent.push(await bodyOf(request));
+    factions = [...FACTIONS, { ...choir, name: "Loud Choir" }];
+    serveCampaign({ factions });
+    response.writeHead(204).end();
+  };
+  await page.getByRole("button", { name: "Save" }).tap();
+  await heading("Loud Choir", 1).waitFor();
+  assert.equal(sent[1].name, "Loud Choir");
+
+  await moreAbout();
+  await page.getByRole("link", { name: "Edit this faction" }).tap();
+  // The page of a relic only tells the server who held it.
+  const held = { code: "conflict", message: "The story “The Cold Lamp” names this faction." };
+  api["DELETE campaigns/war/factions/choir"] = (response) => send(response, 409, held);
+  await page.getByRole("button", { name: "Remove this faction" }).tap();
+  await page.getByRole("button", { name: "Yes, remove it" }).tap();
+  await page.getByRole("alert").getByText(held.message).waitFor();
+  api["DELETE campaigns/war/factions/choir"] = (response) => { serveCampaign(); response.writeHead(204).end(); };
+  await page.getByRole("button", { name: "Yes, remove it" }).tap();
+  await heading("Settings", 1).waitFor();
+  await page.getByRole("link", { name: /^Thornborn/ }).waitFor();
+  assert.equal(await page.getByText("Loud Choir").count(), 0);
+
+  // A kill team fights for this one.
+  await page.getByRole("link", { name: /^Rust Synod/ }).tap();
+  await moreAbout();
+  await page.getByRole("link", { name: "Edit this faction" }).tap();
+  await page.getByText("You can remove it once no kill team fights for it.").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Remove this faction" }).count(), 0);
+  await inspect("edit-faction");
   assert.deepEqual(problems, []);
 });
 

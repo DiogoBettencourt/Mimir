@@ -17,7 +17,7 @@ Sign-in, campaigns with the next game, galaxy, system view, planet page, codex, 
 | `front.rs` | The first page: the campaigns of the player, led by the next game, and the planet behind them and behind the sign-in screen |
 | `campaigns.rs` | Starting a campaign, and joining one |
 | `campaign.rs` | A campaign with its navigation, the menu under its name, where the galaxy is shown, and its settings. Everything inside can use the campaign with `expect_context::<Open>()` |
-| `factions.rs` | The page of a faction |
+| `factions.rs` | The factions: their list in the settings of the campaign, their pages, and adding, editing and removing them |
 | `game.rs` | The next games: planning them, changing them and calling them off |
 | `games.rs` | The games that were played: recording, confirming and correcting them, their pages, the question whether a report is right, and the latest ones under the galaxy |
 | `chronicle.rs` | The chronicle: the games and the stories as one history, its views of only one of them, what happened at one place or to one team, and choosing a place in it |
@@ -54,7 +54,7 @@ The look is an atlas in near-black and off-white:
 
 - **The galaxy is never far.** On a computer it is next to every page. A campaign opens on it, also on a phone, where it is over its own pages, those of its places and those of games. It shows the system or the planet of the page. It does not run while nobody sees it. Pressing a star or a planet opens its page.
 - **Few names among the stars.** The galaxy shows a few at a time, and none covers another.
-- **Colour belongs to the players and the factions.** A dot in the colour of a player marks what they hold and won, always next to a name. A faction has an emblem in its colour, so that colour alone never tells them apart. Both follow from the place in the list.
+- **Colour belongs to the players and the factions.** A dot in the colour of a player marks what they hold and won, always next to a name. A faction has an emblem in its colour, so that colour alone never tells them apart. The colour of a player follows from the place in the list, and players choose the colour and the emblem of a faction.
 - **One main action per page**, as a white button. What players rarely need is behind three dots next to it, or in the menu under the name of the campaign.
 - **Say things once.** A list has one page. What needs an answer from the player shows only while it does.
 - **Few boxes.** Lines and space divide a page.
@@ -105,7 +105,7 @@ node pictures.mjs
 
 ## Test
 
-The browser test opens the [built app](#build) in Chrome, with a stand-in for the API. It checks, on a phone and a wide screen, the first page with and without 3D, the navigation, the menus, the galaxy with and without 3D, the pages of factions, kill teams and operatives, planning, recording and confirming a game, the history of operatives, reading, writing and searching stories, the chronicle, who held a relic, changing planets and systems, finding systems and choosing stars there, importing a setting, the replay of the war with and without 3D, filling in the stats and rules of a kill team, listing terrain, building a board by touch, mouse and keyboard, choosing a mission, the mission that a game keeps, signing in and out, invite codes, campaigns, the loading, empty and error states, contrast and labels with [axe](https://github.com/dequelabs/axe-core), the keyboard focus, and that everything fits a small phone:
+The browser test opens the [built app](#build) in Chrome, with a stand-in for the API. It checks, on a phone and a wide screen, the first page with and without 3D, the navigation, the menus, the galaxy with and without 3D, the pages of factions, kill teams and operatives, adding, changing and removing a faction, planning, recording and confirming a game, the history of operatives, reading, writing and searching stories, the chronicle, who held a relic, changing planets and systems, finding systems and choosing stars there, importing a setting, the replay of the war with and without 3D, filling in the stats and rules of a kill team, listing terrain, building a board by touch, mouse and keyboard, choosing a mission, the mission that a game keeps, signing in and out, invite codes, campaigns, the loading, empty and error states, contrast and labels with [axe](https://github.com/dequelabs/axe-core), the keyboard focus, and that everything fits a small phone:
 
 ```sh
 cd web/browser-test
