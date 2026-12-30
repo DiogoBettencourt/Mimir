@@ -2,6 +2,7 @@
 
 use crate::api;
 use crate::components::{Initial, Screen, Sending, set_title};
+use crate::front::{Backdrop, unknown};
 use leptos::prelude::*;
 use leptos_router::hooks::use_query_map;
 use shared::{SignInProblem, User};
@@ -18,14 +19,16 @@ pub fn SignIn() -> impl IntoView {
         Some(SignInProblem::InviteNeeded | SignInProblem::InviteRefused)
     );
     view! {
+        <Backdrop planets=vec![unknown()] shown=0 />
         <main id="content" class="entry" tabindex="-1">
             <h1>"Mimir"</h1>
-                <p class="lead">"Run your Kill Team campaign with friends: one map, everyone's battles and the story between them."</p>
+                <p class="lead">"Play Kill Team at your table. The war goes on here."</p>
                 {problem.map(|problem| view! {
                     <p class="wrong" role="alert">{explain(problem)}</p>
                 })}
                 // Leaves the app, because the API leads on to Discord.
                 <form method="post" action="/api/auth/discord">
+                    <button type="submit" class="main">"Continue with Discord"</button>
                     <details open=about_code>
                         <summary>"I have an invite code"</summary>
                         <div class="field">
@@ -34,7 +37,6 @@ pub fn SignIn() -> impl IntoView {
                             <p id="invite-hint" class="hint">"You need one the first time. A friend who plays can send you one."</p>
                         </div>
                     </details>
-                    <button type="submit" class="main">"Continue with Discord"</button>
                 </form>
                 <p class="hint">"Mimir sees your Discord name and ID, not your email address."</p>
         </main>

@@ -21,7 +21,12 @@ const LATEST: usize = 5;
 pub fn result(open: Open, battle: &Battle) -> String {
     let one = side(open, &battle.team_a_id).name;
     let other = side(open, &battle.team_b_id).name;
-    match battle.outcome {
+    ended(battle.outcome, &one, &other)
+}
+
+/// The same for the names of the two kill teams.
+pub fn ended(outcome: Outcome, one: &str, other: &str) -> String {
+    match outcome {
         Outcome::SideA => format!("{one} beat {other}"),
         Outcome::SideB => format!("{other} beat {one}"),
         Outcome::Draw => format!("{one} and {other} drew"),

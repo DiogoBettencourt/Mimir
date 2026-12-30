@@ -30,7 +30,7 @@ use leptos::html;
 use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::{use_location, use_params_map};
-use shared::{Battle, LinkKind, Outcome, User};
+use shared::{Battle, CampaignDetails, LinkKind, Outcome, User};
 use std::collections::BTreeSet;
 
 /// What the pages and the view next to them share.
@@ -162,10 +162,12 @@ const COLOURS: [&str; 8] = [
 ];
 
 pub fn colour(open: Open, player: &str) -> &'static str {
-    let place = open.details.with(|details| {
-        let mut players = details.players.iter();
-        players.position(|one| one.id == player)
-    });
+    open.details.with(|details| colour_in(details, player))
+}
+
+pub fn colour_in(details: &CampaignDetails, player: &str) -> &'static str {
+    let mut players = details.players.iter();
+    let place = players.position(|one| one.id == player);
     COLOURS[place.unwrap_or_default() % COLOURS.len()]
 }
 
