@@ -13,7 +13,7 @@ const SITE = new URL("../prototype/dist/", import.meta.url);
 const PICTURES = new URL("./pictures/", import.meta.url);
 const BASE = process.env.BASE ?? "/mimir/";
 const TYPES = {
-  ".css": "text/css", ".html": "text/html", ".jpg": "image/jpeg", ".js": "text/javascript",
+  ".css": "text/css", ".html": "text/html", ".js": "text/javascript",
   ".wasm": "application/wasm", ".webp": "image/webp", ".woff2": "font/woff2",
 };
 const PHONE = { width: 412, height: 915 };
@@ -72,7 +72,7 @@ async function open(viewport, { drawn = false } = {}) {
 }
 
 /** Waits until nothing on the page is loading any more. */
-const loaded = (page) => page.waitForFunction(() => document.querySelector("h1") && ![...document.querySelectorAll("[role=status]")].some((one) => one.textContent.startsWith("Loading") || one.closest("#start")));
+const loaded = (page) => page.waitForFunction(() => !document.getElementById("start") && document.querySelector("h1") && ![...document.querySelectorAll("[role=status]")].some((one) => one.textContent.startsWith("Loading") || one.closest("#start")));
 
 for (const [size, viewport] of [["phone", PHONE], ["wide", WIDE]]) {
   test(`every page opens from its own address, ${size}`, async () => {
@@ -110,6 +110,17 @@ for (const [size, viewport] of [["phone", PHONE], ["wide", WIDE]]) {
     await context.close();
   });
 }
+
+test("the first page that comes with the prototype is the one that the app shows", async () => {
+  const { context, problems } = await open(WIDE);
+  const page = await context.newPage();
+  await page.goto(origin + BASE);
+  await loaded(page);
+  const [given, own] = await page.evaluate(() => [window.firstPage, localStorage.getItem("first-page")]);
+  assert.equal(given, own, "run pictures.mjs again");
+  assert.deepEqual(problems, []);
+  await context.close();
+});
 
 test("the sample data can be used, by each player", async () => {
   const { context, problems } = await open(PHONE);

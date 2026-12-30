@@ -13,6 +13,9 @@ extern "C" {
     /// In index.html.
     #[wasm_bindgen(js_name = loadMap, catch)]
     pub async fn load_map() -> Result<JsValue, JsValue>;
+    /// The same, once the page has shown the picture of the planet.
+    #[wasm_bindgen(js_name = loadMapLater, catch)]
+    pub async fn load_map_later() -> Result<JsValue, JsValue>;
     /// The picture of a planet from the last visit, if there is one.
     #[wasm_bindgen(js_name = pictureOf)]
     pub fn picture_of(planet: &str) -> Option<String>;
