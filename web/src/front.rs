@@ -6,7 +6,11 @@ use crate::components::{Icon, Load, Menu, NEXT, ToAccount, set_title};
 use crate::galaxy;
 use crate::games;
 use crate::map3d::{Map3d, field, load_map, picture_of, save_picture, wants_calm};
+use ::galaxy::address::Address;
+use ::galaxy::kind::{self, Kind};
 use ::galaxy::place::Place;
+use ::galaxy::shape::Shape;
+use ::galaxy::stars;
 use ::galaxy::war::War;
 use futures::future::join_all;
 use leptos::ev::Custom;
@@ -22,6 +26,8 @@ use wasm_bindgen::{JsCast, JsValue};
 pub struct Contested {
     planet: Planet,
     sides: Option<[&'static str; 2]>,
+    /// The light of its star, if that is not like the sun.
+    star: Option<[f32; 3]>,
 }
 
 /// The planet for whoever is not in a campaign yet. It belongs to nobody.
@@ -38,6 +44,7 @@ pub fn unknown() -> Contested {
     Contested {
         planet,
         sides: Some(["#ffc04d", "#ff4f6d"]),
+        star: None,
     }
 }
 
@@ -84,6 +91,12 @@ pub fn Backdrop(
         false => picture_of(&key),
     };
     let has_picture = picture.is_some();
+    let sunlight = kind::colour(5_800.0);
+    let stars: Vec<_> = planets
+        .iter()
+        .map(|one| one.star.unwrap_or(sunlight))
+        .collect();
+    let stars = StoredValue::new(stars);
     let wars = planets.iter().enumerate().filter_map(|(index, one)| {
         let colours = one.sides?;
         Some(serde_json::json!({ "planet": index, "colours": colours }))
@@ -156,6 +169,8 @@ pub fn Backdrop(
                 let loaded: Map3d = loaded.unchecked_into();
                 loaded.open(&place, &bodies, wants_calm())?;
                 loaded.set_wars(&wars)?;
+                let [red, green, blue] = stars.with_value(|stars| stars[index]);
+                loaded.set_star(red, green, blue)?;
                 loaded.start_at(index)?;
                 Ok::<_, JsValue>(loaded)
             };
@@ -168,6 +183,8 @@ pub fn Backdrop(
     Effect::new(move |_| {
         let shown = shown.get();
         if let Some(map) = map.get() {
+            let [red, green, blue] = stars.with_value(|stars| stars[shown]);
+            let _ = map.set_star(red, green, blue);
             let _ = map.select_planet(Some(shown));
         }
     });
@@ -210,6 +227,13 @@ async fn fronts(me: String) -> Result<Vec<Front>, Problem> {
     let mut fronts = join_all(fronts).await;
     fronts.sort_by_key(|front| front.order);
     Ok(fronts)
+}
+
+/// The light of a star, as it is in the galaxy.
+fn light_of(system: Address) -> Option<[f32; 3]> {
+    let star = stars::find(&Shape::new(), system)?;
+    let kind = Kind::of(system.cell.level(), star);
+    Some(kind::colour(kind.heat))
 }
 
 fn front(campaign: Campaign, known: Option<(CampaignDetails, War)>, me: &str) -> Front {
@@ -264,7 +288,11 @@ fn front(campaign: Campaign, known: Option<(CampaignDetails, War)>, me: &str) ->
     if let Some(planet) = system.map().into_iter().nth(number) {
         let at = format!(", at {} in {}", planet.name, system.name);
         front.about = front.about.map(|about| about + &at);
-        front.planet = Contested { planet, sides };
+        front.planet = Contested {
+            planet,
+            sides,
+            star: light_of(place.system),
+        };
     }
     front
 }
