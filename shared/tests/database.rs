@@ -249,6 +249,7 @@ fn team() -> Team {
         story: "They keep the lamps.".into(),
         created_at: 1_798_000_000,
         sheet_id: Some("sheet".into()),
+        ships: Ships::Living,
     }
 }
 

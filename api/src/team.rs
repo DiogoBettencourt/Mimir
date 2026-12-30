@@ -60,6 +60,7 @@ pub async fn add(
         story: edit.story,
         created_at: now(),
         sheet_id: None,
+        ships: edit.ships,
     };
     let step = Step::add(ChangeKind::Team, &team.id, columns(&team)?);
     change::apply(database, member, vec![step]).await?;

@@ -48,7 +48,7 @@ pub use sheet::{
     Sheet, SheetChoice, SheetContent, SheetDetails, SheetEdit, SheetSummary, SheetUse,
     SheetVersion, VersionSummary, Weapon,
 };
-pub use team::{LONGEST_LINE, LONGEST_STORY, Operative, OperativeEdit, Team, TeamEdit};
+pub use team::{LONGEST_LINE, LONGEST_STORY, Operative, OperativeEdit, Ships, Team, TeamEdit};
 pub use terrain::{
     INCH, LONGEST_SIDE, Length, MOST_CORNERS, MOST_PIECES, Point, Shape, Size, Terrain,
     TerrainContent, TerrainEdit, turned,

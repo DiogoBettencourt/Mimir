@@ -65,6 +65,7 @@ The most important come first.
 
 - A team belongs to a player and fights for a faction, which is only part of its story. Two teams can fight for the same one, also against each other.
 - A team that takes a planet stays there as its garrison. The planet belongs to the player.
+- A team comes with one of seven kinds of ships, which fly over the planet of its next game and in the replay. All are designs of our own, and new teams start with the first kind.
 - A player can add a link to the KTDash roster when adding or editing a team, as a cross-reference. It is optional, and Mimir copies nothing from KTDash.
 - Each operative has a history: battles, kills, scars, nicknames and rivalries. A battle report can say who fought and what became of them. The fallen appear on a memorial.
 

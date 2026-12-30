@@ -77,13 +77,13 @@ function startCampaign() {
   const one = newCampaign('war', 'Sample campaign', 'Sample data, to try everything with. Switch players to see it as a friend does.');
   const at = (planet) => `${SYSTEMS.Firstlight}.${planet}`;
   const faction = (name) => one.factions.find((other) => other.name === name).id;
-  const team = (id, name, fights, owner_id, story = '', sheet_id = null) =>
-    ({ id, campaign_id: 'war', faction_id: faction(fights), owner_id, name, kind: 'Sample kill team', ktdash: null, story, sheet_id, created_at: now() });
+  const team = (id, name, fights, owner_id, ships, story = '', sheet_id = null) =>
+    ({ id, campaign_id: 'war', faction_id: faction(fights), owner_id, name, kind: 'Sample kill team', ktdash: null, story, sheet_id, ships, created_at: now() });
   one.teams = [
-    team('lamps', 'The Lamplighters', 'Lantern Host', 'you', 'Sample story: they keep one lamp burning on every planet they hold.', 'sheet-lamps'),
-    team('knives', 'Quiet Knives', 'Thornborn', 'you'),
-    team('cogs', 'Ninth Cog', 'Rust Synod', 'A', '', 'sheet-cogs'),
-    team('embers', 'Last Embers', 'Ashen Concord', 'B'),
+    team('lamps', 'The Lamplighters', 'Lantern Host', 'you', 'cathedral', 'Sample story: they keep one lamp burning on every planet they hold.', 'sheet-lamps'),
+    team('knives', 'Quiet Knives', 'Thornborn', 'you', 'living'),
+    team('cogs', 'Ninth Cog', 'Rust Synod', 'A', 'scrap', '', 'sheet-cogs'),
+    team('embers', 'Last Embers', 'Ashen Concord', 'B', 'tomb'),
   ];
   one.operatives = [
     ['vesna', 'lamps', 'Vesna', 'Wick', 'Sniper', 'p-sniper'], ['ilse', 'lamps', 'Ilse', '', 'Leader', 'p-leader'], ['tam', 'lamps', 'Tam', '', 'Medic', 'p-medic'], ['joss', 'lamps', 'Joss', '', 'Scout', 'p-scout'],

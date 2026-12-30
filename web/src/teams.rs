@@ -14,7 +14,7 @@ use leptos::prelude::*;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use shared::{
     Battle, Deeds, LONGEST_LINE, LONGEST_STORY, LinkKind, Operative as Person, OperativeEdit,
-    RuleKind, SheetContent, SheetDetails, SheetSummary, TeamEdit, User,
+    RuleKind, SheetContent, SheetDetails, SheetSummary, Ships, TeamEdit, User,
 };
 
 /// Who leads a team and for whom it fights, such as `Lamp keepers, led by Bram for Lantern Host`.
@@ -530,6 +530,7 @@ pub fn EditTeam() -> impl IntoView {
             kind: team.kind,
             ktdash: team.ktdash.unwrap_or_default(),
             story: team.story,
+            ships: team.ships,
         },
         None => TeamEdit {
             name: String::new(),
@@ -541,6 +542,7 @@ pub fn EditTeam() -> impl IntoView {
             kind: String::new(),
             ktdash: String::new(),
             story: String::new(),
+            ships: Ships::default(),
         },
     };
     let name = RwSignal::new(start.name);
@@ -550,6 +552,7 @@ pub fn EditTeam() -> impl IntoView {
     let has_roster = !start.ktdash.is_empty();
     let ktdash = RwSignal::new(start.ktdash);
     let story = RwSignal::new(start.story);
+    let ships = RwSignal::new(start.ships.name().to_owned());
 
     let form = Sending::default();
     let navigate = use_navigate();
@@ -563,6 +566,10 @@ pub fn EditTeam() -> impl IntoView {
             kind: kind.get_untracked(),
             ktdash: ktdash.get_untracked(),
             story: story.get_untracked(),
+            ships: ships.with_untracked(|name| {
+                let mut all = Ships::ALL.into_iter();
+                all.find(|one| one.name() == name).unwrap_or_default()
+            }),
         };
         let done = async move {
             let saved = match id.get_value() {
@@ -590,6 +597,7 @@ pub fn EditTeam() -> impl IntoView {
     let players = players
         .into_iter()
         .map(|one| view! { <option value=one.id>{one.name}</option> });
+    let fleets = Ships::ALL.map(|one| view! { <option value=one.name()>{one.label()}</option> });
     view! {
         <article>
             <h1>{title}</h1>
@@ -610,6 +618,11 @@ pub fn EditTeam() -> impl IntoView {
                     <label for="kind">"What is it on the tabletop?"</label>
                     <input id="kind" maxlength=LONGEST_LINE.to_string() autocomplete="off" bind:value=kind aria-describedby="kind-hint" />
                     <p class="hint" id="kind-hint">"The kill team that you play. You can leave it empty."</p>
+                </div>
+                <div class="field">
+                    <label for="ships">"Its ships"</label>
+                    <select id="ships" bind:value=ships aria-describedby="ships-hint">{fleets.collect_view()}</select>
+                    <p class="hint" id="ships-hint">"They fly over the planet of its next game."</p>
                 </div>
                 <Story story of="the team" />
                 <details open=has_roster>
