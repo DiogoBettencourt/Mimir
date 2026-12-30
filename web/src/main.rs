@@ -14,6 +14,7 @@ mod game;
 mod games;
 mod map3d;
 mod missions;
+mod page;
 mod players;
 mod sheet_form;
 mod sheets;
@@ -51,9 +52,10 @@ const BASE: &str = match option_env!("MIMIR_BASE") {
 
 fn main() {
     console_error_panic_hook::set_once();
-    // The page shows this until the app is there.
-    if let Some(start) = document().get_element_by_id("start") {
-        start.remove();
+    // The first page stays as it was on the last visit until the app has the new one.
+    let path = window().location().pathname().unwrap_or_default();
+    if path.strip_prefix(BASE) != Some("/") {
+        page::take_over();
     }
     leptos::mount::mount_to_body(App);
 }

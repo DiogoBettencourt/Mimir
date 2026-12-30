@@ -2,7 +2,7 @@
 // Uses Chrome, or the browser in BROWSER, such as msedge.
 
 import assert from "node:assert/strict";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { extname } from "node:path";
@@ -16,7 +16,6 @@ const AXE = createRequire(import.meta.url).resolve("axe-core/axe.min.js");
 const TYPES = {
   ".css": "text/css",
   ".html": "text/html",
-  ".jpg": "image/jpeg",
   ".js": "text/javascript",
   ".wasm": "application/wasm",
   ".webp": "image/webp",
@@ -318,7 +317,13 @@ const drawnMeanwhile = () => page.evaluate(async () => {
 /** Waits for the planet behind the first page. */
 const backdrop = () => page.locator(".backdrop.ready").waitFor({ timeout: 60_000 });
 
-const lastPicture = () => page.evaluate(() => localStorage.getItem("planet"));
+const kept = (name) => page.evaluate((name) => localStorage.getItem(name), name);
+
+/** Waits for the picture of a planet that shows until the real one is drawn. */
+const picture = (where, start) => page.waitForFunction(([where, start]) => {
+  const image = document.querySelector(`${where} .backdrop img`);
+  return image?.naturalWidth && image.getAttribute("src").startsWith(start);
+}, [where, start]);
 
 /** Adds a second campaign, with these games. */
 function serveSecond(details) {
@@ -371,38 +376,80 @@ test("the first page shows a picture where the planet cannot be drawn", async ()
   await page.route("**/map3d_bg.wasm", (route) => route.abort());
   serveCampaign({ next_games: [PLAN] });
   await page.goto(address);
-  await page.locator(".backdrop.flat").waitFor({ state: "attached" });
   await heading("Ninth Cog against The Lamplighters", 1).waitFor();
+  await page.locator("#start").waitFor({ state: "detached" });
+  await picture("body", "/pictures/");
+  assert.equal(await page.locator(".backdrop.ready").count(), 0);
   await inspect("first-page-flat");
   assert.deepEqual(problems, []);
 });
 
-test("the first page shows the planet of the last visit at once", async () => {
+test("the first page shows at once, before the app has loaded", async () => {
+  // Nobody has been here yet, so it is the sign-in screen, exactly as the app has it.
+  api.me = signedOut;
+  let load;
+  const loads = new Promise((resolve) => { load = resolve; });
+  await page.route("**/web-*_bg.wasm", async (route) => { await loads; await route.continue(); });
+  const looks = () => page.evaluate(() => {
+    const places = [...document.querySelectorAll(".entry *")].filter((one) => one.checkVisibility() && one.tagName !== "NOSCRIPT");
+    return places.map((one) => `${one.tagName} ${one.textContent.replace(/\s+/g, "")} ${JSON.stringify(one.getBoundingClientRect())}`);
+  });
+  await page.goto(address, { waitUntil: "commit" });
+  await picture("#start", "/pictures/sign-in.webp");
+  await page.evaluate(() => document.fonts.ready);
+  await page.getByText("I have an invite code").tap();
+  await page.getByLabel("Invite code").fill("abcd");
+  const before = await looks();
+  await inspect("first-page-before-app");
+  load();
+  await page.locator("#start").waitFor({ state: "detached" });
+  assert.equal(await page.getByLabel("Invite code").inputValue(), "abcd");
+  assert.deepEqual(await looks(), before);
+  assert.deepEqual(problems, []);
+});
+
+test("the first page is as on the last visit until the app has loaded", async () => {
   await drawMap();
   serveCampaign({ next_games: [PLAN] });
+  serveSecond({ battles: [battle({ ...CONFIRMED, place: `${START}.2`, outcome: "side_a" })] });
   await page.goto(address);
   await backdrop();
-  assert.equal(await page.locator(".backdrop img").count(), 0);
+  await picture("body", "/pictures/");
   await page.waitForFunction(() => localStorage.getItem("planet"));
 
-  // Already there while the app does not know anything yet.
   let answer;
   const answered = new Promise((resolve) => { answer = resolve; });
   api.me = async (response) => { await answered; signedIn(response); };
   await page.reload();
-  await page.waitForFunction(() => document.querySelector("#last-planet img")?.naturalWidth);
-  await page.getByText("Loading your account…").waitFor();
+  await picture("#start", "data:");
+  await heading("Ninth Cog against The Lamplighters", 1).waitFor();
   await inspect("first-page-again");
+  // What the player presses meanwhile happens as soon as it can.
+  await page.getByRole("button", { name: /^Ice war/ }).tap();
   answer();
-  await page.locator(".backdrop:not(#last-planet) img").waitFor();
-  assert.equal(await page.locator("#last-planet").count(), 0);
-  await backdrop();
+  await heading("The Lamplighters beat Ninth Cog", 1).waitFor();
+  assert.equal(await page.locator("#start").count(), 0);
 
   // The next game may be on another planet by now.
   serveCampaign({ next_games: [{ ...PLAN, place: `${START}.2` }] });
   await page.reload();
+  await page.locator("#start").waitFor({ state: "detached" });
+  await picture("body", "/pictures/");
   await backdrop();
-  assert.equal(await page.locator(".backdrop img").count(), 0);
+  assert.deepEqual(problems, []);
+});
+
+test("the first page forgets a player who signs out", async () => {
+  serveCampaign({ next_games: [PLAN] });
+  await page.goto(address);
+  await heading("Ninth Cog against The Lamplighters", 1).waitFor();
+  await page.waitForFunction(() => localStorage.getItem("first-page"));
+  // The session may also have ended by itself.
+  api.me = signedOut;
+  await page.reload();
+  await page.locator("#start").waitFor({ state: "detached" });
+  await heading("Mimir", 1).waitFor();
+  assert.equal(await kept("first-page"), null);
   assert.deepEqual(problems, []);
 });
 
@@ -1264,9 +1311,12 @@ test("an address opens its screen, or says that there is none", async () => {
 
 test("a screen shows that it is loading, what went wrong, and tries again", async () => {
   let answer;
-  api["GET campaigns"] = (response) => { answer = response; };
+  const asked = new Promise((resolve) => { api["GET campaigns"] = (response) => { answer = response; resolve(); }; });
+  // As for someone who comes back from Discord, whose page is not known yet.
+  await page.addInitScript(() => { localStorage.setItem("first-page", ""); });
   await page.goto(address);
-  await page.getByText("Loading your campaigns").waitFor();
+  await page.locator("#start").getByText("Loading your campaigns").waitFor();
+  await asked;
   await inspect("loading");
 
   answer.writeHead(500, JSON_TYPE).end('{"code":"internal","message":"The cogitator is on fire."}');
@@ -1310,32 +1360,6 @@ test("every address leads to the sign-in screen without an account", async () =>
   assert.equal(await page.title(), "Sign in · Mimir");
   assert.equal(await page.getByRole("alert").count(), 0);
   await inspect("sign-in");
-  assert.deepEqual(problems, []);
-});
-
-test("a picture of the planet comes with the sign-in screen", async () => {
-  api.me = signedOut;
-  await drawMap();
-  await page.setViewportSize(WIDE);
-  await page.route("**/map3d_bg.wasm", (route) => route.abort());
-  await page.goto(address);
-  // It stays where the planet cannot be drawn.
-  await page.waitForFunction(() => document.querySelector(".backdrop img")?.naturalWidth);
-  assert.equal(await page.locator(".backdrop.flat").count(), 0);
-
-  await page.unroute("**/map3d_bg.wasm");
-  await page.reload();
-  await backdrop();
-  assert.equal(await lastPicture(), null, "it takes room, although it comes with the app");
-  // Goes to web/pictures/ when planets look different.
-  await page.evaluate(async () => {
-    (await loadMap()).resume();
-    savePicture("sign-in", document.querySelector(".backdrop canvas"));
-  });
-  await page.waitForFunction(() => localStorage.getItem("planet"));
-  const { picture } = JSON.parse(await lastPicture());
-  await mkdir(PICTURES, { recursive: true });
-  await writeFile(new URL("planet.jpg", PICTURES), Buffer.from(picture.split(",")[1], "base64"));
   assert.deepEqual(problems, []);
 });
 
