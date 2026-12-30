@@ -160,8 +160,22 @@ const fn drawing(sign: Sign) -> &'static str {
 }
 
 /// What [`Emblem`] shows for a faction.
-pub fn emblem_of(faction: Faction) -> (Sign, String) {
-    (faction.sign, faction.colour)
+#[derive(Clone)]
+pub struct Badge {
+    pub sign: Sign,
+    pub colour: String,
+    /// The address of the picture that shows instead of the sign, if it has one.
+    pub icon: Option<String>,
+}
+
+pub fn emblem_of(faction: Faction) -> Badge {
+    let (campaign, id) = (faction.campaign_id, faction.id);
+    let address = |icon| format!("/api/campaigns/{campaign}/factions/{id}/icons/{icon}");
+    Badge {
+        sign: faction.sign,
+        colour: faction.colour,
+        icon: faction.icon.map(address),
+    }
 }
 
 /// A number with its word, such as `1 planet` or `2 planets`.
@@ -172,16 +186,30 @@ pub fn count(number: usize, word: &str) -> String {
     }
 }
 
-/// The sign of a faction in its colour, or an empty ring for nobody.
+/// The icon of a faction with a frame in its colour, its sign if it has none or it does not load, or
+/// an empty ring for nobody.
 #[component]
-pub fn Emblem(of: Option<(Sign, String)>) -> impl IntoView {
+pub fn Emblem(of: Option<Badge>) -> impl IntoView {
     match of {
-        Some((sign, colour)) => view! {
-            <svg class="emblem" viewBox="0 0 100 100" fill="currentColor" fill-rule="evenodd" style:color=colour aria-hidden="true">
-                <path d=drawing(sign) />
-            </svg>
+        Some(Badge { sign, colour, icon }) => {
+            let icon = RwSignal::new(icon);
+            (move || {
+                let colour = colour.clone();
+                match icon.get() {
+                    Some(address) => view! {
+                        <img class="emblem" alt="" decoding="async" style:color=colour src=address on:error=move |_| icon.set(None) />
+                    }
+                    .into_any(),
+                    None => view! {
+                        <svg class="emblem" viewBox="0 0 100 100" fill="currentColor" fill-rule="evenodd" style:color=colour aria-hidden="true">
+                            <path d=drawing(sign) />
+                        </svg>
+                    }
+                    .into_any(),
+                }
+            })
+            .into_any()
         }
-        .into_any(),
         None => view! {
             <svg class="emblem" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="9" aria-hidden="true">
                 <circle cx="50" cy="50" r="30" />

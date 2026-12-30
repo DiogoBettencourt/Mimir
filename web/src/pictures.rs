@@ -1,4 +1,4 @@
-//! The pictures of a story: adding them to it, and showing them.
+//! The pictures of a story: adding them to it, and showing them. Also adding the icon of a faction.
 
 use crate::api::{self, Problem};
 use crate::campaign::Open;
@@ -6,8 +6,8 @@ use crate::components::Sending;
 use leptos::html;
 use leptos::prelude::*;
 use shared::{
-    ApiError, ErrorCode, LARGEST_PICTURE, LONGEST_CAPTION, LoreEntry, MOST_PICTURES, PICTURE_SIDE,
-    Picture,
+    ApiError, ErrorCode, ICON_SIDE, LARGEST_PICTURE, LONGEST_CAPTION, LoreEntry, MOST_PICTURES,
+    PICTURE_SIDE, Picture,
 };
 use wasm_bindgen::prelude::*;
 use web_sys::{Blob, File, Url};
@@ -16,7 +16,8 @@ use web_sys::{Blob, File, Url};
 extern "C" {
     /// In index.html.
     #[wasm_bindgen(js_name = shrinkPicture, catch)]
-    async fn shrink(file: &File, side: u32, largest: usize) -> Result<JsValue, JsValue>;
+    async fn shrink(file: &File, side: u32, largest: usize, icon: bool)
+    -> Result<JsValue, JsValue>;
 }
 
 /// A picture of the story that a player writes.
@@ -24,7 +25,7 @@ extern "C" {
 pub struct Chosen {
     pub picture: Picture,
     /// Where the browser finds it.
-    address: String,
+    pub address: String,
 }
 
 fn address(open: Open, entry: &str, picture: &str) -> String {
@@ -43,7 +44,16 @@ pub fn chosen(open: Open, entry: &LoreEntry) -> Vec<Chosen> {
 
 /// Makes a file smaller and sends it. The story does not have the picture before it is saved.
 async fn add(campaign: &str, file: &File) -> Result<Chosen, Problem> {
-    let small = shrink(file, PICTURE_SIDE, LARGEST_PICTURE).await;
+    send(campaign, file, PICTURE_SIDE, false).await
+}
+
+/// Makes a small square of a file and sends it. The faction does not have it before it is saved.
+pub async fn add_icon(campaign: &str, file: &File) -> Result<Chosen, Problem> {
+    send(campaign, file, ICON_SIDE, true).await
+}
+
+async fn send(campaign: &str, file: &File, side: u32, icon: bool) -> Result<Chosen, Problem> {
+    let small = shrink(file, side, LARGEST_PICTURE, icon).await;
     let small: Blob = small
         .map_err(|_| {
             Problem::Refused(ApiError {

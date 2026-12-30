@@ -146,24 +146,28 @@ function failed({ target }) {
 addEventListener('error', failed, true);
 addEventListener('unhandledrejection', failed);
 // A picture that a player chose, as a JPEG file that is small enough to send. Drawing it again also
-// leaves out what a camera writes into it, such as the place.
-async function shrinkPicture(file, side, largest) {
+// leaves out what a camera writes into it, such as the place. An icon becomes a square.
+async function shrinkPicture(file, side, largest, isIcon) {
   const address = URL.createObjectURL(file);
   try {
     const picture = new Image();
     picture.src = address;
     await picture.decode();
     const { naturalWidth: width, naturalHeight: height } = picture;
-    const scale = Math.min(1, side / Math.max(width, height));
     const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(width * scale));
-    canvas.height = Math.max(1, Math.round(height * scale));
-    const brush = canvas.getContext('2d');
-    brush.imageSmoothingQuality = 'high';
-    // Drawings without a ground of their own are mostly made for paper.
-    brush.fillStyle = '#fff';
-    brush.fillRect(0, 0, canvas.width, canvas.height);
-    brush.drawImage(picture, 0, 0, canvas.width, canvas.height);
+    const brush = canvas.getContext('2d', { willReadFrequently: isIcon });
+    if (isIcon) drawIcon(picture, canvas, brush, side);
+    else {
+      const scale = Math.min(1, side / Math.max(width, height));
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.max(1, Math.round(height * scale));
+      brush.imageSmoothingQuality = 'high';
+      brush.drawImage(picture, 0, 0, canvas.width, canvas.height);
+      brush.globalCompositeOperation = 'destination-over';
+      // Drawings without a ground of their own are mostly made for paper.
+      brush.fillStyle = '#fff';
+      brush.fillRect(0, 0, canvas.width, canvas.height);
+    }
     for (const quality of [0.82, 0.6, 0.3]) {
       const small = await new Promise((done) => { canvas.toBlob(done, 'image/jpeg', quality); });
       if (small && small.size <= largest) return small;
@@ -172,6 +176,36 @@ async function shrinkPicture(file, side, largest) {
     URL.revokeObjectURL(address);
   }
   throw new Error('This picture stays too large.');
+}
+
+// A photo fills the square and loses what sticks out. A drawing without a ground stays whole, and gets
+// a ground that it stands out from.
+function drawIcon(picture, canvas, brush, side) {
+  canvas.width = canvas.height = side;
+  brush.imageSmoothingQuality = 'high';
+  // Some drawings have no size of their own.
+  const [width, height] = [picture.naturalWidth || side, picture.naturalHeight || side];
+  const draw = (scale) => brush.drawImage(picture, (side - width * scale) / 2, (side - height * scale) / 2, width * scale, height * scale);
+  draw(side * 0.84 / Math.max(width, height));
+  // The corners of what was just drawn say whether it has a ground.
+  const inset = (length) => Math.ceil((side - length * side * 0.84 / Math.max(width, height)) / 2) + 1;
+  const [left, top] = [inset(width), inset(height)];
+  const { data } = brush.getImageData(0, 0, side, side);
+  const at = (x, y) => (y * side + x) * 4;
+  const corners = [[left, top], [side - 1 - left, top], [left, side - 1 - top], [side - 1 - left, side - 1 - top]];
+  if (corners.every(([x, y]) => data[at(x, y) + 3] > 200)) {
+    brush.clearRect(0, 0, side, side);
+    draw(side / Math.min(width, height));
+    return;
+  }
+  let [light, seen] = [0, 0];
+  for (let index = 0; index < data.length; index += 4) {
+    light += (data[index] * 0.21 + data[index + 1] * 0.72 + data[index + 2] * 0.07) * data[index + 3];
+    seen += data[index + 3];
+  }
+  brush.globalCompositeOperation = 'destination-over';
+  brush.fillStyle = light / (seen || 1) > 110 ? '#171513' : '#f3eee6';
+  brush.fillRect(0, 0, side, side);
 }
 
 // Campaigns call this, so that nothing else has to wait for the 3D map.

@@ -295,7 +295,7 @@ function people(method, one, part, id, body) {
 }
 
 /** What the server does with factions. One that is still needed stays. */
-function aboutFactions(method, one, id, { name, colour, sign }) {
+function aboutFactions(method, one, id, { name, colour, sign, icon = null }) {
   const known = one.factions.find((other) => other.id === id);
   if (id && !known) return refuse(404, 'not_found', 'There is nothing at this address.');
   if (method === 'DELETE') {
@@ -308,7 +308,7 @@ function aboutFactions(method, one, id, { name, colour, sign }) {
     return answer(204);
   }
   if (!name.trim()) return refuse(400, 'invalid', 'The name is missing.');
-  const fields = { name: name.trim(), colour, sign };
+  const fields = { name: name.trim(), colour, sign, icon };
   if (known) { Object.assign(known, fields); return answer(204); }
   one.factions.push({ id: random(), campaign_id: one.campaign.id, ...fields });
   return answer(200, one.factions.at(-1));
@@ -385,7 +385,7 @@ function chooseSheet(method, one, team, body) {
   return answer(200, withoutVersions(chosen));
 }
 
-// The pictures of stories are too large for the place where everything else is kept.
+// The pictures of stories and factions are too large for the place where everything else is kept.
 const PICTURES = 'mimir-prototype-pictures';
 /** Does something with the pictures that this browser keeps. */
 const withPictures = (what) => new Promise((done, fail) => {
@@ -414,17 +414,17 @@ async function addPicture(file) {
   }
 }
 
-/** Where a picture of a story is that the player may read. */
-async function findPicture(campaign, story, id) {
-  const entry = state.campaigns.find((one) => one.campaign.id === campaign)?.lore.find((one) => one.id === story);
-  const picture = entry && mayRead(entry) && entry.pictures?.find((one) => one.id === id);
+/** Where the icon of a faction is, or a picture of a story that the player may read. */
+async function findPicture(campaign, list, owner, id) {
+  const known = state.campaigns.find((one) => one.campaign.id === campaign)?.[list].find((one) => one.id === owner);
+  const picture = list === 'factions' ? known?.icon === id : known && mayRead(known) && known.pictures?.find((one) => one.id === id);
   if (id === 'sample-ice') return picture && `${BASE}pictures/ice.webp`;
   const file = picture && await withPictures((files) => files.get(id)).catch(() => undefined);
   return file && URL.createObjectURL(file);
 }
 // Pictures do not go through `fetch`, so this gives them the address that works here.
 HTMLImageElement.prototype.setAttribute = function setAttribute(name, value) {
-  const asked = name === 'src' && value.match(/^\/api\/campaigns\/([^/]+)\/lore\/([^/]+)\/pictures\/([^/]+)$/);
+  const asked = name === 'src' && value.match(/^\/api\/campaigns\/([^/]+)\/(lore|factions)\/([^/]+)\/(?:pictures|icons)\/([^/]+)$/);
   if (!asked) { Element.prototype.setAttribute.call(this, name, value); return; }
   findPicture(...asked.slice(1)).then((address) => { if (address) this.src = address; });
 };

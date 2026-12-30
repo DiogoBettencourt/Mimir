@@ -3,7 +3,7 @@
 use crate::api;
 use crate::campaign::Open;
 use crate::chronicle::{self, Place};
-use crate::components::{A, Emblem, Load, Missing, Remove, Sending, emblem_of};
+use crate::components::{A, Badge, Emblem, Load, Missing, Remove, Sending, emblem_of};
 use crate::galaxy;
 use crate::games;
 use crate::pictures::{self, Pictures, Shown};
@@ -13,7 +13,7 @@ use leptos::prelude::*;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use shared::{
     ErrorCode, Holding, LONGEST_LORE, LONGEST_TITLE, LinkKind, LoreEdit, LoreEntry, LoreKind,
-    LoreLink, LoreSummary, MOST_HOLDINGS, MOST_LINKS, Sign, User, Visibility,
+    LoreLink, LoreSummary, MOST_HOLDINGS, MOST_LINKS, User, Visibility,
 };
 
 /// What a link leads to, as far as it is still there.
@@ -22,7 +22,7 @@ struct Target {
     /// What it is, for the player to read.
     kind: &'static str,
     address: String,
-    emblem: Option<(Sign, String)>,
+    emblem: Option<Badge>,
 }
 
 fn target(open: Open, link: &LoreLink) -> Option<Target> {

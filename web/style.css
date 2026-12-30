@@ -36,6 +36,8 @@ main:focus { outline: none; }
 
 .icon { display: block; flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .emblem { display: block; flex: none; width: 1em; height: 1em; color: var(--dim); }
+/* The icon of a faction, with a frame in its colour. */
+img.emblem { border: max(1px, .06em) solid; border-radius: 22%; background: #171513; object-fit: cover; }
 
 /* The white button is the one thing a page is for. */
 button, .button {
@@ -213,6 +215,9 @@ legend { margin-bottom: 6px; padding: 0; font-weight: 600; }
 .choice .emblem { font-size: 24px; }
 
 input[type="color"] { width: 96px; padding: 4px; cursor: pointer; }
+.signs[hidden] { display: none; }
+.own-icon .emblem { font-size: 96px; }
+.own-icon .doit { margin: 0; }
 .signs { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .signs label { position: relative; display: grid; justify-items: center; gap: 6px; padding: 12px 4px 8px; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer; }
 /* It covers its sign, so that a finger or a screen reader finds it there. */

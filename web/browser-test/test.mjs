@@ -724,7 +724,7 @@ test("a player adds a faction, changes it and removes it", async () => {
   await page.getByLabel("Colour").fill("#c9a0ff");
   await page.getByRole("button", { name: "Add this faction" }).tap();
   await heading("Pale Choir", 1).waitFor();
-  assert.deepEqual(sent, [{ name: "Pale Choir", colour: "#c9a0ff", sign: "eye" }]);
+  assert.deepEqual(sent, [{ name: "Pale Choir", colour: "#c9a0ff", sign: "eye", icon: null }]);
 
   await moreAbout();
   await page.getByRole("link", { name: "Edit this faction" }).tap();
@@ -1826,6 +1826,73 @@ test("a player adds pictures to a story, which are small and do not say where th
   await page.getByRole("link", { name: "Edit or write more" }).waitFor();
   assert.equal(sent[1].pictures.length, 10);
   assert.deepEqual(problems, []);
+});
+
+test("a faction gets an icon, which shows wherever its sign did", async () => {
+  let files = 0;
+  let factions = FACTIONS;
+  const sent = [];
+  serveCampaign({ factions });
+  api["POST campaigns/war/pictures"] = async (response, request) => {
+    const parts = [];
+    for await (const part of request) parts.push(part);
+    const file = Buffer.concat(parts);
+    const id = `icon-${files += 1}`;
+    api[`GET campaigns/war/factions/faction-2/icons/${id}`] = (response) => response.writeHead(200, { "content-type": "image/jpeg" }).end(file);
+    send(response, 200, { id, about: "", width: 256, height: 256 });
+  };
+  api["PUT campaigns/war/factions/faction-2"] = async (response, request) => {
+    sent.push(await bodyOf(request));
+    factions = FACTIONS.map((one) => (one.id === "faction-2" ? { ...one, ...sent.at(-1) } : one));
+    serveCampaign({ factions });
+    response.writeHead(204).end();
+  };
+  await page.goto(`${address}/campaigns/war/edit-faction?faction=faction-2`);
+  const input = page.locator("input[type=file]");
+  const icon = page.getByRole("img", { name: "The icon" });
+  const pixel = (x, y) => icon.evaluate(async (one, [x, y]) => {
+    await one.decode();
+    const canvas = Object.assign(document.createElement("canvas"), { width: one.naturalWidth, height: one.naturalHeight });
+    const brush = canvas.getContext("2d");
+    brush.drawImage(one, 0, 0);
+    return [canvas.width, canvas.height, brush.getImageData(x, y, 1, 1).data[0] > 128];
+  }, [x, y]);
+  const drawing = (fill) => ({
+    name: "sign.svg", mimeType: "image/svg+xml",
+    buffer: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><ellipse cx="100" cy="50" rx="100" ry="50" fill="${fill}"/></svg>`),
+  });
+  // A drawing stays whole, on a ground that it stands out from.
+  await input.setInputFiles(drawing("#ffffff"));
+  await icon.waitFor();
+  assert.deepEqual([await pixel(128, 128), await pixel(2, 2)], [[256, 256, true], [256, 256, false]]);
+  assert.ok(!await page.getByRole("radio", { name: "Cog" }).isVisible());
+  await inspect("faction-icon");
+  await page.getByRole("button", { name: "Remove icon" }).tap();
+  assert.ok(await page.getByRole("radio", { name: "Cog" }).isChecked());
+  await input.setInputFiles(drawing("#000000"));
+  await icon.waitFor();
+  assert.deepEqual([await pixel(128, 128), await pixel(2, 2)], [[256, 256, false], [256, 256, true]]);
+  await input.setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("No picture") });
+  await page.getByText("“notes.txt” is not a picture that this browser can open.").waitFor();
+  // A photo fills the square.
+  await input.setInputFiles({ name: "photo.jpg", mimeType: "image/jpeg", buffer: await photo() });
+  await page.waitForFunction(() => !document.querySelector(".busy"));
+  await page.getByRole("button", { name: "Save" }).tap();
+  await heading("Rust Synod", 1).waitFor();
+  assert.deepEqual(sent, [{ name: "Rust Synod", colour: "#ff4f6d", sign: "cog", icon: "icon-3" }]);
+  const shown = page.locator("main img.emblem");
+  await shown.first().evaluate((one) => one.decode());
+  await section("Teams").tap();
+  await heading("Kill teams", 1).waitFor();
+  await shown.first().evaluate((one) => one.decode());
+  assert.equal(await shown.count(), 1);
+  await inspect("teams-with-icon");
+  // Without its file, the sign is back.
+  api["GET campaigns/war/factions/faction-2/icons/icon-3"] = (response) => response.writeHead(404).end();
+  await page.reload();
+  await heading("Kill teams", 1).waitFor();
+  await page.waitForFunction(() => document.querySelectorAll("main svg.emblem").length === 2);
+  assert.ok(problems.every((one) => one.includes("404") || one.includes("icon-3")), `${problems}`);
 });
 
 test("a story of someone else can be edited, but not shown to others, and a refusal keeps the text", async () => {
