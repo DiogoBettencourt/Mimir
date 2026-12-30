@@ -14,8 +14,8 @@ const random = () => Math.random().toString(36).slice(2, 14);
 const PLAYERS = [{ id: 'you', name: 'You' }, { id: 'A', name: 'Sample friend A' }, { id: 'B', name: 'Sample friend B' }];
 const newCampaign = (id, name, description) => ({
   campaign: { id, name, template: 'conquest', description, created_at: now() },
-  factions: [['Ashen Concord', '#ff7a45'], ['Lantern Host', '#ffc04d'], ['Rust Synod', '#ff4f6d'], ['Thornborn', '#8fdc4a']]
-    .map(([name, colour], index) => ({ id: `${id}-faction-${index}`, campaign_id: id, name, colour })),
+  factions: [['Ashen Concord', '#ff7a45', 'flame'], ['Lantern Host', '#ffc04d', 'lantern'], ['Rust Synod', '#ff4f6d', 'cog'], ['Thornborn', '#8fdc4a', 'thorns']]
+    .map(([name, colour, sign], index) => ({ id: `${id}-faction-${index}`, campaign_id: id, name, colour, sign })),
   teams: [], operatives: [], next_games: [], battles: [], lore: [], galaxy: [], invites: [],
 });
 const side = (player, team) => ({ player, team });
@@ -292,6 +292,26 @@ function people(method, one, part, id, body) {
   return answer(200, added);
 }
 
+/** What the server does with factions. One that is still needed stays. */
+function aboutFactions(method, one, id, { name, colour, sign }) {
+  const known = one.factions.find((other) => other.id === id);
+  if (id && !known) return refuse(404, 'not_found', 'There is nothing at this address.');
+  if (method === 'DELETE') {
+    const team = one.teams.find((other) => other.faction_id === id);
+    if (team) return refuse(409, 'conflict', `“${team.name}” fights for this faction. Choose another one for that kill team first.`);
+    const story = one.lore.filter(mayRead).find((entry) => [...entry.links, ...(entry.holders ?? [])].some((link) => link.kind === 'faction' && link.id === id));
+    if (story) return refuse(409, 'conflict', `The story “${story.title}” names this faction. Take it out of that story first.`);
+    if (one.factions.length === 1) return refuse(409, 'conflict', 'A campaign needs at least one faction. Add another one first.');
+    one.factions = one.factions.filter((other) => other !== known);
+    return answer(204);
+  }
+  if (!name.trim()) return refuse(400, 'invalid', 'The name is missing.');
+  const fields = { name: name.trim(), colour, sign };
+  if (known) { Object.assign(known, fields); return answer(204); }
+  one.factions.push({ id: random(), campaign_id: one.campaign.id, ...fields });
+  return answer(200, one.factions.at(-1));
+}
+
 const withoutVersions = ({ versions, ...one }) => one;
 
 function saveSheet(one, name, content) {
@@ -499,6 +519,7 @@ function respond(method, [top, id, part, item, more], body, search) {
   if (part === 'galaxy') return galaxy(method, one, item, body);
   if (part === 'next-games') return nextGames(method, one, item, more, body);
   if (part === 'battles') return battles(method, one, item, more, body);
+  if (part === 'factions') return aboutFactions(method, one, item, body);
   if (part === 'teams' && more === 'sheet') return chooseSheet(method, one, teamOf(one, item), body);
   if (part === 'teams' && more === 'operatives') return people(method, one, 'operatives', undefined, { ...body, team_id: item });
   if (part === 'teams' || part === 'operatives') return people(method, one, part, item, body);

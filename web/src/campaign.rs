@@ -4,6 +4,7 @@ use crate::BASE;
 use crate::api::{self, Problem};
 use crate::campaigns::Fields;
 use crate::components::{A, Icon, Load, Menu, Sending, ToAccount, set_title, use_path};
+use crate::factions::Factions;
 use crate::galaxy::{self, Galaxy};
 use crate::games::Timeline;
 use ::galaxy::war::Entry;
@@ -40,6 +41,7 @@ pub struct Open {
     pub next_games: Memo<Vec<NextGame>>,
     /// Every reported game, the latest first.
     pub battles: Memo<Vec<Battle>>,
+    pub factions: Memo<Vec<Faction>>,
     pub teams: Memo<Vec<Team>>,
     pub operatives: Memo<Vec<Operative>>,
     /// Whether the screen is as narrow as a phone. The same width as in style.css.
@@ -92,12 +94,9 @@ impl Open {
         set_title(&format!("{section} · {name}"));
     }
 
-    /// A faction, and its place in the list.
-    pub fn faction(self, id: &str) -> Option<(usize, Faction)> {
-        self.details.with_untracked(|details| {
-            let mut factions = details.factions.iter().cloned().enumerate();
-            factions.find(|(_, faction)| faction.id == id)
-        })
+    pub fn faction(self, id: &str) -> Option<Faction> {
+        self.factions
+            .with(|factions| factions.iter().find(|one| one.id == id).cloned())
     }
 
     pub fn team(self, id: &str) -> Option<Team> {
@@ -143,6 +142,7 @@ fn open((details, lore, entries): Loaded) -> impl IntoView {
         games
     });
     let battles = Memo::new(move |_| details.with(|details| details.battles.clone()));
+    let factions = Memo::new(move |_| details.with(|details| details.factions.clone()));
     let teams = Memo::new(move |_| details.with(|details| details.teams.clone()));
     let operatives = Memo::new(move |_| details.with(|details| details.operatives.clone()));
     let width = || window().inner_width().ok().and_then(|width| width.as_f64());
@@ -156,6 +156,7 @@ fn open((details, lore, entries): Loaded) -> impl IntoView {
         lore,
         next_games,
         battles,
+        factions,
         teams,
         operatives,
         narrow,
@@ -212,7 +213,7 @@ fn open((details, lore, entries): Loaded) -> impl IntoView {
                     <A href=format!("/missions?campaign={}", open.id())>"Missions and terrain"</A>
                     <A href=format!("/sheets?campaign={}", open.id())>"Stats and rules"</A>
                     <A href=open.address("/galaxy/settings")>"Galaxy settings"<small>"Zones, setting, warp travel"</small></A>
-                    <A href=open.address("/settings")>"Campaign settings"</A>
+                    <A href=open.address("/settings")>"Campaign settings"<small>"Name, description, factions"</small></A>
                     <A href="/">"All campaigns"</A>
                 </Menu>
                 <nav aria-label="Campaign">
@@ -277,6 +278,7 @@ pub fn Settings() -> impl IntoView {
                 <button type="submit" class="main" disabled=form.busy>"Save"</button>
                 <p role="status">{saved}</p>
             </form>
+            <Factions />
         </article>
     }
 }
