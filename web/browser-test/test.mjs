@@ -1742,7 +1742,7 @@ test("a player adds pictures to a story, which are small and do not say where th
   await page.evaluate(() => scrollTo(0, 0));
   await inspect("story-pictures");
   const { width, height, text } = await first.evaluate((one) => ({ ...one.getBoundingClientRect().toJSON(), text: document.querySelector(".story").getBoundingClientRect().top }));
-  assert.ok(Math.abs(height / width - 2) < 0.02 && height <= PHONE.height * 0.8 + 1, `${width} by ${height}`);
+  assert.ok(Math.abs(height / width - 2) < 0.02 && height <= PHONE.height * 0.65 + 1, `${width} by ${height}`);
   assert.ok(text > height);
   await page.getByRole("img", { name: "Picture 2" }).waitFor();
 

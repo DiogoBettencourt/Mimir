@@ -149,8 +149,8 @@ h1 ~ .kind { margin: 18px 0 0; }
 .facts .broad { grid-column: 1 / -1; }
 .story { margin-top: 26px; font: 400 19px/1.62 var(--serif); max-width: 62ch; }
 
-/* The pictures of a story. Each fits on the screen, and has its room before it loads. */
-figure { width: min(100%, 62ch, 80dvh * var(--ratio)); margin: 26px 0 0; }
+/* The pictures of a story. Each leaves room for words on the screen, and has its room before it loads. */
+figure { width: min(100%, 62ch, 65dvh * var(--ratio)); margin: 26px 0 0; }
 figure img { display: block; width: 100%; height: auto; border-radius: 3px; background: #171513; }
 figcaption { margin-top: 8px; color: var(--dim); font-size: 15px; line-height: 1.4; }
 .chosen-pictures:empty { display: none; }
