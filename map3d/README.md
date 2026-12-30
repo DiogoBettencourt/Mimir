@@ -10,7 +10,7 @@ The planets of one star system in 3D, written in Rust and compiled to WebAssembl
 - Orbits as in a real system: slightly stretched and tilted, all in the same direction, and faster closer to the star. In the system of the test page, the innermost planet takes about a minute and a half, the outermost about 40 minutes. Each planet starts where the page puts it.
 - Planets painted from a seed and a type: hive, death, ice, desert or forge. Each type has two or three looks. The same seed and type always give the same look and the same ground.
 - Seas, worn mountains, cities with lights at night, lava, weather, air and rings, all lit by the star, as in a photo from space.
-- Two fleets around each planet that is fought over, which bombard it and each other. The page says which planets those are, and gives the two colours.
+- Two fleets around each planet that is fought over, which bombard it and each other. The page says which planets those are, and gives the two colours and the two kinds of ships: `cathedral`, `renegade`, `scrap`, `living`, `sail`, `tomb` or `pods`. All of them are designs of our own.
 
 Drag to turn, pinch or scroll to zoom, and press a planet to fly to it. The view then travels with that planet. With the reduced motion setting, the map is calm: it jumps instead of flying, and nothing moves by itself.
 
@@ -24,7 +24,7 @@ It draws only the map data it is given. The API leaves out whatever a player may
 | `scene.rs`, `map.rs`, `camera.rs`, `gesture.rs` | What is in the system, what is selected, and how touches move the view |
 | `grit.rs` | The noise that adds fine detail to a planet up close |
 | `orbit.rs` | The path of a planet around the star, and where it is on it |
-| `fleet.rs`, `hull.rs` | Where ships are, what they shoot at, and the shape of a ship |
+| `fleet.rs`, `hull.rs`, `hull/` | Where ships are, what they shoot at, and the shape of each kind of ship |
 | `names.rs` | Room for the names of the planets, so that they do not cover each other |
 | `pace.rs` | When to draw, how sharply, and how speed is measured |
 | `shaders/` | How everything is painted |
@@ -35,7 +35,9 @@ Everything except `web/` and `shaders/` runs and is tested without a browser.
 
 The graphics chip paints each planet once, onto the sides of a cube, and every frame only looks up those pictures. All planets get small textures before the map appears, except on a page about one planet: that one appears at once, and the others follow. The shaders of the fleets do not hold up the first picture either. A planet gets fine ones when the player flies to it, painted in short steps between frames so that the flight stays smooth. Up close, noise that is made once at the start (`grit.rs`) adds the detail that is too fine for those pictures.
 
-Phones draw a lighter version of the planets, with fewer steps through the air, one less look at the clouds, and a smaller picture of the sky.
+Ships are built in Rust, one kind at a time, once a war needs them and the planet is visible. Each ship up close casts shadows on itself. They are a picture of the ship as the star sees it, and are only drawn again when the ship has turned a little. A small block of points tells which places on a hull see little of the sky, and are darker. Ships that are small on the screen have simpler shapes and no shadows of their own.
+
+Phones draw a lighter version of the planets, with fewer steps through the air, one less look at the clouds, and a smaller picture of the sky. The shadows on their ships are coarser.
 
 The map skips frames on fast screens to save battery, so a 120 Hz screen shows 60 frames per second. It draws fewer pixels when the graphics chip cannot keep up, and more when it can. It does not draw while it is scrolled off the screen, and the page can let it rest with `pause` and `resume`.
 
@@ -43,16 +45,16 @@ The map skips frames on fast screens to save battery, so a 120 Hz screen shows 6
 
 | Target | Limit | State |
 | --- | --- | --- |
-| Speed | At least 30 frames per second on the test phone, a Nothing Phone 2a in its Android browser | Met on an Android phone, in an app's web view, on 28 December 2026: 59 on average and 30 during the slowest 1% of frames. This was a campaign's map with fleets, at 723×637 pixels. On the full screen, at 723×1157 pixels, 54 and 22, measured before the names stopped being painted again for every frame. In the browser itself, last measured on 24 December 2026, before the redraw: 60. The realistic planets of 30 December 2026 were not measured on a phone yet. Without a graphics chip, a planet up close takes about 1.3 times as long per frame as before in the version for phones, and 1.5 times in the one for computers |
+| Speed | At least 30 frames per second on the test phone, a Nothing Phone 2a in its Android browser | Met on an Android phone, in an app's web view, on 28 December 2026: 59 on average and 30 during the slowest 1% of frames. This was a campaign's map with fleets, at 723×637 pixels. On the full screen, at 723×1157 pixels, 54 and 22, measured before the names stopped being painted again for every frame. In the browser itself, last measured on 24 December 2026, before the redraw: 60. The realistic planets of 30 December 2026 were not measured on a phone yet. Without a graphics chip, a planet up close takes about 1.3 times as long per frame as before in the version for phones, and 1.5 times in the one for computers. The ships of the same day add up to a fifth to that on the phone version, and about a third on the other, with two fleets in view |
 | Size | Everything the map downloads under 300 kB in total, and every hosted file under Cloudflare's 25 MiB | Met: 280 kB |
 
 Sizes on 30 December 2026, after the [build steps](#build) below:
 
 | File | Size | Compressed with gzip |
 | --- | --- | --- |
-| `pkg/map3d_bg.wasm` | 231,743 bytes | 97 kB |
-| `pkg/map3d.js` | 37,856 bytes | 8 kB |
-| `index.html` | 8,173 bytes | 3 kB |
+| `pkg/map3d_bg.wasm` | 285,599 bytes | 116 kB |
+| `pkg/map3d.js` | 38,084 bytes | 8 kB |
+| `index.html` | 8,204 bytes | 3 kB |
 | `sample.json` | 1,265 bytes | 1 kB |
 | `load.js` | 500 bytes | 1 kB |
 

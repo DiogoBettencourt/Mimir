@@ -1,9 +1,62 @@
-//! The shape of a warship: a cathedral on its side, with a ram at the bow, guns between flying
-//! buttresses, and spires over the engines. The bow points along x, up is y, and it is about 1 long.
+//! The shapes of warships, of which every kind of fleet has its own. The bow points along x, up is y, and
+//! a ship is about 1 long.
+
+mod cathedral;
+mod living;
+mod pods;
+mod renegade;
+mod sail;
+mod scrap;
+mod tomb;
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use glam::{Vec2, Vec3};
+
+/// What the ships of a fleet are like. The numbers are the same as in ship.frag.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Class {
+    /// Armour, guns and spires.
+    #[default]
+    Cathedral,
+    /// The same once, but long lost: horns, blades and chains.
+    Renegade,
+    /// Whatever could be welded together, with a jaw at the front.
+    Scrap,
+    /// A beast that swims between the stars.
+    Living,
+    /// A slender hull under tall sails.
+    Sail,
+    /// Black blades around a pyramid, older than the stars.
+    Tomb,
+    /// Clean plates and round pods.
+    Pods,
+}
+
+impl Class {
+    pub const ALL: [(&'static str, Self); 7] = [
+        ("cathedral", Self::Cathedral),
+        ("renegade", Self::Renegade),
+        ("scrap", Self::Scrap),
+        ("living", Self::Living),
+        ("sail", Self::Sail),
+        ("tomb", Self::Tomb),
+        ("pods", Self::Pods),
+    ];
+
+    /// The light of its engines, and how strong it is.
+    pub fn engine(self) -> (Vec3, f32) {
+        match self {
+            Self::Cathedral => (Vec3::new(1.0, 0.55, 0.26), 1.0),
+            Self::Renegade => (Vec3::new(1.0, 0.27, 0.12), 1.0),
+            Self::Scrap => (Vec3::new(1.0, 0.45, 0.12), 1.2),
+            Self::Living => (Vec3::new(0.75, 0.3, 0.9), 0.3),
+            Self::Sail => (Vec3::new(0.4, 0.75, 1.0), 0.6),
+            Self::Tomb => (Vec3::new(0.25, 1.0, 0.4), 0.6),
+            Self::Pods => (Vec3::new(0.4, 0.7, 1.0), 0.9),
+        }
+    }
+}
 
 /// What a part is made of. The numbers are the same as in ship.frag.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -15,8 +68,16 @@ enum Made {
     Fire = 3,
     Recess = 4,
     Window = 5,
+    /// Horn and bone.
+    Shell = 6,
+    Flesh = 7,
+    /// A hull without seams.
+    Smooth = 8,
+    /// Thin, so that light shines through.
+    Cloth = 9,
+    Rust = 10,
 }
-use Made::{Banner, Brass, Fire, Recess, Steel, Window};
+use Made::{Brass, Steel};
 
 /// Place, direction that it faces, and what it is made of.
 pub type Corner = [f32; 7];
@@ -30,20 +91,25 @@ struct Yard {
     corners: Vec<Corner>,
     /// Whether to build the finest parts too.
     full: bool,
+    seed: u32,
 }
 
 /// `full` has the finest parts, which only matter up close.
-pub fn ship(full: bool) -> Vec<Corner> {
+pub fn ship(class: Class, full: bool) -> Vec<Corner> {
     let mut yard = Yard {
         corners: Vec::new(),
         full,
+        seed: 1,
     };
-    yard.hull();
-    yard.ram();
-    yard.broadside();
-    yard.turrets();
-    yard.cathedral();
-    yard.engines();
+    match class {
+        Class::Cathedral => yard.cathedral_ship(),
+        Class::Renegade => yard.renegade_ship(),
+        Class::Scrap => yard.scrap_ship(),
+        Class::Living => yard.living_ship(),
+        Class::Sail => yard.sail_ship(),
+        Class::Tomb => yard.tomb_ship(),
+        Class::Pods => yard.pods_ship(),
+    }
     yard.corners
 }
 
@@ -51,281 +117,150 @@ const fn at(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, y, z)
 }
 
+/// The middle and half the size of the box around a ship.
+pub fn room(corners: &[Corner]) -> [Vec3; 2] {
+    let places = || {
+        corners
+            .iter()
+            .map(|corner| at(corner[0], corner[1], corner[2]))
+    };
+    let low = places().fold(Vec3::MAX, Vec3::min);
+    let high = places().fold(Vec3::MIN, Vec3::max);
+    [(low + high) / 2.0, (high - low) / 2.0]
+}
+
+/// Points along each side of the picture that `solid` makes.
+pub const SOLID: [usize; 3] = [128, 64, 64];
+
+/// Where in its room a ship has walls, as a byte for each point. It tells how much of the sky a place
+/// on the hull can see.
+pub fn solid(corners: &[Corner], [middle, half]: [Vec3; 2]) -> Vec<u8> {
+    let [wide, high, deep] = SOLID;
+    let size = Vec3::new(wide as f32, high as f32, deep as f32);
+    let mut points = vec![0; wide * high * deep];
+    for corner in corners.chunks_exact(3) {
+        let [a, b, c] = [0, 1, 2].map(|index| {
+            let place = Vec3::from_slice(&corner[index]);
+            ((place - middle) / half * 0.5 + 0.5) * size
+        });
+        // Steps short enough that no point on the triangle is left out.
+        let steps = ((b - a).length().max((c - a).length()).max((c - b).length()) * 1.5).ceil();
+        for one in 0..=steps as usize {
+            for two in 0..=steps as usize - one {
+                let place = a + ((b - a) * one as f32 + (c - a) * two as f32) / steps.max(1.0);
+                let [x, y, z] = place.min(size - 1.0).max(Vec3::ZERO).to_array();
+                points[(z as usize * high + y as usize) * wide + x as usize] = 255;
+            }
+        }
+    }
+    points
+}
+
 impl Yard {
-    fn hull(&mut self) {
-        self.loft(
-            &[
-                [-0.46, 0.04, -0.034, 0.03],
-                [-0.43, 0.056, -0.046, 0.04],
-                [-0.2, 0.06, -0.05, 0.042],
-                [0.08, 0.052, -0.046, 0.037],
-                [0.24, 0.042, -0.04, 0.03],
-                [0.34, 0.036, -0.036, 0.026],
-            ],
-            Steel,
-            0.0,
-            0.32,
-        );
-        // The deck.
-        self.loft(
-            &[
-                [-0.44, 0.032, 0.035, 0.06],
-                [-0.1, 0.03, 0.035, 0.057],
-                [0.16, 0.022, 0.03, 0.048],
-                [0.29, 0.012, 0.024, 0.034],
-            ],
-            Steel,
-            0.0,
-            0.2,
-        );
-        // The keel, and its fin.
-        self.loft(
-            &[
-                [-0.4, 0.02, -0.07, -0.04],
-                [-0.05, 0.026, -0.078, -0.04],
-                [0.2, 0.012, -0.056, -0.034],
-            ],
-            Recess,
-            0.0,
-            0.3,
-        );
-        self.loft(
-            &[
-                [-0.33, 0.004, -0.115, -0.06],
-                [-0.24, 0.005, -0.135, -0.06],
-                [-0.13, 0.003, -0.075, -0.06],
-            ],
-            Steel,
-            0.0,
-            0.1,
-        );
+    /// From 0 to 1, and the same for every ship of a class.
+    fn chance(&mut self) -> f32 {
+        self.seed = (self.seed ^ (self.seed >> 15)).wrapping_mul(0x7feb_352d) ^ 0x9e37_79b9;
+        ((self.seed ^ (self.seed >> 16)) & 0xffff) as f32 / 65535.0
     }
 
-    /// Armour that narrows to a blade, with a brass edge, cheeks and a band in the fleet's colour.
-    fn ram(&mut self) {
-        self.loft(
-            &[
-                [0.3181, 0.041, -0.046, 0.034],
-                [0.336, 0.041, -0.047, 0.034],
-            ],
-            Banner,
-            0.0,
-            0.32,
-        );
-        self.loft(
-            &[
-                [0.336, 0.036, -0.056, 0.034],
-                [0.37, 0.036, -0.074, 0.03],
-                [0.43, 0.022, -0.082, 0.014],
-                [0.53, 0.003, -0.074, -0.05],
-            ],
-            Steel,
-            0.0,
-            0.3,
-        );
-        self.loft(
-            &[
-                [0.345, 0.003, -0.06, 0.042],
-                [0.375, 0.003, -0.084, 0.036],
-                [0.435, 0.003, -0.091, 0.0185],
-                [0.556, 0.001, -0.082, -0.052],
-            ],
-            Brass,
-            0.0,
-            0.05,
-        );
-        for side in SIDES {
-            self.loft(
-                &[
-                    [0.35, 0.004, -0.04, 0.012],
-                    [0.41, 0.004, -0.045, 0.008],
-                    [0.45, 0.002, -0.03, -0.008],
-                ],
-                if self.full { Banner } else { Steel },
-                side * 0.036,
-                0.2,
-            );
-            if !self.full {
-                continue;
-            }
-            for step in [0.0, 1.0, 2.0] {
-                self.bar(
-                    at(
-                        0.36 + step * 0.026,
-                        -0.052 - step * 0.003,
-                        side * (0.037 - step * 0.003),
-                    ),
-                    at(
-                        0.4 + step * 0.026,
-                        0.02 - step * 0.008,
-                        side * (0.034 - step * 0.004),
-                    ),
-                    [0.0016; 2],
-                    Brass,
-                    4,
-                );
-            }
+    /// Small boxes, of up to `most` in half their size, all over a surface that `place` describes: it gets x and a
+    /// number from -1 to 1.
+    fn clutter(
+        &mut self,
+        count: u16,
+        [x0, x1]: [f32; 2],
+        most: [f32; 3],
+        made: Made,
+        place: impl Fn(f32, f32) -> Vec3,
+    ) {
+        if !self.full {
+            return;
+        }
+        for _ in 0..count {
+            let x = x0 + (x1 - x0) * self.chance();
+            let middle = place(x, self.chance() * 2.0 - 1.0);
+            let half = most.map(|most| most * (0.2 + 0.8 * self.chance().powi(2)));
+            let [x, y, z] =
+                [0, 1, 2].map(|axis| [middle[axis] - half[axis], middle[axis] + half[axis]]);
+            self.block(x, y, z, made);
         }
     }
 
-    /// A dark gallery, guns that look out of it, and buttresses that arch over it from the deck.
-    fn broadside(&mut self) {
-        let full = self.full;
-        let bays: u8 = if full { 13 } else { 6 };
-        let bay = 0.44 / f32::from(bays);
-        for side in SIDES {
-            let across = |near: f32, far: f32| [side * near, side * far];
-            self.block([-0.25, 0.19], [-0.02, 0.006], across(0.05, 0.0585), Recess);
-            let ledge = if full { Brass } else { Steel };
-            self.block([-0.26, 0.2], [0.006, 0.0095], across(0.045, 0.065), ledge);
-            self.block([-0.26, 0.2], [-0.0245, -0.02], across(0.045, 0.065), Steel);
-            for index in 0..=bays {
-                let x = -0.255 + f32::from(index) * bay;
-                self.block([x, x + 0.006], [-0.048, 0.02], across(0.05, 0.067), Steel);
-                let x = x + 0.003;
-                if full {
-                    let [foot, knee] = [at(x, 0.018, side * 0.064), at(x, 0.042, side * 0.048)];
-                    self.bar(foot, knee, [0.0028, 0.0022], Steel, 4);
-                    self.bar(knee, at(x, 0.054, side * 0.026), [0.0022; 2], Steel, 4);
-                    let pinnacle = [at(x, 0.02, side * 0.064), at(x, 0.046, side * 0.065)];
-                    self.bar(pinnacle[0], pinnacle[1], [0.0028, 0.0], Steel, 4);
-                }
-                if index == bays {
-                    break;
-                }
-                let gun = |z: f32| at(x + bay / 2.0, -0.007, side * z);
-                let round = if full { 6 } else { 4 };
-                self.bar(gun(0.05), gun(0.079), [0.0042, 0.0032], Steel, round);
-                if full {
-                    self.bar(gun(0.076), gun(0.08), [0.0046; 2], Brass, 6);
-                }
-            }
-        }
-    }
-
-    /// Along the spine, each with two long guns.
-    fn turrets(&mut self) {
-        let turrets: &[[f32; 2]] = if self.full {
-            &[[0.2, 0.042], [0.1, 0.051], [0.0, 0.054]]
-        } else {
-            &[[0.12, 0.05]]
-        };
-        for &[x, y] in turrets {
-            self.bar(
-                at(x, y - 0.004, 0.0),
-                at(x, y + 0.009, 0.0),
-                [0.017, 0.013],
-                Steel,
-                8,
-            );
-            self.block(
-                [x - 0.012, x + 0.012],
-                [y + 0.008, y + 0.018],
-                [-0.011, 0.011],
-                Steel,
-            );
-            for z in [-0.005, 0.005] {
-                self.bar(
-                    at(x + 0.01, y + 0.013, z),
-                    at(x + 0.062, y + 0.018, z),
-                    [0.0022, 0.0016],
-                    Recess,
-                    6,
-                );
-            }
-        }
-    }
-
-    /// A nave with a steep roof and side aisles, a great tower with a lit window, and spires around
-    /// it.
-    fn cathedral(&mut self) {
-        let full = self.full;
-        self.block([-0.42, -0.1], [0.05, 0.078], [-0.02, 0.02], Steel);
-        self.roof([-0.425, -0.095], 0.078, 0.023, 0.03);
-        self.block([-0.42, -0.095], [0.1065, 0.11], [-0.0012, 0.0012], Brass);
-        for side in SIDES {
-            self.block(
-                [-0.41, -0.2],
-                [0.04, 0.06],
-                [side * 0.02, side * 0.042],
-                Steel,
-            );
-            if !full {
-                continue;
-            }
-            for index in 0..7_u8 {
-                let x = -0.4 + f32::from(index) * 0.03;
-                let [foot, top] = [at(x, 0.055, side * 0.043), at(x, 0.078, side * 0.021)];
-                self.bar(foot, top, [0.0022; 2], Steel, 4);
-                self.spire(at(x, 0.052, side * 0.043), 0.0032, 0.036);
-            }
-        }
-        // The window at the front of the nave.
-        self.block(
-            [-0.0955, -0.0945],
-            [0.056, 0.076],
-            [-0.0075, 0.0075],
-            Window,
-        );
-        self.triangle(
-            [
-                at(-0.0945, 0.076, -0.0075),
-                at(-0.0945, 0.076, 0.0075),
-                at(-0.0945, 0.09, 0.0),
-            ],
-            Window,
-        );
-        // The great tower.
-        self.block([-0.405, -0.335], [0.05, 0.15], [-0.026, 0.026], Steel);
-        self.block([-0.41, -0.33], [0.115, 0.119], [-0.031, 0.031], Brass);
-        self.block([-0.41, -0.33], [0.149, 0.153], [-0.03, 0.03], Brass);
-        self.block([-0.335, -0.334], [0.121, 0.143], [-0.009, 0.009], Window);
-        for side in SIDES {
-            let pane = [side * 0.026, side * 0.0265];
-            self.block([-0.385, -0.355], [0.122, 0.144], pane, Window);
-        }
-        self.spire(at(-0.37, 0.152, 0.0), 0.019, 0.165);
-        for x in [-0.4, -0.34] {
-            for z in [-0.024, 0.024] {
-                self.spire(at(x, 0.146, z), 0.0055, 0.068);
-            }
-        }
-        for side in SIDES {
-            self.spire(at(-0.44, 0.04, side * 0.03), 0.012, 0.13);
-            self.spire(at(-0.3, 0.055, side * 0.03), 0.0075, 0.082);
-        }
-        self.spire(at(-0.12, 0.09, 0.0), 0.007, 0.07);
-        if full {
-            self.spire(at(-0.21, 0.1, 0.0), 0.008, 0.085);
-            // Masts.
-            for [x, y, tall] in [
-                [-0.44, 0.06, 0.1],
-                [0.26, 0.036, 0.06],
-                [0.05, 0.055, 0.045],
-            ] {
-                self.bar(at(x, y, 0.0), at(x, y + tall, 0.0), [0.0012, 0.0], Steel, 4);
-            }
-        }
-    }
-
-    /// Flared bells with the fire inside them.
-    fn engines(&mut self) {
-        let engines = [
-            [-0.004, 0.0, 0.022],
-            [-0.004, 0.036, 0.0155],
-            [-0.004, -0.036, 0.0155],
-            [-0.034, 0.02, 0.009],
-            [-0.034, -0.02, 0.009],
-        ];
-        for &[y, z, wide] in &engines[..if self.full { 5 } else { 3 }] {
-            let mut part = |from: f32, to: f32, widths: [f32; 2], made| {
-                let widths = widths.map(|share| share * wide);
-                self.bar(at(from, y, z), at(to, y, z), widths, made, 10);
+    /// A smooth surface through rows of points. It faces to the left of a row, seen along the next rows.
+    fn sheet(&mut self, rows: &[Vec<Vec3>], made: Made) {
+        let part = f32::from(made as u8);
+        let (last, end) = (rows.len() - 1, rows[0].len() - 1);
+        // Rows that go around a body end where they start.
+        let round = rows[0][0].distance(rows[0][end]) < 1e-6;
+        let corner = |row: usize, step: usize| {
+            let (before, after) = match step {
+                0 if round => (end - 1, 1),
+                step if step == end && round => (end - 1, 1),
+                step => (step.saturating_sub(1), (step + 1).min(end)),
             };
-            part(-0.44, -0.475, [0.8, 0.7], Recess);
-            part(-0.475, -0.505, [0.72, 1.08], Steel);
-            part(-0.504, -0.5065, [0.88, 0.86], Fire);
+            let across = rows[row][after] - rows[row][before];
+            let along = rows[(row + 1).min(last)][step] - rows[row.saturating_sub(1)][step];
+            let facing = along.cross(across).normalize_or(Vec3::X);
+            let place = rows[row][step];
+            [
+                place.x, place.y, place.z, facing.x, facing.y, facing.z, part,
+            ]
+        };
+        for row in 0..last {
+            for step in 0..end {
+                let [a, b, c, d] = [
+                    corner(row, step),
+                    corner(row, step + 1),
+                    corner(row + 1, step + 1),
+                    corner(row + 1, step),
+                ];
+                self.corners.extend([a, b, c, a, c, d]);
+            }
         }
+    }
+
+    /// A smooth body around a line. For each place on the line: half its height and width there. A
+    /// `soft` of 1 is round, and less is closer to a box.
+    fn body(&mut self, line: &[(Vec3, [f32; 2])], sides: u8, soft: f32, made: Made) {
+        let last = line.len() - 1;
+        let rows: Vec<Vec<Vec3>> = (0..line.len())
+            .map(|index| {
+                let (middle, [high, wide]) = line[index];
+                let along = line[(index + 1).min(last)].0 - line[index.saturating_sub(1)].0;
+                let other = if along.y.abs() > along.length() * 0.95 {
+                    Vec3::X
+                } else {
+                    Vec3::Y
+                };
+                let side = along.cross(other).normalize_or(Vec3::Z);
+                let up = side.cross(along).normalize_or(Vec3::Y);
+                (0..=sides)
+                    .map(|step| {
+                        let around =
+                            Vec2::from_angle(f32::from(step % sides) / f32::from(sides) * TAU);
+                        let [across, upwards] = around
+                            .to_array()
+                            .map(|part| part.signum() * part.abs().powf(soft));
+                        middle + side * across * wide + up * upwards * high
+                    })
+                    .collect()
+            })
+            .collect();
+        self.sheet(&rows, made);
+    }
+
+    /// A body that bends from one place to another by way of a third, and gets thinner: a tusk, a
+    /// tentacle or a cable.
+    fn horn(&mut self, [from, by, to]: [Vec3; 3], [start, end]: [f32; 2], made: Made) {
+        let steps = if self.full { 9_u8 } else { 4 };
+        let line: Vec<_> = (0..=steps)
+            .map(|step| {
+                let share = f32::from(step) / f32::from(steps);
+                let place = from.lerp(by, share).lerp(by.lerp(to, share), share);
+                (place, [start + (end - start) * share; 2])
+            })
+            .collect();
+        self.body(&line, if self.full { 7 } else { 4 }, 1.0, made);
     }
 
     fn triangle(&mut self, corners: [Vec3; 3], made: Made) {
@@ -471,24 +406,45 @@ mod tests {
 
     #[test]
     fn ships_are_whole_triangles_about_as_long_as_they_should_be() {
-        for full in [true, false] {
-            let corners = ship(full);
+        for (class, full) in Class::ALL
+            .into_iter()
+            .flat_map(|(_, one)| [(one, true), (one, false)])
+        {
+            let corners = ship(class, full);
             assert!(corners.len().is_multiple_of(3));
             let xs = corners.iter().map(|corner| corner[0]);
             let (low, high) = (
                 xs.clone().fold(f32::MAX, f32::min),
                 xs.fold(f32::MIN, f32::max),
             );
-            assert!((low + 0.5065).abs() < 1e-4 && (high - 0.556).abs() < 1e-4);
+            assert!((-0.6..-0.47).contains(&low), "{class:?} starts at {low}");
+            assert!((0.5..0.62).contains(&high), "{class:?} ends at {high}");
             for [.., x, y, z, part] in corners {
                 assert!((Vec3::new(x, y, z).length() - 1.0).abs() < 1e-3);
-                assert!((0.0..=5.0).contains(&part));
+                assert!((0.0..=10.0).contains(&part));
             }
         }
     }
 
     #[test]
+    fn walls_are_only_where_the_ship_is() {
+        let corners = ship(Class::Cathedral, true);
+        let room = room(&corners);
+        let points = solid(&corners, room);
+        assert_eq!(points.len(), SOLID.iter().product::<usize>());
+        let walls = points.iter().filter(|&&point| point > 0).count();
+        let share = walls as f32 / points.len() as f32;
+        assert!((0.005..0.2).contains(&share), "{share}");
+        // Nothing is above the bow.
+        assert_eq!(points[(32 * 64 + 60) * 128 + 125], 0);
+    }
+
+    #[test]
     fn a_ship_far_away_is_much_simpler() {
-        assert!(ship(false).len() * 3 < ship(true).len());
+        for (_, class) in Class::ALL {
+            let [near, far] = [true, false].map(|full| ship(class, full).len() / 3);
+            assert!(far * 3 < near, "{class:?}: {far} and {near} triangles");
+            assert!(near < 24_000, "{class:?}: {near} triangles");
+        }
     }
 }

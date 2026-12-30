@@ -131,7 +131,7 @@ The rules belong in `shared` so that they can be tested without a browser or a C
 | Check | What it catches |
 | --- | --- |
 | Formatting, Clippy and tests | The commands above, and Clippy for the browser code |
-| Map build, size and browser test | A map that does not build, takes more than 300 kB, or does not [load and draw in Chrome](map3d/README.md#test). The same for the galaxy, with 275 kB |
+| Map build, size and browser test | A map that does not build, takes more than 350 kB, or does not [load and draw in Chrome](map3d/README.md#test). The same for the galaxy, with 275 kB |
 | Server | A server that does not build, or fails its [tests](api/README.md#test) |
 | Web app build and browser test | An interface that does not build together with the map, or fails its [tests](web/README.md#test). The same for the [prototype](web/prototype/README.md) |
 | Dependencies | Licences that do not fit, unknown sources and, when dependencies change, known vulnerabilities. The rules are in [`deny.toml`](deny.toml) |

@@ -5,7 +5,7 @@ use js_sys::{Array, JSON, Reflect};
 use shared::{Planet, PlanetKind};
 use wasm_bindgen::{JsCast, JsValue};
 
-use crate::{fleet::War, look::light};
+use crate::{fleet::War, hull::Class, look::light};
 
 struct Fields(JsValue);
 
@@ -54,8 +54,9 @@ fn planet(from: &Fields) -> Result<Planet, String> {
     })
 }
 
-/// Reads the planets that are fought over, each as `{ planet, colours }`, with the place of the
-/// planet in the list and two colours as in CSS.
+/// Reads the planets that are fought over, each as `{ planet, colours, ships }`, with the place of
+/// the planet in the list, two colours as in CSS, and the names of two classes of ships. Without the
+/// last, both sides fly cathedrals.
 pub fn wars(list: &Array) -> Result<Vec<War>, String> {
     list.iter().map(|item| war(&Fields(item))).collect()
 }
@@ -70,8 +71,19 @@ fn war(from: &Fields) -> Result<War, String> {
         let number = text.and_then(|text| u32::from_str_radix(text.strip_prefix('#')?, 16).ok());
         number.map(light).ok_or_else(|| missing("colours"))
     };
+    let ships: Option<Array> = from.get("ships")?.dyn_into().ok();
+    let class = |index| {
+        let name = ships
+            .as_ref()
+            .and_then(|ships| ships.get(index).as_string());
+        let known = Class::ALL
+            .into_iter()
+            .find(|(known, _)| Some(*known) == name.as_deref());
+        known.map(|(_, class)| class).unwrap_or_default()
+    };
     Ok(War {
         planet: from.number("planet")? as usize,
         colours: [colour(0)?, colour(1)?],
+        classes: [class(0), class(1)],
     })
 }

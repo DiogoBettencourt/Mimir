@@ -213,8 +213,9 @@ pub fn set_insets(top: f32, right: f32, bottom: f32, left: f32) {
     });
 }
 
-/// Sets the planets that are fought over, as a list of `{ planet, colours }`: the place of the
-/// planet in the list, and the colours of both sides. The next game is on the first of them.
+/// Sets the planets that are fought over, as a list of `{ planet, colours, ships }`: the place
+/// of the planet in the list, and the colours of both sides and the names of their classes of ships.
+/// Without those, both fly cathedrals. The next game is on the first of them.
 #[wasm_bindgen(js_name = setWars)]
 pub fn set_wars(wars: &Array) -> Result<(), JsValue> {
     let wars = read::wars(wars)?;
@@ -384,13 +385,13 @@ impl App {
                 }
             }
         }
-        if self.drawn && renderer.brings_fleets()? {
+        if self.drawn && renderer.brings_fleets(&self.map)? {
             self.map.touch();
         }
         if self.drawn && !(changed && self.is_visible()) {
             return Ok(());
         }
-        if let Some(renderer) = &self.renderer {
+        if let Some(renderer) = &mut self.renderer {
             renderer.draw(&self.map, size);
         }
         self.place_names();
