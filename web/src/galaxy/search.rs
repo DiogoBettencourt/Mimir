@@ -3,7 +3,7 @@
 //! `galaxy` crate, outwards from where the player looks.
 
 use super::sky::{Stars, field, load_galaxy};
-use super::{far, name_of, row, system_of};
+use super::{Systems, far, name_of, row, system_of};
 use crate::campaign::Open;
 use crate::components::count;
 use ::galaxy::address::Address;
@@ -321,10 +321,12 @@ pub fn Search() -> impl IntoView {
         }
     });
     let address = Memo::new(move |_| asked.with(|asked| asked.name.parse::<Place>().ok()));
+    let is_empty = Memo::new(move |_| {
+        asked.with(|asked| asked.name.trim().is_empty() && asked.filters() == 0)
+    });
     let scans = Memo::new(move |_| {
         let asked = asked.get();
-        let empty = asked.name.trim().is_empty() && asked.filters() == 0;
-        asked.is_about_any() && !empty && address.get().is_none()
+        asked.is_about_any() && !is_empty.get() && address.get().is_none()
     });
 
     let hear = Closure::<dyn Fn(JsValue)>::new(move |heard: JsValue| {
@@ -405,6 +407,12 @@ pub fn Search() -> impl IntoView {
                     .into_iter()
                     .filter(|one| !known.contains(&one.system)),
             );
+            if is_empty.get() {
+                // Those have a list of their own.
+                all.retain(|place| {
+                    place.system != war.home() && !war.systems.contains_key(&place.system)
+                });
+            }
             let from = wish.with(|wish| wish.from);
             if asked.name.trim().is_empty() {
                 let away = |place: &Place| position(place.system).distance(from);
@@ -451,10 +459,8 @@ pub fn Search() -> impl IntoView {
         let none = "Nothing in the galaxy fits. Try fewer filters or a shorter name.";
         if !scans.get() {
             return match number {
+                _ if is_empty.get() => "The famous systems, the closest first.".to_owned(),
                 0 => none.to_owned(),
-                _ if asked.with(|asked| asked.filters() + asked.name.len()) == 0 => {
-                    "The famous systems, and those of this campaign.".to_owned()
-                }
                 _ => format!("{} in the whole galaxy.", count(number, "place")),
             };
         }
@@ -577,6 +583,10 @@ pub fn Search() -> impl IntoView {
                     </Show>
                 </details>
             </form>
+            <Show when=move || is_empty.get()>
+                <h2>"Systems of this campaign"</h2>
+                <Systems />
+            </Show>
             <p role="status">{status}</p>
             <ul>{rows}</ul>
             {speed}

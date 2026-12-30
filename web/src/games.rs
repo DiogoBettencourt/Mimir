@@ -2,7 +2,7 @@
 
 use crate::api;
 use crate::campaign::Open;
-use crate::components::{Sending, count};
+use crate::components::{Icon, NEXT, PLAY, Sending, count};
 use crate::galaxy::{self, Flag, PlaceField};
 use crate::game::{NobodyToPlay, Sides, are_two, can_play, likely_teams, planned, players, side};
 use crate::missions::played_mission;
@@ -14,13 +14,13 @@ use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use shared::{Battle, BattleReport, Deeds, Fate, Fighter, Outcome, User};
 
-/// How many of the latest games the overview and the timeline show.
+/// How many of the latest games the timeline shows.
 const LATEST: usize = 5;
 
 /// How a game ended, such as `The Lamplighters beat Ninth Cog`.
 pub fn result(open: Open, battle: &Battle) -> String {
-    let one = side(open, &battle.player_a_id, &battle.team_a_id).name;
-    let other = side(open, &battle.player_b_id, &battle.team_b_id).name;
+    let one = side(open, &battle.team_a_id).name;
+    let other = side(open, &battle.team_b_id).name;
     match battle.outcome {
         Outcome::SideA => format!("{one} beat {other}"),
         Outcome::SideB => format!("{other} beat {one}"),
@@ -141,30 +141,59 @@ pub fn Waiting() -> impl IntoView {
     }
 }
 
-/// The latest games on the overview. Where the timeline shows them too, only the last one.
+/// Asks the player whether the reports of others are right. Only they can say so.
+#[component]
+pub fn Asked() -> impl IntoView {
+    let open = expect_context::<Open>();
+    let me = StoredValue::new(expect_context::<User>().id);
+    move || {
+        let battles = open.battles.get();
+        let asked = battles.iter().filter(|battle| {
+            !battle.is_confirmed() && me.with_value(|me| battle.can_be_confirmed_by(me))
+        });
+        let rows = asked.map(|battle| {
+            let one = side(open, &battle.team_a_id).name;
+            let other = side(open, &battle.team_b_id).name;
+            let question = match battle.outcome {
+                Outcome::SideA => format!("Did {one} beat {other}?"),
+                Outcome::SideB => format!("Did {other} beat {one}?"),
+                Outcome::Draw => format!("Did {one} and {other} draw?"),
+            };
+            let reporter = open.player(&battle.reported_by_id);
+            let winner = battle.winner().map(str::to_owned);
+            view! {
+                <A href=open.address(&format!("/games/{}", battle.id)) attr:class="asked">
+                    <Flag of=winner />
+                    <span><b>{question}</b><small>{format!("{reporter} reported it. Is it right?")}</small></span>
+                    <Icon path=NEXT />
+                </A>
+            }
+        });
+        rows.collect_view()
+    }
+}
+
+/// The last game and the way to the replay, where the timeline does not show them.
 #[component]
 pub fn War() -> impl IntoView {
     let open = expect_context::<Open>();
     move || {
         let battles = open.battles.get();
-        let games: Vec<_> = battles.iter().filter(|one| one.is_confirmed()).collect();
-        let last = row(open, games.first()?, None);
-        let rows = games
-            .iter()
-            .take(LATEST)
-            .map(|battle| row(open, battle, None));
-        let rows = rows.collect_view();
+        let last = battles.iter().find(|one| one.is_confirmed())?;
         Some(view! {
-            <section class="last"><h2>"Last game"</h2><ul>{last}</ul></section>
             <section class="war">
                 <h2>"The war so far"</h2>
-                <ul>{rows}</ul>
-                {(games.len() > LATEST).then(|| view! {
-                    <div class="doit"><A href=open.address("/chronicle") attr:class="button quiet">"Read the chronicle"</A></div>
-                })}
+                <ul>{row(open, last, None)}</ul>
+                <ToReplay />
             </section>
         })
     }
+}
+
+#[component]
+fn ToReplay() -> impl IntoView {
+    let open = expect_context::<Open>();
+    view! { <A href=open.address("/galaxy/replay") attr:class="again"><Icon path=PLAY />"Replay the war"</A> }
 }
 
 /// The latest games in the order in which they were played, under the map on a wide screen.
@@ -204,6 +233,7 @@ pub fn Timeline() -> impl IntoView {
             <section class="time" aria-label="The war so far">
                 <p>"The war so far"</p>
                 <ol>{games}{next}</ol>
+                <ToReplay />
             </section>
         })
     }

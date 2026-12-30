@@ -2,8 +2,8 @@
 
 use crate::api;
 use crate::campaign::Open;
-use crate::components::Sending;
-use crate::galaxy::{self, Flag, PlaceField};
+use crate::components::{Menu, Sending};
+use crate::galaxy::{self, PlaceField};
 use crate::missions::MissionOf;
 use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
@@ -15,16 +15,13 @@ use shared::{CampaignDetails, GamePlan, NextGame, User};
 pub struct Side {
     /// The name of the kill team.
     pub name: String,
-    /// The ID of the player who leads it in this game.
-    pub player: String,
     /// The page of the kill team.
     pub address: String,
 }
 
-pub fn side(open: Open, player: &str, team: &str) -> Side {
+pub fn side(open: Open, team: &str) -> Side {
     Side {
         name: open.team(team).map(|team| team.name).unwrap_or_default(),
-        player: player.to_owned(),
         address: open.address(&format!("/teams/{team}")),
     }
 }
@@ -36,10 +33,7 @@ pub fn sides(open: Open, game: &NextGame) -> String {
 }
 
 fn fighters(open: Open, game: &NextGame) -> [Side; 2] {
-    [
-        side(open, &game.player_a_id, &game.team_a_id),
-        side(open, &game.player_b_id, &game.team_b_id),
-    ]
+    [side(open, &game.team_a_id), side(open, &game.team_b_id)]
 }
 
 /// Whether the campaign has what a game needs: kill teams of two players.
@@ -144,17 +138,8 @@ pub fn Next(
     small: bool,
 ) -> impl IntoView {
     let open = expect_context::<Open>();
-    let rows = fighters(open, &game).map(|side| {
-        let led = format!("Led by {}", open.player(&side.player));
-        view! {
-            <li>
-                <A href=side.address attr:class="row">
-                    <Flag of=side.player />
-                    <span><b>{side.name}</b><small>{led}</small></span>
-                </A>
-            </li>
-        }
-    });
+    let [one, other] =
+        fighters(open, &game).map(|side| view! { <A href=side.address>{side.name}</A> });
     // Everyone can record a game, but it comes first for the two who play it.
     let is_mine = game.has_player(&expect_context::<User>().id);
     let record = if is_mine {
@@ -164,7 +149,7 @@ pub fn Next(
     };
     let change = is_mine.then(|| {
         let address = open.address(&format!("/next-game?next={}", game.id));
-        view! { <A href=address attr:class="button quiet">"Change the plan"</A> }
+        view! { <A href=address>"Change the plan"</A> }
     });
     let form = Sending::default();
     let id = game.id.clone();
@@ -183,17 +168,19 @@ pub fn Next(
             true => view! { <h2>{format!("Next game: {}", sides(open, &game))}</h2> }.into_any(),
             false => view! {
                 <p class="kind"><span>"Next game, at "{galaxy::link(open, &game.place)}</span></p>
-                <h1>{sides(open, &game)}</h1>
+                <h1 class="against">{one}" against "{other}</h1>
             }
             .into_any(),
         }}
-        <ul class="fighters">{rows.collect_view()}</ul>
         <MissionOf game=game.id.clone() mission=game.mission_id.clone() />
         {form.problem()}
         <div class="doit">
             <A href=open.address(&format!("/record?next={}", game.id)) attr:class=record>"Record the result"</A>
-            {change}
-            <button type="button" class="quiet" on:click=call_off disabled=form.busy>"Call it off"</button>
+            <Menu>
+                {change}
+                <A href=open.address("/next-game")>"Plan another game"</A>
+                <button type="button" on:click=call_off disabled=form.busy>"Call it off"</button>
+            </Menu>
         </div>
     }
 }
@@ -291,6 +278,7 @@ pub fn Plan() -> impl IntoView {
             <form on:submit=save>
                 <PlaceField place />
                 <Sides one other />
+                <galaxy::Choosers />
                 {replaces}
                 {move || refused.get().map(|why| view! { <p class="wrong" role="alert">{why}</p> })}
                 {form.problem()}
