@@ -1,10 +1,9 @@
 //! The player's campaigns, and the ways to get into one.
 
 use crate::api;
-use crate::components::{Icon, Load, NEXT, Screen, Sending};
+use crate::components::{A, Icon, Load, NEXT, Screen, Sending};
 use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
-use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
 use shared::{Campaign, NewCampaign};
 

@@ -8,3 +8,4 @@ api/build/
 node_modules/
 map3d/browser-test/pictures/
 web/browser-test/pictures/
+web/prototype/dist/

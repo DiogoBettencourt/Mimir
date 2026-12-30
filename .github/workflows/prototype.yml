@@ -1,0 +1,59 @@
+name: Prototype
+
+# Puts the app with sample data on GitHub Pages, as web/prototype/README.md describes. The Checks
+# workflow tests it in pull requests.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**/*.md", "api/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time. A newer one waits for the running one to finish.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The same cache as the Checks workflow, because it builds the same.
+      - uses: ./.github/actions/build-map
+        with:
+          cache: web
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        with:
+          tool: trunk@0.22.3
+          fallback: none
+      # The website is in a folder with the name of the repository.
+      - run: web/prototype/build.sh "/${GITHUB_REPOSITORY#*/}"
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: web/prototype/dist
+
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: publish

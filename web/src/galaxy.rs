@@ -16,7 +16,7 @@ pub use ::galaxy::war::Side;
 use crate::api::{self, Problem};
 use crate::campaign::Open;
 use crate::chronicle::Happened;
-use crate::components::{GoOn, Menu, Missing, Sending, count};
+use crate::components::{A, GoOn, Menu, Missing, Sending, count, use_path};
 use crate::game::{self, NEEDED, Next, can_play};
 use crate::games::{Asked, War as WarSoFar};
 use ::galaxy::address::Address;
@@ -28,8 +28,7 @@ use ::galaxy::stars;
 use ::galaxy::war::{Deed, Entry, Fought, RULES, War};
 use leptos::html;
 use leptos::prelude::*;
-use leptos_router::components::A;
-use leptos_router::hooks::{use_location, use_params_map};
+use leptos_router::hooks::use_params_map;
 use shared::{Battle, LinkKind, Outcome, User};
 use std::collections::BTreeSet;
 
@@ -94,7 +93,7 @@ impl Galaxy {
     pub fn new(entries: Vec<Entry>, battles: Memo<Vec<Battle>>) -> Self {
         let entries = RwSignal::new(entries);
         let params = use_params_map();
-        let path = use_location().pathname;
+        let path = use_path();
         let war = Memo::new(move |_| entries.with(|entries| War::of(entries)));
         let replaying = Memo::new(move |_| path.with(|path| path.ends_with("/galaxy/replay")));
         let moment = RwSignal::new(None::<String>);

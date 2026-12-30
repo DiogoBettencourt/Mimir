@@ -133,7 +133,7 @@ The rules belong in `shared` so that they can be tested without a browser or a C
 | Formatting, Clippy and tests | The commands above, and Clippy for the browser code |
 | Map build, size and browser test | A map that does not build, takes more than 300 kB, or does not [load and draw in Chrome](map3d/README.md#test). The same for the galaxy, with 275 kB |
 | Server | A server that does not build, or fails its [tests](api/README.md#test) |
-| Web app build and browser test | An interface that does not build together with the map, or fails its [tests](web/README.md#test) |
+| Web app build and browser test | An interface that does not build together with the map, or fails its [tests](web/README.md#test). The same for the [prototype](web/prototype/README.md) |
 | Dependencies | Licences that do not fit, unknown sources and, when dependencies change, known vulnerabilities. The rules are in [`deny.toml`](deny.toml) |
 | Workflows and links | Mistakes and security problems in the workflows, and broken links between these documents |
 | All checks | Passes only if all of the above passed or were not needed. It is the only one that the `Main` ruleset needs to require, so add new jobs of the [Checks workflow](.github/workflows/checks.yml) to its `needs` list |
@@ -141,6 +141,10 @@ The rules belong in `shared` so that they can be tested without a browser or a C
 The rules for what each file needs are in [`needed-checks.sh`](.github/needed-checks.sh). A change to the documents only checks links, for example, and a change to `shared` builds the server, the map and the web app. Files without a rule, workflows, `Cargo.lock` and every `Cargo.toml` need all checks. The main branch always gets all of them.
 
 Every Monday, the [Weekly checks](.github/workflows/weekly.yml) look for new vulnerabilities and test the map in Firefox and in WebKit, the engine of Safari. Dependabot suggests updates once a month.
+
+## Prototype
+
+The interface is also on GitHub Pages, with made-up sample data and without a server: <https://diogobettencourt.github.io/Mimir/>. It is for trying out the screens, on a phone and on a computer, and follows the main branch by itself. [Its README](web/prototype/README.md) says how it works.
 
 ## Deployment
 
