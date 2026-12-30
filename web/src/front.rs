@@ -233,7 +233,7 @@ pub fn Campaigns() -> impl IntoView {
                 </Menu>
                 <ToAccount />
             </header>
-            <Load what="your campaigns" from=move || fronts(me.get_value()) show=show />
+            <Load what="your campaigns" from=move || fronts(me.get_value()) show=show page=true />
         </div>
     }
 }

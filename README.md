@@ -57,7 +57,7 @@ New accounts need an invite code, which any player can create. The very first ac
 | --- | --- | --- |
 | [`shared`](shared/README.md) | Types and rules used by the other crates | Rust |
 | [`web`](web/README.md) | Interface: every screen except the 3D view | Leptos, client-side rendered |
-| [`map3d`](map3d/README.md) | The planets of a star system in 3D, loaded only when a player looks at them | Rust and WebGL2, compiled to WebAssembly |
+| [`map3d`](map3d/README.md) | The planets of a star system in 3D, loaded only on the first page and when a player looks at them | Rust and WebGL2, compiled to WebAssembly |
 | [`galaxy`](galaxy/README.md) | The galaxy, its rules and its view, loaded only in a campaign | Rust and WebGL2, compiled to WebAssembly |
 | [`api`](api/README.md) | Sign-in, access checks, data and campaign changes | Cloudflare Workers with workers-rs |
 

@@ -197,6 +197,9 @@ async function bodyOf(request) {
   return JSON.parse(body);
 }
 
+/** Waits for the first page with a campaign on it. */
+const first = () => page.locator(".front").getByRole("link", { name: "Open Ember war" }).waitFor();
+
 const section = (name) => page.getByRole("navigation").getByRole("link", { name, exact: true });
 
 /** Opens what the menu under the name of the campaign leads to. */
@@ -222,6 +225,7 @@ test("the sections of a campaign", async () => {
   await page.goto(address);
   await inspect("campaigns");
   await page.getByRole("link", { name: "Ember war" }).tap();
+  await page.waitForURL("**/campaigns/war");
   await heading("Ember war", 1).waitFor();
   await inspect("start");
   for (const [name, path] of [["Chronicle", "/chronicle"], ["Teams", "/teams"], ["Galaxy", ""]]) {
@@ -255,7 +259,7 @@ test("the sections of a campaign", async () => {
   await page.getByRole("link", { name: "Campaign", exact: true }).tap();
   await heading("Ember war", 1).waitFor();
   await choose("All campaigns");
-  await heading("Campaigns", 1).waitFor();
+  await first();
   assert.deepEqual(problems, []);
 });
 
@@ -310,6 +314,80 @@ const drawnMeanwhile = () => page.evaluate(async () => {
   return window.drawn - before;
 });
 
+/** Waits for the planet behind the first page. */
+const backdrop = () => page.locator(".backdrop.ready").waitFor({ timeout: 60_000 });
+
+/** Adds a second campaign, with these games. */
+function serveSecond(details) {
+  const campaign = { ...CAMPAIGN, id: "ice", name: "Ice war", description: "" };
+  const one = { players: [{ id: "user", name: "Ansel" }, { id: "other", name: "Bram" }], factions: FACTIONS, teams: [TEAM, RIVALS], operatives: [], next_games: [], battles: [], ...details };
+  api["GET campaigns"] = (response) => send(response, 200, [campaign, CAMPAIGN]);
+  api["GET campaigns/ice"] = (response) => send(response, 200, { campaign, ...one });
+  api["GET campaigns/ice/galaxy"] = (response) => send(response, 200, []);
+}
+
+test("the first page leads with the next game, on its planet", async () => {
+  await drawMap();
+  serveCampaign({ next_games: [PLAN], battles: [battle(CONFIRMED)] });
+  serveSecond({ battles: [battle({ ...CONFIRMED, place: `${START}.2`, outcome: "side_a" })] });
+  await page.goto(address);
+  // The campaign with a next game comes first, although the other one is newer.
+  await heading("Ninth Cog against The Lamplighters", 1).waitFor();
+  await page.getByText(`Next game, at ${PLANET} in Firstlight`).waitFor();
+  await backdrop();
+  assert.equal(await page.title(), "Campaigns · Mimir");
+  await inspect("first-page");
+
+  const other = page.getByRole("button", { name: /^Ice war/ });
+  assert.match(await other.textContent(), /Latest game, at Firstlight II in Firstlight/);
+  await other.tap();
+  await heading("The Lamplighters beat Ninth Cog", 1).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), "content");
+  await page.getByRole("button", { name: /^Ember war/ }).waitFor();
+  await page.getByRole("link", { name: "Open Ice war" }).waitFor();
+
+  // Everything else is in the menu.
+  await page.getByRole("banner").getByRole("button", { name: "Mimir" }).tap();
+  for (const name of ["New campaign", "Join with a code", "Stats and rules", "Missions and terrain"]) {
+    await page.getByRole("banner").getByRole("link", { name }).waitFor();
+  }
+  await inspect("first-page-menu");
+  assert.deepEqual(problems, []);
+});
+
+test("the first page leads to a campaign that does not answer", async () => {
+  serveCampaign();
+  api["GET campaigns/war"] = (response) => response.writeHead(502).end();
+  await page.goto(address);
+  await first();
+  await heading("Ember war", 1).waitFor();
+  assert.deepEqual(problems, []);
+});
+
+test("the first page shows a picture where the planet cannot be drawn", async () => {
+  await page.route("**/map3d_bg.wasm", (route) => route.abort());
+  serveCampaign({ next_games: [PLAN] });
+  await page.goto(address);
+  await page.locator(".backdrop.flat").waitFor({ state: "attached" });
+  await heading("Ninth Cog against The Lamplighters", 1).waitFor();
+  await inspect("first-page-flat");
+  assert.deepEqual(problems, []);
+});
+
+test("the planet of the first page rests once a player goes on", async () => {
+  await drawMap();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await countDrawing();
+  serveCampaign({ next_games: [PLAN] });
+  await page.goto(address);
+  await backdrop();
+  await viewMoves();
+  await page.getByRole("link", { name: "Account" }).tap();
+  await heading("Account", 1).waitFor();
+  assert.equal(await drawnMeanwhile(), 0, "the planet moves while nobody sees it");
+  assert.deepEqual(problems, []);
+});
+
 test("on a phone, the galaxy only runs where it can be seen", async () => {
   await drawMap();
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -348,8 +426,8 @@ test("the galaxy comes back after leaving the campaign", async () => {
     if (visit > 0) await section("Galaxy").tap();
     await stars();
     await choose("All campaigns");
-    await heading("Campaigns", 1).waitFor();
-    assert.equal(await page.locator("canvas").count(), 0);
+    await first();
+    assert.equal(await page.locator(".sky canvas").count(), 0);
     await page.getByRole("link", { name: "Ember war" }).tap();
   }
   assert.deepEqual(problems, []);
@@ -627,7 +705,7 @@ function serveSheet(content = CONTENT, sheet = SHEET, teams = []) {
 test("a player starts a sheet and fills in an operative", async () => {
   api["GET sheets"] = (response) => send(response, 200, []);
   await page.goto(address);
-  await page.getByRole("link", { name: "Stats and rules" }).tap();
+  await choose("Stats and rules");
   await heading("Stats and rules", 1).waitFor();
   await inspect("sheets-empty");
   let started;
@@ -1148,7 +1226,7 @@ test("an address opens its screen, or says that there is none", async () => {
   await heading("Not found", 1).waitFor();
   await inspect("not-found");
   await page.getByRole("link", { name: "Go to your campaigns" }).tap();
-  await heading("Campaigns", 1).waitFor();
+  await first();
   assert.deepEqual(problems, []);
 });
 
@@ -1193,8 +1271,10 @@ test("the keyboard reaches everything, with a visible focus", async () => {
 
 test("every address leads to the sign-in screen without an account", async () => {
   api.me = signedOut;
+  await drawMap();
   await page.goto(`${address}/codex`);
   await heading("Mimir", 1).waitFor();
+  await backdrop();
   assert.equal(await page.title(), "Sign in · Mimir");
   assert.equal(await page.getByRole("alert").count(), 0);
   await inspect("sign-in");
@@ -1936,7 +2016,7 @@ const button = (name) => page.getByRole("button", { name, exact: true });
 test("the group keeps a list of its terrain", async () => {
   const kept = serveMissions();
   await page.goto(address);
-  await page.getByRole("link", { name: "Missions and terrain" }).tap();
+  await choose("Missions and terrain");
   await page.getByRole("link", { name: "Your terrain" }).tap();
   await page.getByText("Not measured, drawn as 6 × 4″, 2″ high").waitFor();
   await inspect("terrain");
