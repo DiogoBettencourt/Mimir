@@ -136,6 +136,15 @@ test("the sample data can be used, by each player", async () => {
   await page.locator("main textarea").first().fill("Sample text.");
   await page.locator("main form button[type=submit]").click();
   await page.getByRole("heading", { name: "A new sample" }).waitFor();
+  // A faction can be added, and one that is still needed stays.
+  await page.goto(`${origin}${BASE}campaigns/war/edit-faction`);
+  await page.getByLabel("Name").fill("Sample choir");
+  await page.getByRole("button", { name: "Add this faction" }).click();
+  await page.getByRole("heading", { name: "Sample choir" }).waitFor();
+  const refused = await page.evaluate(async () => (await fetch("/api/campaigns/war/factions/war-faction-3", { method: "DELETE" })).status);
+  assert.equal(refused, 409);
+  await page.goto(`${origin}${BASE}campaigns/war/chronicle/stories`);
+  await page.getByRole("link", { name: /A new sample/ }).click();
   // It is still there after loading again, for others too.
   const bar = page.getByRole("complementary", { name: "Prototype" });
   await bar.getByRole("combobox").selectOption("A");

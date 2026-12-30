@@ -202,6 +202,17 @@ legend { margin-bottom: 6px; padding: 0; font-weight: 600; }
 .choice input { flex: none; width: 22px; min-height: 22px; height: 22px; margin: 0; padding: 0; accent-color: var(--ink); }
 .choice .emblem { font-size: 24px; }
 
+input[type="color"] { width: 96px; padding: 4px; cursor: pointer; }
+.signs { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.signs label { position: relative; display: grid; justify-items: center; gap: 6px; padding: 12px 4px 8px; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer; }
+/* It covers its sign, so that a finger or a screen reader finds it there. */
+.signs input { position: absolute; inset: 0; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.signs .emblem { font-size: 36px; }
+.signs label:hover { box-shadow: inset 0 0 0 1px var(--edge); }
+.signs label:has(:checked) { background: #1d1a17; box-shadow: inset 0 0 0 2px var(--ink); }
+.signs label:has(:focus-visible) { outline: 2px solid currentColor; outline-offset: 2px; }
+.after { margin-top: 26px; }
+
 .deeds { display: grid; grid-template-columns: 90px 1fr; gap: 12px; padding: 4px 0 18px 34px; }
 .deeds label { display: grid; gap: 4px; font-size: 14px; }
 .deeds .broad { grid-column: 1 / -1; }

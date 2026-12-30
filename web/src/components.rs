@@ -10,7 +10,7 @@ use leptos::task::spawn_local;
 use leptos_router::NavigateOptions;
 use leptos_router::components::ToHref;
 use leptos_router::hooks::{use_location, use_navigate};
-use shared::User;
+use shared::{Faction, Sign, User};
 use wasm_bindgen::JsCast;
 
 /// Shows the title in the browser tab.
@@ -129,13 +129,40 @@ pub fn Menu(
     }
 }
 
-/// A flame over a broken ring, a lantern, a cog around a nail, and a crown of thorns.
-const EMBLEMS: [&str; 4] = [
-    "M50 6c4 14 22 22 22 42a22 22 0 0 1-44 0c0-9 5-14 9-20 1 6 4 9 7 10C42 26 45 15 50 6ZM14 52a36 36 0 0 0 28 36v-9a27 27 0 0 1-19-27Zm72 0a36 36 0 0 1-28 36v-9a27 27 0 0 0 19-27Z",
-    "M40 6h20v7H40zM32 17h36l8 14H24zM28 35h9v36h-9zm35 0h9v36h-9zM24 75h52l-6 10H30zM42 89h16v6H42zM50 36c3 8 9 11 9 20a9 9 0 0 1-18 0c0-9 6-12 9-20Z",
-    "M44 5h12l2 11 8 3 9-6 9 9-6 9 3 8 11 2v12l-11 2-3 8 6 9-9 9-9-6-8 3-2 11H44l-2-11-8-3-9 6-9-9 6-9-3-8-11-2V41l11-2 3-8-6-9 9-9 9 6 8-3Zm6 21a21 21 0 1 0 0 42 21 21 0 0 0 0-42ZM42 31h16l-4 6v22l-4 9-4-9V37z",
-    "M50 4l9 27 17-19-5 27 23-9-17 21 19 7-24 5 7 23-20-13-9 23-9-23-20 13 7-23-24-5 19-7L6 30l23 9-5-27 17 19Z",
-];
+/// The drawing of a sign, on a field of 100 by 100.
+const fn drawing(sign: Sign) -> &'static str {
+    match sign {
+        Sign::Flame => {
+            "M50 6c4 14 22 22 22 42a22 22 0 0 1-44 0c0-9 5-14 9-20 1 6 4 9 7 10C42 26 45 15 50 6ZM14 52a36 36 0 0 0 28 36v-9a27 27 0 0 1-19-27Zm72 0a36 36 0 0 1-28 36v-9a27 27 0 0 0 19-27Z"
+        }
+        Sign::Lantern => {
+            "M40 6h20v7H40zM32 17h36l8 14H24zM28 35h9v36h-9zm35 0h9v36h-9zM24 75h52l-6 10H30zM42 89h16v6H42zM50 36c3 8 9 11 9 20a9 9 0 0 1-18 0c0-9 6-12 9-20Z"
+        }
+        Sign::Cog => {
+            "M44 5h12l2 11 8 3 9-6 9 9-6 9 3 8 11 2v12l-11 2-3 8 6 9-9 9-9-6-8 3-2 11H44l-2-11-8-3-9 6-9-9 6-9-3-8-11-2V41l11-2 3-8-6-9 9-9 9 6 8-3Zm6 21a21 21 0 1 0 0 42 21 21 0 0 0 0-42ZM42 31h16l-4 6v22l-4 9-4-9V37z"
+        }
+        Sign::Thorns => {
+            "M50 4l9 27 17-19-5 27 23-9-17 21 19 7-24 5 7 23-20-13-9 23-9-23-20 13 7-23-24-5 19-7L6 30l23 9-5-27 17 19Z"
+        }
+        Sign::Moon => {
+            "M60 7a44 44 0 1 0 33 61A36 36 0 0 1 60 7ZM77 22l4 11 11 4-11 4-4 11-4-11-11-4 11-4Z"
+        }
+        Sign::Sword => {
+            "M50 3l9 13v45H41V16zM22 65h56v9H22zM45 78h10v11H45zM50 88a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z"
+        }
+        Sign::Eye => {
+            "M50 20c24 0 40 18 46 30-6 12-22 30-46 30S10 62 4 50c6-12 22-30 46-30Zm0 9a21 21 0 1 0 0 42 21 21 0 0 0 0-42Zm0 11a10 10 0 1 1 0 20 10 10 0 0 1 0-20Z"
+        }
+        Sign::Tower => {
+            "M20 7h14v11h9V7h14v11h9V7h14v26L70 43v39h12v11H18V82h12V43L20 33ZM43 82h14V64a7 7 0 0 0-14 0Z"
+        }
+    }
+}
+
+/// What [`Emblem`] shows for a faction.
+pub fn emblem_of(faction: Faction) -> (Sign, String) {
+    (faction.sign, faction.colour)
+}
 
 /// A number with its word, such as `1 planet` or `2 planets`.
 pub fn count(number: usize, word: &str) -> String {
@@ -145,13 +172,13 @@ pub fn count(number: usize, word: &str) -> String {
     }
 }
 
-/// The sign of a faction by its place in the list and its colour, or an empty ring for nobody.
+/// The sign of a faction in its colour, or an empty ring for nobody.
 #[component]
-pub fn Emblem(of: Option<(usize, String)>) -> impl IntoView {
+pub fn Emblem(of: Option<(Sign, String)>) -> impl IntoView {
     match of {
-        Some((index, colour)) => view! {
+        Some((sign, colour)) => view! {
             <svg class="emblem" viewBox="0 0 100 100" fill="currentColor" fill-rule="evenodd" style:color=colour aria-hidden="true">
-                <path d=EMBLEMS[index % EMBLEMS.len()] />
+                <path d=drawing(sign) />
             </svg>
         }
         .into_any(),
