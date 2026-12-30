@@ -2,7 +2,7 @@
 
 Types and rules used by [`web`](../web/README.md), [`map3d`](../map3d/README.md) and [`api`](../api/README.md).
 
-> **Status: started.** The API's error format, its health check, the reasons why signing in can fail, what the API gives about campaigns, lore and changes, and the records for users, sessions, invites, guesses at invites, memberships, campaigns, factions, lore entries, next games, battles, kill teams, operatives and their sheets, terrain and missions exist so far, without the fields that later milestones need. The rest describes what the crate will hold.
+> **Status: started.** The API's error format, its health check, the reasons why signing in can fail, what the API gives about campaigns, lore and changes, and the records for users, sessions, invites, guesses at invites, memberships, campaigns, factions, lore entries and their pictures, next games, battles, kill teams, operatives and their sheets, terrain and missions exist so far, without the fields that later milestones need. The rest describes what the crate will hold.
 
 ## What belongs here
 
@@ -30,7 +30,7 @@ Database access, network calls, interface code and rendering belong in the other
 | Mission | Name, kind, its board with pieces, start zones and objectives, and what the players agree on |
 | NextGame | The address of a planet in the galaxy, the two players with their kill teams, and the mission if there is one |
 | Battle | The address of a planet in the galaxy, the two players with their kill teams, which side won, story, the operatives who fought with their kills, scars and whether they fell, who reported and confirmed it, the mission it was played with |
-| LoreEntry, Event | Text, author, links, visibility, place in the chronicle, and for a relic who held it since when |
+| LoreEntry, Event | Text, author, links, pictures, visibility, place in the chronicle, and for a relic who held it since when |
 
 Pool entries and rewards such as Renown are [to be decided](../docs/spec.md#to-be-decided).
 

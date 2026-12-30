@@ -100,7 +100,7 @@ impl Member {
         database
             .prepare(format!(
                 "SELECT id, campaign_id, author_id, kind, title, body, visibility, shared_with_id,
-                     {VISIBLE_LINKS}, chronicle_at, holders, created_at, updated_at
+                     {VISIBLE_LINKS}, chronicle_at, holders, pictures, created_at, updated_at
                  FROM lore_entries WHERE {VISIBLE_LORE} AND id = ?3"
             ))
             .bind(&values)?
@@ -154,6 +154,30 @@ impl Member {
         ];
         let statement = database.prepare(sql).bind(&values)?;
         Ok(statement.first(Some("title")).await?)
+    }
+
+    /// Whether an entry that the player may see has a picture.
+    pub async fn sees_picture(
+        &self,
+        database: &D1Database,
+        entry: &str,
+        picture: &str,
+    ) -> Result<bool> {
+        let values = [
+            (&self.campaign_id).into(),
+            (&self.user_id).into(),
+            entry.into(),
+            picture.into(),
+        ];
+        let found: Option<String> = database
+            .prepare(format!(
+                "SELECT lore_entries.id FROM lore_entries, json_each(lore_entries.pictures) AS one
+                 WHERE {VISIBLE_LORE} AND lore_entries.id = ?3 AND one.value ->> 'id' = ?4"
+            ))
+            .bind(&values)?
+            .first(Some("id"))
+            .await?;
+        Ok(found.is_some())
     }
 
     /// Those of the links that lead to something that the player may see.

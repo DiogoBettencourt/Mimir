@@ -145,6 +145,35 @@ function failed({ target }) {
 }
 addEventListener('error', failed, true);
 addEventListener('unhandledrejection', failed);
+// A picture that a player chose, as a JPEG file that is small enough to send. Drawing it again also
+// leaves out what a camera writes into it, such as the place.
+async function shrinkPicture(file, side, largest) {
+  const address = URL.createObjectURL(file);
+  try {
+    const picture = new Image();
+    picture.src = address;
+    await picture.decode();
+    const { naturalWidth: width, naturalHeight: height } = picture;
+    const scale = Math.min(1, side / Math.max(width, height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const brush = canvas.getContext('2d');
+    brush.imageSmoothingQuality = 'high';
+    // Drawings without a ground of their own are mostly made for paper.
+    brush.fillStyle = '#fff';
+    brush.fillRect(0, 0, canvas.width, canvas.height);
+    brush.drawImage(picture, 0, 0, canvas.width, canvas.height);
+    for (const quality of [0.82, 0.6, 0.3]) {
+      const small = await new Promise((done) => { canvas.toBlob(done, 'image/jpeg', quality); });
+      if (small && small.size <= largest) return small;
+    }
+  } finally {
+    URL.revokeObjectURL(address);
+  }
+  throw new Error('This picture stays too large.');
+}
+
 // Campaigns call this, so that nothing else has to wait for the 3D map.
 const loadMap = async () => (await import('/map3d/load.js')).load();
 // And this once someone opens the galaxy.
