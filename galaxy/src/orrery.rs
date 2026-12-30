@@ -47,12 +47,7 @@ pub fn write(address: Address, system: &StarSystem) -> String {
         let kind = PlanetKind::ALL.iter().position(|kind| *kind == one.kind);
         let rank = order.iter().position(|distance| *distance == one.distance);
         let (kind, rank) = (kind.unwrap_or_default(), rank.unwrap_or_default());
-        format!(
-            "{kind},{},{},{},{rank}",
-            one.seed % 1000,
-            one.radius,
-            one.angle
-        )
+        format!("{kind},{},{},{},{rank}", one.seed, one.radius, one.angle)
     });
     format!("{address}|{}", planets.collect::<Vec<_>>().join(";"))
 }

@@ -5,9 +5,12 @@ use glam::{DVec3, Vec2, Vec3, Vec4};
 
 use crate::{
     camera::{Screen, View},
+    kind::{self, Kind},
     orrery::Orrery,
     place::Place,
     setting::colour,
+    shape::Shape,
+    stars::find,
 };
 
 /// Colours that players can have. More players share them.
@@ -81,6 +84,8 @@ pub struct Shown {
 
 pub struct Film {
     pub systems: Vec<Orrery>,
+    /// The light of the star of each of them.
+    lights: Vec<Vec3>,
     held: Vec<Vec<Holder>>,
     colours: [Vec3; COLOURS],
     game: Option<Game>,
@@ -93,18 +98,26 @@ pub struct Film {
 impl Film {
     /// For the systems that were fought over, as `orrery::write` has them, with a colour for each
     /// player, both with spaces in between. Nothing without a system.
-    pub fn new(systems: &str, colours: &str) -> Option<Self> {
+    pub fn new(shape: &Shape, systems: &str, colours: &str) -> Option<Self> {
         let systems: Vec<Orrery> = systems.split(' ').filter_map(Orrery::read).collect();
         let mut list = [Vec3::ONE; COLOURS];
         for (one, text) in list.iter_mut().zip(colours.split(' ')) {
             *one = Vec3::from_array(colour(text)?.map(|part| f32::from(part) / 255.0));
         }
+        let light = |one: &Orrery| {
+            let star = find(shape, one.address)?;
+            let heat = Kind::of(one.address.cell.level(), star).heat;
+            Some(Vec3::from_array(kind::colour(heat)))
+        };
+        let lights = systems.iter().map(|one| light(one).unwrap_or(Vec3::ONE));
+        let lights = lights.collect();
         let held = systems
             .iter()
             .map(|one| vec![None; one.worlds.len()])
             .collect();
         (!systems.is_empty()).then(|| Self {
             held,
+            lights,
             systems,
             colours: list,
             game: None,
@@ -202,6 +215,12 @@ impl Film {
     pub fn near(&self, eye: DVec3) -> Option<&Orrery> {
         let mut systems = self.systems.iter();
         systems.find(|one| one.star.distance(eye) < NEAR)
+    }
+
+    pub fn light(&self, system: &Orrery) -> Vec3 {
+        let mut all = self.systems.iter().zip(&self.lights);
+        all.find(|(one, _)| *one == system)
+            .map_or(Vec3::ONE, |(_, light)| *light)
     }
 
     /// How bright the galaxy is, so that whatever happens stands out.

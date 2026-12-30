@@ -32,7 +32,7 @@ Mimir's galaxy, written in Rust and compiled to WebAssembly: about 400 billion s
 
 **A campaign only keeps what happened.** That is one list: games, changes to planets and systems, jumps, and the choice of a setting. [`war.rs`](src/war.rs) goes through the list and works out who holds what, with the same rules in the app and on the server. A game is in the list once another player has confirmed it. Taking something back removes its entry and counts the rest again. A campaign with 200 games is a few kilobytes, however large the galaxy is.
 
-**The war can be played back.** Counting a campaign also notes what each game changed. [`replay.rs`](src/replay.rs) adds those changes up to a game, which gives who held what then without keeping a second history. A result that is corrected or removed is not in the list any more, so it is not in the replay either. It also finds the turning points, such as a system that falls or a new leader. For each game, the view flies into the system to the planet that was fought over, and to the next one there without leaving. [`orrery.rs`](src/orrery.rs) places the planets close together and large around their star, so that all of them can be seen. A planet has the colour of the player who holds it, and when it is taken, the new colour runs over it from where the battle was. The others keep theirs. A system only falls when one player holds every planet of it. Fleets, weapon fire and explosions show each battle. A turning point also shakes the view, flashes once and sends a ring across the galaxy, and at the end every system lights up in turn. Nothing of that happens for people who ask their device for less motion.
+**The war can be played back.** Counting a campaign also notes what each game changed. [`replay.rs`](src/replay.rs) adds those changes up to a game, which gives who held what then without keeping a second history. A result that is corrected or removed is not in the list any more, so it is not in the replay either. It also finds the turning points, such as a system that falls or a new leader. For each game, the view flies into the system to the planet that was fought over, and to the next one there without leaving. [`orrery.rs`](src/orrery.rs) places the planets close together and large around their star, so that all of them can be seen. They have the look of the 3D map of their system, with the same colours, seas, clouds and rings, but simpler ground, as they are painted anew in each picture. The star has its own colour. A planet is tinted in the colour of the player who holds it, and when it is taken, the new colour runs over it from where the battle was. The others keep theirs. A system only falls when one player holds every planet of it. Fleets, weapon fire and explosions show each battle. A turning point also shakes the view, flashes once and sends a ring across the galaxy, and at the end every system lights up in turn. Nothing of that happens for people who ask their device for less motion.
 
 **A setting lies on top.** It is a file with zones, a rift and systems that have a fixed place and name. See [below](#settings).
 
@@ -54,6 +54,7 @@ Players keep addresses, so the galaxy must not change once campaigns use it. A t
 | `sight.rs`, `pool.rs` | What can be seen, and where its stars are kept |
 | `camera.rs`, `voyage.rs`, `gesture.rs` | Where the view is, and how fingers and flights move it |
 | `web/`, `shaders/` | Everything that needs a browser. Only with the feature `page` |
+| [`build.rs`](build.rs) | Leaves the comments out of the shaders, so that nobody has to download them |
 
 [`web`](../web/README.md) and [`api`](../api/README.md) can use the crate without that feature, to work with addresses and the rules.
 
@@ -116,7 +117,7 @@ Measured on 29 December 2026 on a cloud machine with 4 virtual processors and **
 | Going back to an earlier game in the replay | 0.4 µs in a campaign with 20 games, 3 µs with 200 and 12 µs with 2,000. Counting such a campaign again takes 0.1, 0.5 and 2.7 ms |
 | Playing the replay, 24 games in 6 systems | 3.9 ms for all code in a frame, on a processor slowed down four times and with the stars of a phone. A flight to one star took 10 ms there. With those of a computer and at full speed, 2.2 and 3.5 ms. This leaves out what the graphics card does |
 | Start | 50 ms for the map of the galaxy |
-| Download | 417 kB, or 174 kB compressed with gzip |
+| Download | 419 kB, or 180 kB compressed with gzip |
 
 ## Build
 
