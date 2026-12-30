@@ -161,6 +161,9 @@ async fn for_member(
         (Method::Post, ["factions"]) => faction::add(request, database, member).await,
         (Method::Put, ["factions", id]) => faction::edit(request, database, member, id).await,
         (Method::Delete, ["factions", id]) => faction::remove(database, member, id).await,
+        (Method::Get, ["factions", id, "icons", icon]) => {
+            picture::show_icon(request, env, database, member, id, icon).await
+        }
         (Method::Post, ["teams"]) => team::add(request, database, member).await,
         (Method::Put, ["teams", id]) => team::edit(request, database, member, id).await,
         (Method::Delete, ["teams", id]) => team::remove(database, member, id).await,

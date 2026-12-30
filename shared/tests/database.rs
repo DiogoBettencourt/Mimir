@@ -88,6 +88,7 @@ fn faction() -> Faction {
         name: "Lantern Guard".into(),
         colour: "#ffb040".into(),
         sign: Sign::Moon,
+        icon: Some("icon".into()),
     }
 }
 

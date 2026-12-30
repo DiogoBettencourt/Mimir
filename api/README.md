@@ -60,8 +60,9 @@ Any player can do this with the codes that lead into no campaign, also with thos
 | `GET /api/campaigns/<id>/battles/<battle>/mission` | The mission that the battle was played with and the terrain on its board, both as they were then. The campaign only has its name |
 | `PUT /api/campaigns/<id>/battles/<battle>/confirmation` | Nothing. Confirms the result, which then counts in the galaxy. Takes the battle as the player saw it, and refuses if it was corrected since |
 | `DELETE /api/campaigns/<id>/battles/<battle>/confirmation` | Nothing. Takes the confirmation back, and what the game changed in the galaxy with it. Gives the error `conflict` if something later needs the game |
-| `POST /api/campaigns/<id>/factions` | The new faction. Takes `{"name":"…","colour":"#c9a0ff","sign":"eye"}`. The signs are `flame`, `lantern`, `cog`, `thorns`, `moon`, `sword`, `eye` and `tower`. Refuses a colour that is too dark to see in the app |
+| `POST /api/campaigns/<id>/factions` | The new faction. Takes `{"name":"…","colour":"#c9a0ff","sign":"eye","icon":"…"}`. The icon is the ID of a [picture](#pictures) that shows instead of the sign, and can be left out. The signs are `flame`, `lantern`, `cog`, `thorns`, `moon`, `sword`, `eye` and `tower`. Refuses a colour that is too dark to see in the app |
 | `PUT /api/campaigns/<id>/factions/<faction>` | Nothing. Changes a faction, with the same fields |
+| `GET /api/campaigns/<id>/factions/<faction>/icons/<icon>` | The file of the icon that the faction has |
 | `DELETE /api/campaigns/<id>/factions/<faction>` | Nothing. Removes a faction. Gives the error `conflict` if a kill team fights for it, a story that the player may see names it, or it is the last one |
 | `POST /api/campaigns/<id>/teams` | The new kill team. Takes `{"name":"…","faction_id":"…","owner_id":"…","kind":"…","ktdash":"…","story":"…","ships":"…"}`. The last four can be left out. The ships are `cathedral`, `renegade`, `scrap`, `living`, `sail`, `tomb` or `pods` |
 | `PUT /api/campaigns/<id>/teams/<team>` | Nothing. Changes a kill team, with the same fields |
@@ -78,7 +79,7 @@ Any player can do this with the codes that lead into no campaign, also with thos
 | `GET /api/campaigns/<id>/lore/<id>` | One lore entry |
 | `PUT /api/campaigns/<id>/lore/<id>` | Nothing. Changes an entry, with the same fields and the `updated_at` that the player saw as `seen_at`. Gives the error `conflict` if it was changed since |
 | `DELETE /api/campaigns/<id>/lore/<id>` | Nothing. Removes an entry |
-| `POST /api/campaigns/<id>/pictures` | A new [picture](#pictures) with its `id`, `width` and `height`, for an entry to have. Takes the JPEG file itself |
+| `POST /api/campaigns/<id>/pictures` | A new [picture](#pictures) with its `id`, `width` and `height`, for an entry or a faction to have. Takes the JPEG file itself |
 | `GET /api/campaigns/<id>/lore/<id>/pictures/<picture>` | The file of a picture that the entry has |
 | `GET /api/campaigns/<id>/changes` | The 50 latest changes that the player may see. Add `?before=<change>` for the ones before |
 | `POST /api/campaigns/<id>/changes/<change>/undo` | Nothing. Undoes the change |
@@ -89,8 +90,9 @@ The files are in the R2 bucket `IMAGES`, which has no public address. All of it 
 
 - **Who sees one:** whoever may read an entry that has it, checked each time. The address names the entry too. A browser may keep the file, but has to ask before it shows it again. The answer is then short, because a file never changes.
 - **Who adds one to an entry:** whoever may edit the entry, but only pictures that they sent themselves or that the entry has already. Otherwise anyone could look at a picture by putting it into an entry of their own.
+- **Icons of factions:** every member of the campaign sees them. The same rule says which picture a player can choose, and it has to be a square of at most 256 pixels.
 - **What is kept:** a JPEG file of at most 1,600 by 1,600 pixels and 1.5 MB, without anything that is not needed to show it. This is where [`jpeg.rs`](src/jpeg.rs) takes out the place and the time that a camera writes into its photos. The app makes pictures smaller before it sends them, because the Worker has no time for that. A player can add 100 in a day.
-- **When they go:** every day, the Worker notes which pictures no entry has. After 30 days, an undo does not bring them back any more, and a day later it removes them. This includes those that a player chose and never saved. The time is in [`wrangler.toml`](wrangler.toml).
+- **When they go:** every day, the Worker notes which pictures no entry and no faction has. After 30 days, an undo does not bring them back any more, and a day later it removes them. This includes those that a player chose and never saved. The time is in [`wrangler.toml`](wrangler.toml).
 
 ## Sheets
 

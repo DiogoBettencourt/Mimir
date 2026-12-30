@@ -1,5 +1,6 @@
-//! The pictures of lore entries. Their files are in a bucket that only this server can read, and a
-//! player gets one through an entry that has it and that they may see.
+//! The pictures of lore entries and the icons of factions. Their files are in a bucket that only
+//! this server can read. A player gets one through an entry that has it and that they may see, or
+//! through a faction of their campaign.
 
 use crate::access::Member;
 use crate::change::Row;
@@ -7,7 +8,7 @@ use crate::error::{self, Result, invalid};
 use crate::jpeg::Jpeg;
 use crate::{now, secret};
 use serde_json::Value;
-use shared::{LARGEST_PICTURE, PICTURE_SIDE, Picture};
+use shared::{ICON_SIDE, LARGEST_PICTURE, PICTURE_SIDE, Picture};
 use worker::wasm_bindgen::JsValue;
 use worker::{D1Database, Env, Request, Response, ResponseBuilder};
 
@@ -15,17 +16,17 @@ use worker::{D1Database, Env, Request, Response, ResponseBuilder};
 const BUCKET: &str = "IMAGES";
 
 const DAY: i64 = 24 * 60 * 60;
-/// How long a picture stays after no entry has it any more, so that an undo can bring it back.
+/// How long a picture stays after nothing has it any more, so that an undo can bring it back.
 const KEPT: i64 = 30 * DAY;
 /// How many pictures a player can add in a day. It keeps the storage from filling up.
 const MOST_A_DAY: i32 = 100;
 
-/// Which pictures an entry has, of those in the table `pictures`.
-const USED: &str = "pictures.id IN (
+/// Which pictures an entry or a faction has, of those in the table `pictures`.
+const USED: &str = "(pictures.id IN (
     SELECT one.value ->> 'id' FROM lore_entries, json_each(lore_entries.pictures) AS one
-)";
+) OR pictures.id IN (SELECT icon FROM factions WHERE icon IS NOT NULL))";
 
-/// Keeps a picture that an entry can have from now on.
+/// Keeps a picture that an entry or a faction can have from now on.
 pub async fn add(
     request: &mut Request,
     env: &Env,
@@ -92,6 +93,31 @@ pub async fn show(
     if !member.sees_picture(database, entry, id).await? {
         return Err(error::not_found());
     }
+    file(request, env, id).await
+}
+
+/// The file of an icon, if a faction of the player's campaign has it.
+pub async fn show_icon(
+    request: &Request,
+    env: &Env,
+    database: &D1Database,
+    member: &Member,
+    faction: &str,
+    id: &str,
+) -> Result<Response> {
+    let found = database
+        .prepare("SELECT id FROM factions WHERE campaign_id = ? AND id = ? AND icon = ?")
+        .bind(&[member.campaign_id().into(), faction.into(), id.into()])?
+        .first::<String>(Some("id"))
+        .await?;
+    match found {
+        Some(_) => file(request, env, id).await,
+        None => Err(error::not_found()),
+    }
+}
+
+/// Answers with a file. Check first that the player may see it.
+async fn file(request: &Request, env: &Env, id: &str) -> Result<Response> {
     // A browser may keep it, but has to ask each time whether its player may still see it. The file
     // of a picture never changes, so its ID is enough to compare.
     let tag = format!("\"{id}\"");
@@ -149,6 +175,52 @@ pub async fn known(
     Ok(found.results()?)
 }
 
+/// A picture as [`known`] looks for it.
+fn wanted(id: &str) -> Picture {
+    Picture {
+        id: id.to_owned(),
+        about: String::new(),
+        width: 0,
+        height: 0,
+    }
+}
+
+/// Whether a faction can have a picture as its icon: the one that it has already, or a small square
+/// that the player added. The same rule as for entries, so that no icon shows a hidden picture.
+pub async fn can_be_icon(
+    database: &D1Database,
+    member: &Member,
+    id: &str,
+    current: Option<&str>,
+) -> Result<bool> {
+    let current: Vec<_> = current.map(wanted).into_iter().collect();
+    let by = Some(member.user_id());
+    let found = known(database, member, &[wanted(id)], &current, by).await?;
+    let fits = |one: &Picture| one.width == one.height && one.width <= ICON_SIDE;
+    Ok(found.first().is_some_and(fits))
+}
+
+/// Takes an icon that is gone off a faction that an undo changes or brings back.
+pub async fn forget_removed_icon(
+    database: &D1Database,
+    member: &Member,
+    current: Option<&Row>,
+    faction: &mut Row,
+) -> Result<()> {
+    const ICON: &str = "icon";
+    let read = |row: &Row| row.get(ICON).and_then(Value::as_str).map(wanted);
+    if let Some(icon) = read(faction) {
+        let current: Vec<_> = current.and_then(read).into_iter().collect();
+        if known(database, member, &[icon], &current, None)
+            .await?
+            .is_empty()
+        {
+            faction.insert(ICON.to_owned(), Value::Null);
+        }
+    }
+    Ok(())
+}
+
 /// Takes pictures that are gone off an entry that an undo changes or brings back.
 pub async fn forget_removed(
     database: &D1Database,
@@ -173,7 +245,7 @@ pub async fn forget_removed(
     Ok(())
 }
 
-/// Removes the files of pictures that no entry has had for a while. Runs once a day.
+/// Removes the files of pictures that nothing has had for a while. Runs once a day.
 pub async fn clean_up(env: &Env) -> Result<()> {
     let database = env.d1("DB")?;
     let now = now();

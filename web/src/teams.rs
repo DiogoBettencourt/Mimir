@@ -3,7 +3,7 @@
 use crate::api;
 use crate::campaign::Open;
 use crate::chronicle::Happened;
-use crate::components::{A, Emblem, Load, Menu, Missing, Remove, Sending, count, emblem_of};
+use crate::components::{A, Badge, Emblem, Load, Menu, Missing, Remove, Sending, count, emblem_of};
 use crate::galaxy;
 use crate::games;
 use crate::sheets;
@@ -14,7 +14,7 @@ use leptos::prelude::*;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use shared::{
     Battle, Deeds, LONGEST_LINE, LONGEST_STORY, LinkKind, Operative as Person, OperativeEdit,
-    RuleKind, SheetContent, SheetDetails, SheetSummary, Ships, Sign, TeamEdit, User,
+    RuleKind, SheetContent, SheetDetails, SheetSummary, Ships, TeamEdit, User,
 };
 
 /// Who leads a team and for whom it fights, such as `Lamp keepers, led by Bram for Lantern Host`.
@@ -32,7 +32,7 @@ fn about(open: Open, team: &shared::Team) -> String {
 }
 
 /// The emblem of the faction that a team fights for.
-fn emblem(open: Open, team: &shared::Team) -> Option<(Sign, String)> {
+fn emblem(open: Open, team: &shared::Team) -> Option<Badge> {
     open.faction(&team.faction_id).map(emblem_of)
 }
 

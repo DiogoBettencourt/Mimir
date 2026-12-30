@@ -144,8 +144,11 @@ test("the sample data can be used, by each player", async () => {
   // A faction can be added, and one that is still needed stays.
   await page.goto(`${origin}${BASE}campaigns/war/edit-faction`);
   await page.getByLabel("Name").fill("Sample choir");
+  await page.locator("input[type=file]").setInputFiles({ name: "hive.webp", mimeType: "image/webp", buffer: picture });
+  await page.getByRole("img", { name: "The icon" }).waitFor();
   await page.getByRole("button", { name: "Add this faction" }).click();
   await page.getByRole("heading", { name: "Sample choir" }).waitFor();
+  await page.waitForFunction(() => document.querySelector("main img.emblem")?.naturalWidth > 0);
   const refused = await page.evaluate(async () => (await fetch("/api/campaigns/war/factions/war-faction-3", { method: "DELETE" })).status);
   assert.equal(refused, 409);
   await page.goto(`${origin}${BASE}campaigns/war/chronicle/stories`);

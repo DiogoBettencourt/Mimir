@@ -65,6 +65,7 @@ The most important come first.
 
 - A team belongs to a player and fights for a faction, which is only part of its story. Two teams can fight for the same one, also against each other.
 - A campaign starts with four factions. Players add more, change their name, colour and sign, and remove those that no team, story or relic needs any more. A change also shows in what was written before.
+- A faction can have a picture as its icon, which then shows instead of its sign. The app makes it a small square. Without the icon, the sign is back.
 - A team that takes a planet stays there as its garrison. The planet belongs to the player.
 - A team comes with one of seven kinds of ships, which fly over the planet of its next game and in the replay. All are designs of our own, and new teams start with the first kind.
 - A player can add a link to the KTDash roster when adding or editing a team, as a cross-reference. It is optional, and Mimir copies nothing from KTDash.

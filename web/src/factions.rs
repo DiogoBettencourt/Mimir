@@ -3,11 +3,13 @@
 
 use crate::api;
 use crate::campaign::Open;
-use crate::components::{A, Emblem, Menu, Missing, Remove, Sending, count, emblem_of};
+use crate::components::{A, Badge, Emblem, Menu, Missing, Remove, Sending, count, emblem_of};
 use crate::games;
+use crate::pictures::add_icon;
 use crate::stories::StoriesAbout;
 use crate::teams;
 use leptos::ev::SubmitEvent;
+use leptos::html;
 use leptos::prelude::*;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use shared::{Battle, FactionEdit, LONGEST_LINE, LinkKind, Sign};
@@ -115,6 +117,7 @@ pub fn EditFaction() -> impl IntoView {
             name: faction.name,
             colour: faction.colour,
             sign: faction.sign,
+            icon: faction.icon,
         },
         // The first sign and colour that no other faction has.
         None => open.factions.with_untracked(|all| {
@@ -128,12 +131,17 @@ pub fn EditFaction() -> impl IntoView {
                     .unwrap_or(COLOURS[0])
                     .to_owned(),
                 sign: Sign::ALL.into_iter().find(sign).unwrap_or(Sign::ALL[0]),
+                icon: None,
             }
         }),
     };
     let name = RwSignal::new(start.name);
     let colour = RwSignal::new(start.colour);
     let sign = RwSignal::new(start.sign);
+    // The ID of the icon, and where the browser finds it.
+    let shown = before.clone().and_then(|faction| emblem_of(faction).icon);
+    let icon = RwSignal::new(start.icon.zip(shown));
+    let adding = Sending::default();
 
     let form = Sending::default();
     let navigate = use_navigate();
@@ -143,6 +151,7 @@ pub fn EditFaction() -> impl IntoView {
             name: name.get_untracked(),
             colour: colour.get_untracked(),
             sign: sign.get_untracked(),
+            icon: icon.get_untracked().map(|(id, _)| id),
         };
         let edit = match edit.checked() {
             Ok(edit) => edit,
@@ -176,7 +185,7 @@ pub fn EditFaction() -> impl IntoView {
         view! {
             <label>
                 <input type="radio" name="sign" prop:checked=move || sign.get() == one on:change=move |_| sign.set(one) />
-                {move || view! { <Emblem of=Some((one, colour.get())) /> }}
+                {move || view! { <Emblem of=Some(Badge { sign: one, colour: colour.get(), icon: None }) /> }}
                 {one.label()}
             </label>
         }
@@ -193,17 +202,73 @@ pub fn EditFaction() -> impl IntoView {
                     <label for="colour">"Colour"</label>
                     <input id="colour" type="color" bind:value=colour />
                 </div>
-                <fieldset class="signs">
+                <fieldset class="signs" hidden=move || icon.with(Option::is_some)>
                     <legend>"Sign"</legend>
                     {signs.collect_view()}
                 </fieldset>
+                <Icon icon colour adding />
                 {form.problem()}
-                <button type="submit" class="main" disabled=form.busy>{if is_new { "Add this faction" } else { "Save" }}</button>
+                <button type="submit" class="main" disabled=move || form.busy.get() || adding.busy.get()>{if is_new { "Add this faction" } else { "Save" }}</button>
             </form>
             {before.map(|faction| view! { <RemoveFaction id=faction.id /> })}
         </article>
     }
     .into_any()
+}
+
+/// Chooses a picture as the icon of a faction. Its sign shows without one.
+#[component]
+fn Icon(
+    icon: RwSignal<Option<(String, String)>>,
+    colour: RwSignal<String>,
+    adding: Sending,
+) -> impl IntoView {
+    let open = expect_context::<Open>();
+    let input = NodeRef::<html::Input>::new();
+    on_cleanup(move || {
+        if let Some((_, address)) = icon.try_get_untracked().flatten() {
+            let _ = web_sys::Url::revoke_object_url(&address);
+        }
+    });
+    let choose = move |_| {
+        let Some(input) = input.get_untracked() else {
+            return;
+        };
+        let file = input.files().and_then(|files| files.get(0));
+        // So that choosing the same file again counts as a choice.
+        input.set_value("");
+        if let Some(file) = file {
+            let request = async move { add_icon(&open.id(), &file).await };
+            adding.send(request, move |one| {
+                icon.set(Some((one.picture.id, one.address)));
+            });
+        }
+    };
+    let preview = move || {
+        icon.get().map(|(_, address)| {
+            view! { <img class="emblem" alt="The icon" style:color=colour src=address /> }
+        })
+    };
+    let word = move || match (adding.busy.get(), icon.with(Option::is_some)) {
+        (true, _) => "Adding…",
+        (_, true) => "Use another icon",
+        _ => "Upload an icon",
+    };
+    view! {
+        <div class="field own-icon">
+            {preview}
+            <div class="doit">
+                <label class="button quiet" class:busy=adding.busy>
+                    {word}
+                    <input class="unseen" type="file" accept="image/*" disabled=adding.busy node_ref=input on:change=choose />
+                </label>
+                <Show when=move || icon.with(Option::is_some)>
+                    <button type="button" class="quiet" on:click=move |_| icon.set(None)>"Remove icon"</button>
+                </Show>
+            </div>
+            {adding.problem()}
+        </div>
+    }
 }
 
 /// Removes a faction, or says what it is still needed for. The server also knows who held a relic.
@@ -221,10 +286,10 @@ fn RemoveFaction(id: String) -> impl IntoView {
             links.any(|one| one.kind == LinkKind::Faction && id.with_value(|id| id == &one.id))
         });
         match (has_team, has_story) {
-            (true, _) => Some("You can remove it once no kill team fights for it."),
-            (_, true) => Some("You can remove it once no story links to it."),
+            (true, _) => Some("You can remove this faction once no kill team fights for it."),
+            (_, true) => Some("You can remove this faction once no story links to it."),
             _ if open.factions.with(Vec::len) == 1 => {
-                Some("You can remove it once there is another faction.")
+                Some("You can remove this faction once there is another one.")
             }
             _ => None,
         }

@@ -661,7 +661,7 @@ test("undo keeps later edits of other fields", async () => {
 
 test("something that was added or removed can be undone", async () => {
   const { cookies, ids } = await campaigns();
-  const faction = { id: "new", campaign_id: "ours", name: "Pilgrims", colour: "#ffffff", sign: "moon" };
+  const faction = { id: "new", campaign_id: "ours", name: "Pilgrims", colour: "#ffffff", sign: "moon", icon: null };
   await add("factions", faction);
   const added = await record("faction", "new", ids.ansel, null, faction);
   assert.equal((await undo(added, cookies.bram)).status, 204);
@@ -1148,7 +1148,7 @@ test("players add factions, change them and remove those that nothing needs", as
   const response = await war.send("POST", "factions", wanted, war.bram);
   assert.equal(response.status, 200);
   const choir = await response.json();
-  assert.deepEqual(choir, { id: choir.id, campaign_id: war.id, name: "Pale Choir", colour: "#c9a0ff", sign: "eye" });
+  assert.deepEqual(choir, { id: choir.id, campaign_id: war.id, name: "Pale Choir", colour: "#c9a0ff", sign: "eye", icon: null });
   assert.deepEqual(await factions(), [choir]);
   const change = { name: "Loud Choir", colour: "#ffe066", sign: "moon" };
   assert.equal((await war.send("PUT", `factions/${choir.id}`, change, war.ansel)).status, 204);
@@ -1178,6 +1178,52 @@ test("players add factions, change them and remove those that nothing needs", as
   assert.deepEqual(await factions(), [choir]);
   const { links } = await read(`campaigns/${war.id}/lore/${secret.id}`, war.ansel);
   assert.deepEqual(JSON.parse(links), [{ kind: "faction", id: choir.id }]);
+});
+
+test("a faction has an icon that its campaign sees", async () => {
+  const war = await played("Icons");
+  const square = (size = 40) => photo({ width: size, height: size });
+  const added = async (cookie, body = square()) => (await (await upload(cookie, body, war.id)).json()).id;
+  const looked = (cookie, icon, faction = war.one.id) => server.fetch(`/api/campaigns/${war.id}/factions/${faction}/icons/${icon}`, { headers: { cookie } });
+  const { name, colour, sign } = war.one;
+  const save = (icon, cookie = war.ansel) => war.send("PUT", `factions/${war.one.id}`, { name, colour: "#ffa42e", sign, icon }, cookie);
+  const iconNow = async () => (await war.details()).factions[0].icon;
+  assert.equal(await iconNow(), null);
+  const icon = await added(war.ansel);
+  // Not before a faction has it, and only its own campaign sees it.
+  await assertError(await looked(war.ansel, icon), 404, "not_found");
+  // Nobody can show a picture that someone else added and that they may not see.
+  await assertError(await save(icon, war.bram), 400, "invalid");
+  assert.equal((await save(icon)).status, 204);
+  assert.equal(await iconNow(), icon);
+  const file = await looked(war.bram, icon);
+  assert.equal(file.status, 200);
+  assert.ok(!Buffer.from(await file.arrayBuffer()).includes("home"));
+  await assertError(await looked(war.cato, icon), 404, "not_found");
+  await assertError(await looked(war.ansel, icon, war.two.id), 404, "not_found");
+  // Another player keeps it while they change something else.
+  assert.equal((await war.send("PUT", `factions/${war.one.id}`, { name: "Embers", colour, sign, icon }, war.bram)).status, 204);
+
+  for (const wrong of [await added(war.ansel, photo()), await added(war.ansel, square(257)), "nothing"]) {
+    await assertError(await save(wrong), 400, "invalid");
+  }
+  assert.equal((await save(null)).status, 204);
+  await assertError(await looked(war.ansel, icon), 404, "not_found");
+  assert.equal((await war.undoLast()).status, 204);
+  assert.equal(await iconNow(), icon);
+  // The daily job leaves it alone while a faction has it.
+  await unusedFor(90, { id: icon });
+  await cleanUp();
+  await cleanUp();
+  assert.equal((await looked(war.bram, icon)).status, 200);
+  // An undo cannot bring back a file that is gone.
+  assert.equal((await save(null)).status, 204);
+  await cleanUp();
+  await unusedFor(32, { id: icon });
+  await cleanUp();
+  assert.ok(!(await stored()).includes(icon));
+  assert.equal((await war.undoLast()).status, 204);
+  assert.equal(await iconNow(), null);
 });
 
 test("a faction has to make sense, and a campaign keeps one", async () => {
