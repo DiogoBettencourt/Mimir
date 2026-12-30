@@ -759,7 +759,7 @@ test("a player adds a faction, changes it and removes it", async () => {
   await page.getByRole("link", { name: /^Rust Synod/ }).tap();
   await moreAbout();
   await page.getByRole("link", { name: "Edit this faction" }).tap();
-  await page.getByText("You can remove it once no kill team fights for it.").waitFor();
+  await page.getByText("You can remove this faction once no kill team fights for it.").waitFor();
   assert.equal(await page.getByRole("button", { name: "Remove this faction" }).count(), 0);
   await inspect("edit-faction");
   assert.deepEqual(problems, []);

@@ -109,6 +109,8 @@ textarea { resize: vertical; }
 .row b { font: 500 20px/1.2 var(--serif); }
 .row small { margin-top: 3px; color: var(--dim); font-size: 15px; line-height: 1.4; }
 .row .emblem { margin-top: 2px; font-size: 24px; }
+/* Larger, because it has more to see than a sign, but the words next to it stay in line. */
+.row img.emblem { width: 34px; height: 34px; margin: -1px -5px; }
 .row .icon { align-self: center; width: 18px; height: 18px; color: var(--dim); }
 a.row:hover b { text-decoration: underline; text-underline-offset: 4px; }
 .rows > li { display: flex; align-items: center; gap: 16px; padding: 13px 0; border-top: 1px solid var(--line); }
@@ -217,7 +219,7 @@ legend { margin-bottom: 6px; padding: 0; font-weight: 600; }
 input[type="color"] { width: 96px; padding: 4px; cursor: pointer; }
 .signs[hidden] { display: none; }
 .own-icon .emblem { font-size: 96px; }
-.own-icon .doit { margin: 0; }
+.own-icon .doit { margin: 8px 0 0; }
 .signs { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .signs label { position: relative; display: grid; justify-items: center; gap: 6px; padding: 12px 4px 8px; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer; }
 /* It covers its sign, so that a finger or a screen reader finds it there. */
