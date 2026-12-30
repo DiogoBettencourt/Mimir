@@ -28,6 +28,7 @@ Sign-in, campaigns with the next game, galaxy, system view, planet page, codex, 
 | `missions.rs` | The missions: the list, their pages and their texts, choosing one for the next game, and the one that a game was played with. `Way` keeps the way back to the campaign in the address, because these pages belong to no campaign |
 | `board.rs` | The board: drawing it to scale, and building it by touch, mouse and keyboard. Changes that are not saved stay on the device until the browser tab closes |
 | `sheet_form.rs` | Filling in a sheet: the forms for an operative with its weapons, and for a rule |
+| `page.rs` | What `index.html` shows before the app is there |
 | `map3d.rs` | What the app uses of `map3d` |
 | `galaxy.rs`, `galaxy/` | The galaxy: the start of a campaign, its other pages and its settings, who holds what, what a game changes there, choosing the planet of a game, the views of the stars and of one system in `sky.rs`, the search in `search.rs`, the replay of the war in `replay.rs`, and changing planets and systems in `build.rs`. The rules are in [`galaxy`](../galaxy/README.md) |
 | `players.rs` | The players of a campaign and its invite codes |
@@ -36,7 +37,7 @@ Sign-in, campaigns with the next game, galaxy, system view, planet page, codex, 
 | [`style.css`](style.css) | The look. Colours are set once, at the top |
 | [`prototype/`](prototype/README.md) | The app with sample data instead of a server, for a website that only has files |
 | `fonts/` | [Newsreader](https://github.com/productiontype/Newsreader), [Figtree](https://github.com/erikdkennedy/figtree) and [Cinzel](https://github.com/NDISCOVER/Cinzel), under the SIL Open Font License. They come from Mimir itself, so that no one else learns who plays |
-| `pictures/` | Behind the first page: the planet of the sign-in screen, until the real one is drawn, and a star system where a planet cannot be drawn |
+| `pictures/` | The planet of the sign-in screen, and one of each kind, which show [until the real one is drawn](#the-first-page) |
 | [`index.html`](index.html) | What shows before the app runs, or when it cannot start |
 
 Use `Load` for everything that comes from the API, so that no screen forgets the loading and error states.
@@ -83,9 +84,24 @@ trunk build --release
 
 The result goes to `web/dist/`, which the API Worker serves. Each file must stay under Cloudflare's 25 MiB limit.
 
-On 29 December 2026, the app took 5,105 kB, of which 5,037 kB is WebAssembly (1,653 kB compressed with gzip). The pages of the galaxy are about 1,140 kB of that, and those of terrain and missions about 760 kB. The fonts add 94 kB and the two pictures 186 kB. The galaxy adds [419 kB](../galaxy/README.md#numbers), which the browser only loads in a campaign, on a phone only when a page shows it, as the first one does, and the planets [about 270 kB](../map3d/README.md#targets), which it loads for the first page, or once a player looks at them.
+On 29 December 2026, the app took 5,105 kB, of which 5,037 kB is WebAssembly (1,653 kB compressed with gzip). The pages of the galaxy are about 1,140 kB of that, and those of terrain and missions about 760 kB. The fonts add 94 kB. Each picture of a planet adds 95 to 220 kB, and the browser only loads the one that it shows. The galaxy adds [419 kB](../galaxy/README.md#numbers), which the browser only loads in a campaign, on a phone only when a page shows it, as the first one does, and the planets [about 270 kB](../map3d/README.md#targets), which it loads for the first page, or once a player looks at them.
 
-The planet of the first page takes a while to draw, so the page does not wait for it. When it is complete, the browser keeps a picture of it, about 150 kB in its local storage. The next visit shows that picture before the app has loaded, and fades to the real planet once that is complete. The planet of the sign-in screen is always the same, and its picture comes with the app. On the first page, the 3D code also loads and compiles its shaders next to the app instead of after it.
+## The first page
+
+It shows at once, before the app has loaded:
+
+- [`index.html`](index.html) is the sign-in screen, with the same HTML as in `account.rs`. The browser test checks that nothing moves when the app takes over.
+- For a player who has been here before, a script in it shows their own first page as it was on the last visit, from the local storage of the browser. Signing out forgets it.
+- What someone presses or types before the app is there, the app does or keeps.
+
+The planet takes a while to draw. Until it is complete, a picture shows: of this very planet from the last visit, about 300 kB in the local storage, or else a usual one of the same kind from `pictures/`. It stays where a planet cannot be drawn. The map only starts once the picture shows, because that can keep the browser busy.
+
+When planets, ships or this page look different, make the pictures again, after building the [prototype](prototype/README.md#build):
+
+```sh
+cd web/browser-test
+node pictures.mjs
+```
 
 ## Test
 
@@ -99,6 +115,6 @@ npm test
 
 `npm run prototype` does the same for the [prototype](prototype/README.md), once that is built.
 
-To use Edge instead, set the environment variable `BROWSER` to `msedge`. Pictures of the screens are saved in `pictures/`, with a new one of the sign-in screen's planet, `planet.jpg`. When planets look different, copy that one to `web/pictures/`. On GitHub they are attached to each run of the checks.
+To use Edge instead, set the environment variable `BROWSER` to `msedge`. Pictures of the screens are saved in `pictures/`. On GitHub they are attached to each run of the checks.
 
 The 3D views load and run in every test, but only the tests that call `drawMap` fill in its pixels, because that is slow without a graphics chip. In the pictures of the other tests, they are dark. How the planets look is checked by the [test of `map3d`](../map3d/README.md#test).

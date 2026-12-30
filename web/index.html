@@ -19,16 +19,129 @@
 <link data-trunk rel="copy-file" href="../galaxy/search.js" data-target-path="galaxy">
 </head>
 <body>
-<!-- Shown until the app replaces it. -->
-<div id="start" class="centre">
-  <p role="status">Starting Mimir…</p>
-  <noscript><p>Mimir needs JavaScript.</p></noscript>
+<!-- Shown until the app replaces it. At first it is the sign-in screen, as in src/account.rs. The
+     script below shows the player's own first page instead, as it was on the last visit. -->
+<div id="start">
+  <div class="backdrop" aria-hidden="true"><img alt="" fetchpriority="high"></div>
+  <main class="entry">
+    <h1>Mimir</h1>
+    <p class="lead">Play Kill Team at your table. The war goes on here.</p>
+    <form method="post" action="/api/auth/discord">
+      <button type="submit" class="main">Continue with Discord</button>
+      <details>
+        <summary>I have an invite code</summary>
+        <div class="field">
+          <label for="invite">Invite code</label>
+          <input id="invite" name="invite" aria-describedby="invite-hint" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <p id="invite-hint" class="hint">You need one the first time. A friend who plays can send you one.</p>
+        </div>
+      </details>
+    </form>
+    <p class="hint">Mimir sees your Discord name and ID, not your email address.</p>
+    <noscript><p>Mimir needs JavaScript.</p></noscript>
+  </main>
 </div>
 <script>
+const start = document.getElementById('start');
+const read = (name) => {
+  try {
+    return localStorage.getItem(name);
+  } catch {
+    return null;
+  }
+};
+const keep = (name, value) => {
+  try {
+    if (value === null) localStorage.removeItem(name);
+    else localStorage.setItem(name, value);
+  } catch {
+    // Without room for it, the next visit starts without it.
+  }
+};
+// The first page as HTML. It is empty for a player whose page is not known yet, and missing for
+// whoever is signed out.
+const PAGE = 'first-page';
+// The planet of that page and a picture of it, which takes a while to draw.
+const PLANET = 'planet';
+const savedPlanet = () => JSON.parse(read(PLANET)) ?? window.firstPlanet ?? {};
+const pictureOf = (planet) => {
+  const saved = savedPlanet();
+  return saved.planet === planet ? saved.picture : undefined;
+};
+{
+  const page = read(PAGE) ?? window.firstPage;
+  if (location.pathname !== '/') {
+    start.className = 'centre';
+    start.innerHTML = '<p role="status">Starting Mimir…</p>';
+  } else if (page === '') {
+    start.innerHTML = '<main class="page"><h1>Mimir</h1><p role="status">Loading your campaigns…</p></main>';
+  } else if (page) {
+    // In a template, pictures do not load before it is clear which one is needed.
+    const template = document.createElement('template');
+    template.innerHTML = page;
+    const picture = template.content.querySelector('.backdrop img');
+    if (picture) {
+      picture.fetchPriority = 'high';
+      picture.src = pictureOf(picture.dataset.planet) ?? picture.getAttribute('src');
+    }
+    start.replaceChildren(template.content);
+  } else {
+    start.querySelector('img').src = '/pictures/sign-in.webp';
+  }
+}
+// Buttons only work once the app is there. Then it does what the player pressed last.
+let pressed;
+start.addEventListener('click', ({ target }) => {
+  const button = target.closest('button[type="button"]');
+  if (button) pressed = button.textContent;
+});
+// The app calls this when it has something to show.
+function takeOver() {
+  if (!start.isConnected) return;
+  const typed = start.querySelector('details[open] input')?.value;
+  start.remove();
+  if (typed !== undefined) {
+    const details = document.querySelector('.entry details');
+    if (details) details.open = true;
+    const input = document.getElementById('invite');
+    if (input) input.value = typed;
+  }
+  if (pressed) [...document.querySelectorAll('button')].find((button) => button.textContent === pressed)?.click();
+}
+// And this when the first page is there, to show it at once on the next visit.
+function savePage() {
+  const page = document.querySelector('.front');
+  if (!page) {
+    keep(PAGE, null);
+    return;
+  }
+  const copy = document.implementation.createHTMLDocument().importNode(page, true);
+  const backdrop = copy.querySelector('.backdrop');
+  backdrop.classList.remove('ready');
+  backdrop.querySelector('div').remove();
+  const picture = backdrop.querySelector('img');
+  picture.setAttribute('src', picture.dataset.usual);
+  keep(PAGE, copy.outerHTML);
+}
+const forgetPage = () => {
+  keep(PAGE, null);
+  keep(PLANET, null);
+};
+addEventListener('submit', ({ target }) => {
+  if (target.action.endsWith('/api/auth/discord')) keep(PAGE, '');
+});
+
 // The app cannot report its own absence, for example when a file does not load.
-function failed() {
-  const status = document.querySelector('#start [role="status"]');
-  if (status) status.textContent = 'Mimir could not start. Check your connection and reload the page.';
+function failed({ target }) {
+  if (!start.isConnected || target instanceof HTMLImageElement) return;
+  let status = start.querySelector('[role="status"]');
+  if (!status) {
+    status = document.createElement('p');
+    status.className = 'wrong';
+    status.setAttribute('role', 'status');
+    start.querySelector('h1').after(status);
+  }
+  status.textContent = 'Mimir could not start. Check your connection and reload the page.';
 }
 addEventListener('error', failed, true);
 addEventListener('unhandledrejection', failed);
@@ -38,65 +151,37 @@ const loadMap = async () => (await import('/map3d/load.js')).load();
 const loadGalaxy = async () => (await import('/galaxy/load.js')).load();
 const loadGalaxySearch = () => import('/galaxy/search.js');
 
-// The planet of the first page takes a while to draw. Until then, the page shows a picture of how
-// it looked last time, which only this browser has.
-const PICTURE = 'planet';
-const savedPlanet = () => {
-  try {
-    return JSON.parse(localStorage.getItem(PICTURE)) ?? {};
-  } catch {
-    return {};
-  }
-};
-const pictureOf = (planet) => {
-  const saved = savedPlanet();
-  return saved.planet === planet ? saved.picture : undefined;
-};
-// Called when the planet is complete.
-function savePicture(planet, canvas, tries = 30) {
-  // The browser only keeps what is on the canvas until the end of the frame, so this waits for one
-  // in which the map draws.
-  requestAnimationFrame(() => {
-    if (!canvas.isConnected || !tries) return;
-    const picture = document.createElement('canvas');
-    picture.width = picture.height = Math.min(1200, canvas.width);
-    const brush = picture.getContext('2d', { willReadFrequently: true });
-    brush.drawImage(canvas, 0, 0, picture.width, picture.height);
-    const middle = brush.getImageData(picture.width / 4, picture.height / 2, picture.width / 2, 1).data;
-    if (!middle.some((value, index) => index % 4 < 3 && value > 40)) {
-      savePicture(planet, canvas, tries - 1);
-      return;
-    }
-    try {
-      const saved = { planet, picture: picture.toDataURL('image/jpeg', 0.8) };
-      localStorage.setItem(PICTURE, JSON.stringify(saved));
-    } catch {
-      // Without room for it, the next visit starts without a picture.
-    }
-  });
+// For the first page, which already shows a picture of the planet. Getting the map ready can keep the
+// browser busy, so the picture comes first.
+async function loadMapLater() {
+  const map = loadMap();
+  map.catch(() => {});
+  await document.querySelector('.backdrop img').decode().catch(() => {});
+  await new Promise((next) => { requestAnimationFrame(() => setTimeout(next)); });
+  return map;
 }
-if (location.pathname === '/') {
-  const { picture } = savedPlanet();
-  if (picture) {
-    const backdrop = document.createElement('div');
-    backdrop.id = 'last-planet';
-    backdrop.className = 'backdrop';
-    backdrop.append(Object.assign(new Image(), { src: picture, alt: '' }));
-    document.body.prepend(backdrop);
+if (location.pathname === '/') loadMap().catch(() => {});
+
+// What is on the canvas of the map, on a canvas that keeps it.
+async function copyMap(canvas) {
+  // The browser only keeps it until the end of the frame, so this waits for one in which the map
+  // draws.
+  for (let tries = 0; tries < 30; tries++) {
+    await new Promise((next) => { requestAnimationFrame(next); });
+    if (!canvas.isConnected) return undefined;
+    const copy = document.createElement('canvas');
+    copy.width = copy.height = Math.min(1600, canvas.width);
+    const brush = copy.getContext('2d', { willReadFrequently: true });
+    brush.drawImage(canvas, 0, 0, copy.width, copy.height);
+    const middle = brush.getImageData(copy.width / 4, copy.height / 2, copy.width / 2, 1).data;
+    if (middle.some((value, index) => index % 4 < 3 && value > 40)) return copy;
   }
-  // The map gets ready while the app and the campaigns load. The page opens it again, with its
-  // planets, and tells when that does not work.
-  loadMap().then((map) => {
-    if (document.querySelector('.backdrop canvas')) return;
-    const nowhere = document.createElement('div');
-    const rest = ({ detail }) => {
-      if (detail.type !== 'ready') return;
-      removeEventListener('map3d', rest);
-      if (nowhere.firstChild) map.pause();
-    };
-    addEventListener('map3d', rest);
-    map.open(nowhere, '[]', true);
-  }).catch(() => {});
+  return undefined;
+}
+// Called when the planet of the first page is complete.
+async function savePicture(planet, canvas) {
+  const copy = await copyMap(canvas);
+  if (copy) keep(PLANET, JSON.stringify({ planet, picture: copy.toDataURL('image/jpeg', 0.8) }));
 }
 </script>
 </body>

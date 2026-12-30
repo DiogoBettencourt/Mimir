@@ -4,6 +4,7 @@ use crate::BASE;
 use crate::api;
 use crate::components::{Initial, Screen, Sending, set_title};
 use crate::front::{Backdrop, unknown};
+use crate::page::forget_page;
 use leptos::prelude::*;
 use leptos_router::hooks::use_query_map;
 use shared::{SignInProblem, User};
@@ -68,6 +69,7 @@ pub fn Account() -> impl IntoView {
     let sign_out = move |_| {
         form.send(api::sign_out(), |()| {
             // Starts again, so that nothing of the player stays behind.
+            forget_page();
             window()
                 .location()
                 .set_href(&format!("{BASE}/"))

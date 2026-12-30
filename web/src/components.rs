@@ -3,6 +3,7 @@
 use crate::BASE;
 use crate::api::Problem;
 use crate::campaign::Open;
+use crate::page::take_over;
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -240,13 +241,14 @@ where
         }
         false => content,
     };
-    move || {
-        match result.get() {
+    move || match result.get() {
         None => frame(
             view! { <p class="loading" role="status">{format!("Loading {what}…")}</p> }.into_any(),
         ),
         Some(Ok(value)) => show(value).into_any(),
-        Some(Err(problem)) => frame(
+        Some(Err(problem)) => {
+            take_over();
+            frame(
             view! {
                 <section role="alert">
                     <h2>{format!("Could not load {what}")}</h2>
@@ -255,8 +257,8 @@ where
                 </section>
             }
             .into_any(),
-        ),
-    }
+        )
+        }
     }
 }
 

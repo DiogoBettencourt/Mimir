@@ -14,6 +14,7 @@ These do not work, because they need the server: invite codes, signing in with D
 | File | Job |
 | --- | --- |
 | `standin.js` | Answers the requests to the API, with the sample data in it, and adds the bar |
+| `first-page.js`, `first-planet.webp` | The first page of the sample player, which shows [before the app has loaded](../README.md#the-first-page). `pictures.mjs` in `web/browser-test/` makes them |
 | `prototype.css` | The look of the bar |
 | `view.html` | Shows the app in a frame with the size of a phone or a computer |
 | `build.sh` | Builds the app for the folder that it is in, and adds these files |
