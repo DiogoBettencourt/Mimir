@@ -32,7 +32,7 @@ Database access, network calls, interface code and rendering belong in the other
 | Battle | The address of a planet in the galaxy, the two players with their kill teams, which side won, story, the operatives who fought with their kills, scars and whether they fell, who reported and confirmed it, the mission it was played with |
 | LoreEntry, Event | Text, author, links, pictures, visibility, place in the chronicle, and for a relic who held it since when |
 
-Pool entries and rewards such as Renown are [to be decided](../docs/spec.md#to-be-decided).
+Wars and special events are planned, but have no records yet ([#162](https://github.com/DiogoBettencourt/Mimir/issues/162) and [#110](https://github.com/DiogoBettencourt/Mimir/issues/110)). Rewards such as Renown are [to be decided](../docs/spec.md#to-be-decided).
 
 ## Rules
 

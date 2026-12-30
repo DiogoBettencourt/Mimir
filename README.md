@@ -4,50 +4,40 @@ Mimir is an invite-only web app for a group of friends who play Kill Team campai
 
 The games themselves are played on the tabletop. Afterwards, players record who won, which becomes part of the story and can change who holds a planet.
 
-> **Status: early prototype.** Only the 3D views in [`galaxy`](galaxy/README.md) and [`map3d`](map3d/README.md), the first [database tables](api/migrations), their types in [`shared`](shared/README.md), a [server](api/README.md) that handles sign-in and invite codes and can start campaigns, let players join them, edit their settings, add kill teams and operatives, fill in their stats and rules, list the terrain they own, build missions with it, plan the next game, record and confirm results, write and search stories, give them a place in the chronicle, and undo changes, and an [interface](web/README.md) with screens for those and a campaign's galaxy in 3D, factions, kill teams, games, stories and chronicle exist so far. The other setup, deployment and backup steps below describe the planned layout. They start working as each crate lands, and should be corrected here if the code ends up different.
+> **Status: in development.** Players can sign in, start and join campaigns, fight over a galaxy in 3D, plan, report and confirm games, keep kill teams and their operatives, build missions, and write stories. It is not deployed yet, and signing in with the real Discord still has to be tried. The app does not follow all of the [feature specs](docs/feature_specs.md) yet. The [technical spec](docs/spec.md) says where.
 
 ## What it does
 
+The [feature specs](docs/feature_specs.md) decide what Mimir should do. This is the short version, and parts of it are not built yet.
+
+- **Wars:** a War has one galaxy and holds several campaigns, which share who owns which planet, and the teams.
 - **Battles:** after a game on the tabletop, one player reports what happened and another confirms it. The battle joins the chronicle, and the planet can change hands.
 - **Teams:** each operative has a history of battles, scars, kills, nicknames and rivalries, and the fallen have a memorial. Players fill in the stats and rules of their teams once, in their own words, and have them at hand in every campaign. Mimir ships none.
-- **Map:** a [galaxy](galaxy/README.md) of full size, where players hold planets and star systems. Each planet opens its story, and a replay shows how planets changed hands.
-- **Story:** a codex of planets, factions, characters, relics and events, plus a chronicle of battle reports and written entries. Entries can be public, or private to the author and one other player.
-- **Planet and system builder:** whoever holds a planet or a star system decides what it is like.
+- **Map:** a [galaxy](galaxy/README.md) of full size, where players hold planets and star systems, and travel by warp jump. Special events can change how a game goes there. Each planet opens its story, and a replay shows how planets changed hands.
+- **Story:** the stories and battles of a campaign, in the order they happened or by place, as a book for each system with a chapter for each planet. Main Stories set the setting and the quest. The app also has a codex of factions, characters, relics and events, and entries that are private to the author and one other player.
+- **Planet and system builder:** any player can change a star system and its planets until someone enters it. From then on, only the owner can, and only the name.
 - **Campaign builder:** campaigns can be created without code.
+- **Missions:** an open pool of missions, some that come with Mimir and others by the players. Before a battle, they draw one at random or pick one.
 - **Mission builder:** players build missions for the tabletop without code, with the terrain the group owns drawn as simple shapes at real scale. It is for planning a game and setting up the table.
 
-Some features from the first plan, such as Renown, fog of war and the secret pool, are [to be decided](docs/spec.md#to-be-decided).
+Some features are still to be decided, such as resources, diplomacy and Renown. They are listed in the [feature specs](docs/feature_specs.md#to-be-decided) and the [technical spec](docs/spec.md#to-be-decided).
 
-Out of scope: chat, private messages, in-app diplomacy, scheduling, RSVPs, notifications, painting features, and a roster builder that checks teams against the official rules.
+Out of scope: chat, private messages, scheduling, RSVPs, notifications, painting features, and a roster builder that checks teams against the official rules.
 
 ### Access
 
-Mimir is built for groups of friends who trust each other, so there is no game master (GM) role. Every player can edit everything they can see: the map, lore, teams, battles and campaign settings. Only the stats and rules that a player filled in are theirs to change, and others copy them. Nothing needs approval, except that another player confirms each battle result.
+Mimir is built for groups of friends who trust each other, so there is no game master (GM) role. Nothing needs approval, except that another player confirms each battle result. Every player can edit everything they can see, with three exceptions:
+
+- **Systems and planets:** once a player has entered a system, only the owner can change it, and only the name.
+- **Stories:** only the author edits them.
+- **Stats and rules:** only the player who filled them in changes them, and others copy them.
+
+The app does not follow the first two yet. The [technical spec](docs/spec.md#access) says what it does today.
 
 Two things keep this safe and fun:
 
 - **Undo:** every change is logged with who made it, and any player can undo it.
 - **Secrets:** private lore is visible only to its author and the player it is shared with.
-
-### Secret pool
-
-> Whether Mimir gets a secret pool and a mission library is [to be decided](docs/spec.md#to-be-decided). This section and the next describe the plan so far.
-
-With no GM, the app keeps the surprises:
-
-1. Any player adds ideas to the pool. Until an idea is drawn and revealed, only its author can see it.
-2. The app draws ideas at random and tells nobody what it drew. A secret objective is shown only to the player it is for.
-3. Everyone sees the idea when it comes into play.
-
-The pool ships with ready-made original entries, so a campaign can start before anyone has written any. Authors will recognise their own ideas when they appear, and anyone who reads the ready-made entries in this repository will spoil them for themselves.
-
-### Choosing a mission
-
-The draw is only the default. Any player can choose the mission for a battle at any time before it is played, including in a campaign already under way:
-
-- Pick one from the mission library, write a new one, or use one of your own ideas from the pool.
-- A chosen mission replaces the drawn one and is visible to everyone. If the drawn mission was still secret, it goes back into the pool unseen.
-- Twists and secret objectives can still be drawn in secret on top of it, or turned off for that battle.
 
 New accounts need an invite code, which any player can create. The very first account uses a [setup code](#first-time). Sign-in uses Discord only, so the app stores no passwords.
 
@@ -61,7 +51,7 @@ New accounts need an invite code, which any player can create. The very first ac
 | [`galaxy`](galaxy/README.md) | The galaxy, its rules and its view, loaded only in a campaign | Rust and WebGL2, compiled to WebAssembly |
 | [`api`](api/README.md) | Sign-in, access checks, data and campaign changes | Cloudflare Workers with workers-rs |
 
-The [technical spec](docs/spec.md) describes every planned feature. Data lives in Cloudflare D1 (SQLite) and images in Cloudflare R2. One Worker serves both the API, under `/api/`, and the built web files.
+The [feature specs](docs/feature_specs.md) say what each feature should do, and the [technical spec](docs/spec.md) how the app is built and what it does today. Data lives in Cloudflare D1 (SQLite) and images in Cloudflare R2. One Worker serves both the API, under `/api/`, and the built web files.
 
 ## Setup
 
@@ -234,14 +224,16 @@ Work on one milestone at a time, in order, and stop for review after each.
 
 | Milestone | Done when | State |
 | --- | --- | --- |
-| 0. 3D prototype | Three generated planets in one system can be clicked on a phone | In progress |
-| 1. Foundation | Invited users can sign in, explore the map and write lore | |
-| 2. Battles | A game played on the tabletop can be recorded, and its result changes the galaxy and chronicle | |
-| 3. Operatives | Every operative has a history that their games add to | |
-| 4. Depth | Secrets, events, story arcs and recurring villains tie the games together | |
-| 5. Builders | A new campaign can be made without code | |
+| 0. 3D prototype | Three generated planets in one system can be clicked on a phone | Done |
+| 1. Foundation | Invited users can sign in, explore the map and write lore | Built. Trying the real Discord ([#15](https://github.com/DiogoBettencourt/Mimir/issues/15)), the first deployment ([#26](https://github.com/DiogoBettencourt/Mimir/issues/26)) and backups ([#27](https://github.com/DiogoBettencourt/Mimir/issues/27)) are left |
+| 2. Battles | A game played on the tabletop can be recorded, and its result changes the galaxy and chronicle | Built. Drawing a random mission is left ([#30](https://github.com/DiogoBettencourt/Mimir/issues/30)) |
+| 3. Operatives | Every operative has a history that their games add to | Built. Other issues of this milestone are open, and most of them wait for a decision |
+| 4. Depth | Events, story arcs and recurring villains tie the games together | In progress |
+| 5. Builders | A new campaign can be made without code | In progress. The mission builder is built |
 
-Milestone 0 also has [speed and size targets](map3d/README.md#targets). The size target is met. The speed has to be measured again, because the map draws more now.
+The changes from the feature specs, such as Wars, are not part of a milestone yet. [The open issues](https://github.com/DiogoBettencourt/Mimir/issues) have them.
+
+The 3D map also has [speed and size targets](map3d/README.md#targets). The size target is met. The speed has to be measured again, because the map draws more now.
 
 ## Working on the project
 
@@ -249,10 +241,11 @@ Mimir is open source, and everyone is welcome to suggest ideas and add features,
 
 - Keep the rules in `shared` and cover them with tests.
 - Check current documentation for Leptos, workers-rs and Cloudflare limits before adding a dependency.
+- AI tools do not change the feature specs without approval from a contributor.
 - Agree changes to the stack, paid services and out-of-scope features before starting them.
-- Where the [spec](docs/spec.md) is silent, pick the simplest option and record it below.
+- Where the [feature specs](docs/feature_specs.md) are silent about a feature, ask before building it. Where the [technical spec](docs/spec.md) is silent about how to build it, pick the simplest option and record it below.
 - Update the READMEs in the same change as the code they describe.
-- Use original placeholder content. Never add Games Workshop rules text, datacards or art.
+- Use original placeholder content. Never add official content from Games Workshop: no names of kill teams or operatives, stats, rules text, datacards or art.
 
 ### Decisions
 
@@ -261,16 +254,18 @@ Mimir is open source, and everyone is welcome to suggest ideas and add features,
 | One Worker serves the API and the web files | One deployment and one address, so no cross-origin setup |
 | `map3d` has its own small WebGL2 renderer instead of the Bevy engine | On the test phone it runs at 60 frames per second. A Bevy version ran at 21, below the target of 30. [The comparison](map3d/README.md#why-not-an-engine) has the numbers |
 | Trunk builds `web` | It is the tool the Leptos book uses for client-side rendering |
-| Mimir records the Kill Team games and tells their story, but does not run them | The games are the main focus, and they are played on the tabletop. Rounds, secret orders, downtime, resources and catch-up bonuses were dropped for this |
+| Mimir records the Kill Team games and tells their story, but does not run them | The games are the main focus, and they are played on the tabletop. Rounds, secret orders, downtime and catch-up bonuses were dropped for this. Resources are to be decided |
 | Mimir is for before and after a game, not during it | While they play, players should look at the table and each other instead of their phones. The [live battle page](https://github.com/DiogoBettencourt/Mimir/issues/117) was dropped for this |
 | Stats and rules belong to a player instead of a campaign, and only that player changes them | They are filled in once and used in several campaigns, so a change by someone else could surprise players in a campaign that they do not know about |
-| No GM role; every player can edit everything they can see | Players trust each other, and changes can be undone |
+| No GM role; every player can edit everything they can see, with few exceptions | Players trust each other, and changes can be undone |
+| Once a player has entered a system, only its owner changes it, and only the name | The War stays consistent for everyone who plays in it |
+| Only the author edits a story | A story is the word of the player who wrote it |
+| Several campaigns share one galaxy in a War | What players conquer carries over to the next campaign |
 | Signing in lasts 30 days, then Discord confirms it again | Short enough for a lost phone, and signing in again takes one tap |
 | An invite code admits one account and works for 30 days | A code that leaks lets in one person at most, and a group that meets once a week has time to use it |
 | Players have their Discord name, updated when they sign in | They need not choose one, and friends recognise it |
 | A setup code admits the first account | Invite codes come from existing players, so the first one needs another way in |
-| The app draws from a shared secret pool, if it [gets one](docs/spec.md#to-be-decided) | Everyone can contribute, and nobody has to know what comes next |
-| Players can choose a mission instead of the drawn one, if there is a pool | A group can play the mission it wants without restarting its campaign |
+| Missions are in an open pool, without secret draws | Everyone can see, add and pick missions, and a random draw is still a surprise |
 | Only the author of a story decides who reads it, also by an undo | Otherwise the player it is shared with could show it to everyone |
 | Undo refuses if the same field was changed again | Undoing silently over someone's later edit would lose it. Undoing the later change first is always possible |
 | Terrain and missions belong to no campaign, and every player sees all of them | The same pieces are on the table in every campaign, and a good mission is worth playing again |
