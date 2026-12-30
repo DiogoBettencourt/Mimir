@@ -114,8 +114,7 @@ fn since(open: Open, time: i64) -> String {
 #[component]
 pub fn StoriesAbout(kind: LinkKind, #[prop(into)] id: String) -> impl IntoView {
     let open = expect_context::<Open>();
-    let word = word(kind);
-    let write = open.address(&format!("/write?{word}={id}"));
+    let write = open.address(&write_about(kind, &id));
     let link = LoreLink { kind, id };
     let rows = move || {
         let lore = open.lore.get();
@@ -127,6 +126,11 @@ pub fn StoriesAbout(kind: LinkKind, #[prop(into)] id: String) -> impl IntoView {
         <ul>{rows}</ul>
         <div class="doit"><A href=write attr:class="button quiet">"Write a story"</A></div>
     }
+}
+
+/// Where to write a story about something, inside the campaign.
+pub fn write_about(kind: LinkKind, id: &str) -> String {
+    format!("/write?{}={id}", word(kind))
 }
 
 /// The word for a kind of link in the address of the page to write on.

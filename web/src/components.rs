@@ -65,6 +65,7 @@ pub const SEARCH: &str = "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.5 15.
 pub const NEXT: &str = "m9 5 7 7-7 7";
 pub const PLAY: &str = "M7 4.5v15L19.5 12z";
 pub const PAUSE: &str = "M8 5v14M16 5v14";
+pub const PLUS: &str = "M12 5v14M5 12h14";
 pub const DOWN: &str = "m6 9 6 6 6-6";
 const MORE: &str = "M5 12h.01M12 12h.01M19 12h.01";
 
@@ -74,6 +75,9 @@ pub fn Menu(
     /// What the button is called. Without it, the button has three dots and is called "More".
     #[prop(optional, into)]
     name: Option<Signal<String>>,
+    /// What a button with three dots is called, where a page has more than one.
+    #[prop(default = "More")]
+    about: &'static str,
     /// Links and buttons. Pressing one closes the menu.
     children: Children,
 ) -> impl IntoView {
@@ -106,7 +110,7 @@ pub fn Menu(
     let dots = name.is_none();
     view! {
         <div class="menu" class:dots=dots node_ref=root on:keydown=key on:focusout=leave>
-            <button type="button" node_ref=button class:quiet=dots aria-label=dots.then_some("More")
+            <button type="button" node_ref=button class:quiet=dots aria-label=dots.then_some(about)
                 aria-expanded=move || shown.get().to_string() on:click=move |_| shown.update(|shown| *shown = !*shown)>
                 {match name {
                     Some(name) => view! { <span>{name}</span><Icon path=DOWN /> }.into_any(),
