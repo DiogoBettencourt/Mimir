@@ -661,7 +661,7 @@ test("undo keeps later edits of other fields", async () => {
 
 test("something that was added or removed can be undone", async () => {
   const { cookies, ids } = await campaigns();
-  const faction = { id: "new", campaign_id: "ours", name: "Pilgrims", colour: "#ffffff" };
+  const faction = { id: "new", campaign_id: "ours", name: "Pilgrims", colour: "#ffffff", sign: "moon" };
   await add("factions", faction);
   const added = await record("faction", "new", ids.ansel, null, faction);
   assert.equal((await undo(added, cookies.bram)).status, 204);

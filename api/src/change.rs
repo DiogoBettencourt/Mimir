@@ -5,7 +5,7 @@
 
 use crate::access::Member;
 use crate::error::{self, Result};
-use crate::{galaxy, library};
+use crate::{faction, galaxy, library};
 use crate::{now, secret};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -171,6 +171,9 @@ pub async fn apply(database: &D1Database, member: &Member, mut steps: Vec<Step>)
     for step in &steps {
         if step.kind == ChangeKind::Operative && step.new.is_none() {
             has_not_fought(database, member, &step.id).await?;
+        }
+        if step.kind == ChangeKind::Faction && step.new.is_none() {
+            faction::is_unused(database, member, &step.id).await?;
         }
     }
     let in_galaxy = steps.iter().filter(|step| step.kind == ChangeKind::Deed);

@@ -93,7 +93,7 @@ pub async fn create(request: &mut Request, database: &D1Database, user: &User) -
         insert(
             database,
             "factions",
-            "id, campaign_id, name, colour",
+            "id, campaign_id, name, colour, sign",
             &factions,
         )?,
     ];
