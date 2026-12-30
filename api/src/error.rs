@@ -64,16 +64,21 @@ impl From<worker::Error> for Error {
 }
 
 impl Error {
+    /// Writes a fault to the server's log.
+    pub fn log(&self) {
+        if let Self::Fault(error) = self {
+            console_error!("{error}");
+        }
+    }
+
     pub fn into_response(self) -> worker::Result<Response> {
+        self.log();
         let body = match self {
             Self::Expected(body) => body,
-            Self::Fault(error) => {
-                console_error!("{error}");
-                ApiError {
-                    code: ErrorCode::Internal,
-                    message: "Something went wrong on the server. Try again.".to_owned(),
-                }
-            }
+            Self::Fault(_) => ApiError {
+                code: ErrorCode::Internal,
+                message: "Something went wrong on the server. Try again.".to_owned(),
+            },
         };
         Ok(Response::from_json(&body)?.with_status(body.code.status()))
     }

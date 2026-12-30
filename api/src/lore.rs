@@ -4,6 +4,7 @@
 use crate::access::Member;
 use crate::change::{self, Step, columns};
 use crate::error::{Result, conflict, invalid};
+use crate::picture;
 use crate::team::done;
 use crate::{now, secret};
 use ::galaxy::place::Place;
@@ -53,6 +54,8 @@ pub async fn add(
     member: &Member,
 ) -> Result<Response> {
     let edit = read(request, database, member, member.user_id()).await?;
+    let by = Some(member.user_id());
+    let pictures = picture::known(database, member, &edit.pictures, &[], by).await?;
     let now = now();
     let entry = LoreEntry {
         id: secret::random()?,
@@ -66,6 +69,7 @@ pub async fn add(
         links: edit.links,
         chronicle_at: edit.chronicle_at,
         holders: edit.holders,
+        pictures,
         created_at: now,
         updated_at: now,
     };
@@ -94,6 +98,8 @@ pub async fn edit(
     {
         return Err(invalid("Only its author decides who can read this."));
     }
+    let by = Some(member.user_id());
+    let pictures = picture::known(database, member, &edit.pictures, &old.pictures, by).await?;
     let whole: LoreEntry =
         serde_json::from_value(row.clone().into()).map_err(worker::Error::from)?;
     let new = LoreEntry {
@@ -105,6 +111,7 @@ pub async fn edit(
         links: merged(&whole.links, &old.links, edit.links, id),
         chronicle_at: edit.chronicle_at,
         holders: edit.holders,
+        pictures,
         ..old
     };
     let step = Step::edit(ChangeKind::LoreEntry, id, row, columns(&new)?);

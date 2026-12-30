@@ -15,6 +15,7 @@ mod game;
 mod health;
 mod lore;
 mod mission;
+mod picture;
 mod planet;
 mod sheet;
 mod team;
@@ -41,6 +42,9 @@ pub use mission::{
     LARGEST_BOARD, LONGEST_TERM, Layout, LibraryChange, MOST_OBJECTIVES, MOST_PLACED, MOST_TURNS,
     MOST_ZONES, Mission, MissionChoice, MissionContent, MissionEdit, MissionKind, MissionSummary,
     Placed, PlayedMission, SMALLEST_BOARD, Terms, Zone, ZoneSide,
+};
+pub use picture::{
+    LARGEST_PICTURE, LONGEST_CAPTION, MOST_PICTURES, PICTURE_SIDE, Picture, StoredPicture,
 };
 pub use planet::{Planet, PlanetKind};
 pub use sheet::{

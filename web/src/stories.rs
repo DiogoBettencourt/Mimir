@@ -6,6 +6,7 @@ use crate::chronicle::{self, Place};
 use crate::components::{A, Emblem, Load, Missing, Remove, Sending, emblem_of};
 use crate::galaxy;
 use crate::games;
+use crate::pictures::{self, Pictures, Shown};
 use crate::teams::full_name;
 use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
@@ -320,6 +321,13 @@ fn Page(entry: LoreEntry) -> impl IntoView {
         };
         Some(view! { <div class="broad"><dt>"In the chronicle"</dt><dd>{place}</dd></div> })
     };
+    // The first picture leads the story, and the others follow it.
+    let pictures = entry.pictures.iter().cloned().enumerate();
+    let pictures = pictures.map(|(place, picture)| {
+        view! { <Shown entry=entry.id.clone() picture place /> }.into_any()
+    });
+    let mut others: Vec<_> = pictures.collect();
+    let first: Vec<_> = others.drain(..others.len().min(1)).collect();
     let id = entry.id.clone();
     let request = move || {
         let id = id.clone();
@@ -329,7 +337,9 @@ fn Page(entry: LoreEntry) -> impl IntoView {
         <article>
             <p class="kind">{entry.kind.label()}</p>
             <h1>{entry.title}</h1>
+            {first}
             <p class="story written">{entry.body}</p>
+            {others}
             <dl class="facts">
                 {place}
                 <div><dt>"Written by"</dt><dd>{open.player(&entry.author_id)}</dd></div>
@@ -383,6 +393,8 @@ fn Form(before: Option<LoreEntry>, links: Vec<LoreLink>) -> impl IntoView {
     let saved = StoredValue::new(before.as_ref().map(|one| (one.id.clone(), one.updated_at)));
     let author = before.as_ref().map_or(&me, |one| &one.author_id).clone();
     let is_author = author == me;
+    let chosen = before.as_ref().map(|one| pictures::chosen(open, one));
+    let pictures = RwSignal::new(chosen.unwrap_or_default());
     let start = match before {
         Some(one) => LoreEdit {
             kind: one.kind,
@@ -393,6 +405,7 @@ fn Form(before: Option<LoreEntry>, links: Vec<LoreLink>) -> impl IntoView {
             links: one.links,
             chronicle_at: one.chronicle_at,
             holders: one.holders,
+            pictures: vec![],
             seen_at: None,
         },
         None => LoreEdit {
@@ -410,6 +423,7 @@ fn Form(before: Option<LoreEntry>, links: Vec<LoreLink>) -> impl IntoView {
             // What is about a planet or the like describes it, and does not have to happen.
             chronicle_at: links.is_empty().then(|| chronicle::latest(open)),
             holders: vec![],
+            pictures: vec![],
             links,
             seen_at: None,
         },
@@ -432,6 +446,7 @@ fn Form(before: Option<LoreEntry>, links: Vec<LoreLink>) -> impl IntoView {
         (Visibility::Private, Some(other)) => other,
     });
 
+    let adding = Sending::default();
     let form = Sending::default();
     let navigate = use_navigate();
     let save = move |event: SubmitEvent| {
@@ -453,6 +468,10 @@ fn Form(before: Option<LoreEntry>, links: Vec<LoreLink>) -> impl IntoView {
             links: links.get_untracked(),
             chronicle_at: at.get_untracked(),
             holders: holders.get_untracked(),
+            pictures: pictures.with_untracked(|all| {
+                let all = all.iter().map(|one| one.picture.clone());
+                all.collect()
+            }),
             seen_at: before.as_ref().map(|(_, seen_at)| *seen_at),
         };
         let done = async move {
@@ -494,6 +513,7 @@ fn Form(before: Option<LoreEntry>, links: Vec<LoreLink>) -> impl IntoView {
                     <label for="body">"Text"</label>
                     <textarea id="body" required rows="14" maxlength=LONGEST_LORE.to_string() bind:value=body></textarea>
                 </div>
+                <Pictures pictures adding />
                 <div class="field">
                     <label for="place">"Where does it stand in the chronicle?"</label>
                     <Place id="place" at nowhere="It is not in the chronicle" />
@@ -507,7 +527,7 @@ fn Form(before: Option<LoreEntry>, links: Vec<LoreLink>) -> impl IntoView {
                     }.into_any(),
                 }}
                 {form.problem()}
-                <button type="submit" class="main" disabled=form.busy>{if is_new { "Save this story" } else { "Save" }}</button>
+                <button type="submit" class="main" disabled=move || form.busy.get() || adding.busy.get()>{if is_new { "Save this story" } else { "Save" }}</button>
             </form>
         </article>
     }

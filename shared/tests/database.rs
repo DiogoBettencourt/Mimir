@@ -111,8 +111,26 @@ fn entry() -> LoreEntry {
             id: "team".into(),
             since: 0,
         }],
+        pictures: vec![Picture {
+            id: "picture".into(),
+            about: "The lamp on its shelf".into(),
+            width: 1600,
+            height: 1200,
+        }],
         created_at: 1_798_000_000,
         updated_at: 1_798_000_001,
+    }
+}
+
+fn picture() -> StoredPicture {
+    StoredPicture {
+        id: "picture".into(),
+        campaign_id: "campaign".into(),
+        added_by_id: "author".into(),
+        added_at: 1_798_000_000,
+        width: 1600,
+        height: 1200,
+        unused_since: Some(1_798_000_001),
     }
 }
 
@@ -349,6 +367,7 @@ fn filled() -> Script {
         },
     );
     script.insert("lore_entries", &entry());
+    script.insert("pictures", &picture());
     script.insert("sessions", &session());
     script.insert("invites", &invite());
     script.insert("invite_guesses", &guess());
@@ -407,6 +426,7 @@ fn records_match_the_tables() {
         "sheet_versions",
         "terrain",
         "missions",
+        "pictures",
     ];
     for table in tables {
         script.add(
@@ -442,6 +462,7 @@ fn records_match_the_tables() {
     assert_same(row(14), &sheet_version());
     assert_same(row(15), &terrain());
     assert_same(row(16), &mission());
+    assert_same(row(17), &picture());
 
     // A new table needs a record here too.
     let existing: BTreeSet<_> = results
