@@ -1319,12 +1319,13 @@ test("a picture of the planet comes with the sign-in screen", async () => {
   api.me = signedOut;
   await drawMap();
   await page.setViewportSize(WIDE);
-  await page.route("**/map3d_bg.wasm", (route) => route.abort(), { times: 2 });
+  await page.route("**/map3d_bg.wasm", (route) => route.abort());
   await page.goto(address);
   // It stays where the planet cannot be drawn.
   await page.waitForFunction(() => document.querySelector(".backdrop img")?.naturalWidth);
   assert.equal(await page.locator(".backdrop.flat").count(), 0);
 
+  await page.unroute("**/map3d_bg.wasm");
   await page.reload();
   await backdrop();
   assert.equal(await lastPicture(), null, "it takes room, although it comes with the app");
