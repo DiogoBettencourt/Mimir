@@ -59,7 +59,7 @@ The most important come first.
 - Any player except the one who reported it can confirm a result, also someone who did not play. Nobody has to answer: until then the report waits, and changes nothing.
 - If a report is wrong, any player corrects or removes it. A correction is the word of the player who made it, so someone else has to confirm it. A confirmation can be taken back, which gives the planet back to who held it, unless a later game changed that again.
 - Battles can be reported at any time and in any number. The app does not say whose turn it is.
-- Two players can plan their next game: a planet and two kill teams, without a date. It leads the campaign's overview, and two fleets fight over the planet until the plan changes, is called off, or these two players report a game.
+- Two players can plan their next game: a planet and two kill teams, without a date. It leads the start of the campaign, and two fleets fight over the planet until the plan changes, is called off, or these two players report a game.
 
 ### Teams
 
@@ -141,7 +141,7 @@ The [rules](../galaxy/README.md#rules) are a first version to play with.
 
 ### Look and feel
 
-- An atlas in near-black and off-white, with the galaxy next to every page. On a phone, it is over the pages about places and games. [`web`](../web/README.md#rules-for-this-crate) has its rules. Sound that can be muted is an idea for later.
+- An atlas in near-black and off-white, with the galaxy next to every page. On a phone, a campaign opens on it, and it is over the pages about places and games. [`web`](../web/README.md#rules-for-this-crate) has its rules. Sound that can be muted is an idea for later.
 - Readable and usable on a phone first.
 
 ## To be decided
@@ -163,7 +163,7 @@ The records and rules are listed in [`shared`](../shared/README.md), which will 
 
 ## Screens
 
-Sign-in, galaxy map, system view, planet page, codex, chronicle, team, operative, stats and rules, battle report, terrain, missions with their board, and campaign settings. A secret pool is [to be decided](#to-be-decided).
+Sign-in, galaxy map with what comes next, system view, planet page, codex, chronicle, team, operative, stats and rules, battle report, terrain, missions with their board, galaxy settings, and campaign settings. A secret pool is [to be decided](#to-be-decided).
 
 ## 3D map
 

@@ -453,7 +453,7 @@ test("everyone sees who holds how much, and where a player is", async () => {
   serveCampaign();
   await page.goto(`${address}/campaigns/war`);
   const held = page.locator(".holders");
-  assert.equal(await held.locator(".power i").count(), 1);
+  await held.locator(".power i").waitFor();
   const bram = held.getByRole("button", { name: /^Bram/ });
   assert.equal(await bram.getAttribute("aria-expanded"), "false");
   await bram.tap();
@@ -1580,10 +1580,8 @@ test("the page of a relic shows who held it", async () => {
 test("whoever holds a planet changes what it is like", async () => {
   serveCampaign();
   await page.goto(`${address}/campaigns/war`);
-  await section("Galaxy").tap();
-  await heading("Galaxy", 1).waitFor();
   await stars();
-  await inspect("galaxy");
+  await page.locator(".space").getByRole("link", { name: "Search" }).tap();
   await page.locator(".read .row", { hasText: "Everyone starts here" }).tap();
   await heading("Firstlight", 1).waitFor();
   await page.getByRole("button", { name: "See its planets" }).tap();
@@ -1624,11 +1622,12 @@ test("whoever holds more than half of the planets changes the system", async () 
   await heading("Lanternfall", 1).waitFor();
   assert.equal(entries.length, 4);
   // The player can take that back, and nobody takes a game back here.
-  await section("Galaxy").tap();
+  await choose(/^Galaxy settings/);
   await page.getByRole("button", { name: "Take back your last change to a system" }).tap();
+  await page.waitForFunction(() => !document.querySelector("article").textContent.includes("Take back"));
+  await page.goto(`${address}${GALAXY}/search`);
   await page.getByRole("link", { name: "Firstlight 3 of 5 planets held" }).waitFor();
   assert.equal(entries.length, 3);
-  assert.equal(await page.getByRole("button", { name: /^Take back/ }).count(), 0);
   assert.deepEqual(problems, []);
 });
 
@@ -1668,7 +1667,6 @@ test("the names of planets go away on every way back to the stars", async () => 
   };
   const enter = async () => {
     await page.goto(`${address}${GALAXY}/search`);
-    await stars();
     await page.locator(".read .row", { hasText: "Everyone starts here" }).click();
     await page.getByRole("button", { name: "See its planets" }).click();
     await page.locator(".sky.ready:not(.galaxy)").waitFor();
