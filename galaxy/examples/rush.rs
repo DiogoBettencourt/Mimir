@@ -88,7 +88,7 @@ impl Ride<'_> {
         let place = self.voyage.screen.size * 0.43;
         for factor in [0.787, 1.27] {
             for _ in 0..42 {
-                self.voyage.zoom(factor, place);
+                self.voyage.glide(factor, place);
                 for _ in 0..3 {
                     self.frame();
                 }

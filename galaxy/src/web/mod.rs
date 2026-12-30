@@ -845,7 +845,7 @@ impl App {
             let speed = if event.ctrl_key() { 1.6 } else { 0.24 };
             let place = Vec2::new(event.offset_x() as f32, event.offset_y() as f32);
             app.voyage
-                .zoom((lines.clamp(-4.0, 4.0) * speed).exp(), place);
+                .glide((lines.clamp(-4.0, 4.0) * speed).exp(), place);
         })?;
 
         // Android takes the graphics chip away from pages in the background when memory is low.
