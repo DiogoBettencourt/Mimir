@@ -130,6 +130,15 @@ impl Map {
         true
     }
 
+    /// Starts at a planet, for a page about it that has no system to come from.
+    pub fn start_at(&mut self, index: usize) -> bool {
+        let changed = self.select(Some(index));
+        if let Some(flight) = self.flight.take() {
+            self.arrive(flight.to);
+        }
+        changed
+    }
+
     /// Sets which planets are fought over. The next game is on the first of them.
     pub fn set_wars(&mut self, wars: Vec<War>) {
         self.wars = wars;

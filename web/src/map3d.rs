@@ -40,6 +40,8 @@ extern "C" {
     pub fn set_wars(this: &Map3d, wars: &JsValue) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch, js_name = selectPlanet)]
     pub fn select_planet(this: &Map3d, index: Option<usize>) -> Result<(), JsValue>;
+    #[wasm_bindgen(method, catch, js_name = startAt)]
+    pub fn start_at(this: &Map3d, index: usize) -> Result<(), JsValue>;
 }
 
 /// A field of an object from JavaScript, or `undefined`.

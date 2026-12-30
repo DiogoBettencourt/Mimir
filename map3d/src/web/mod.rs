@@ -230,6 +230,14 @@ pub fn select_planet(index: Option<usize>) {
     });
 }
 
+/// Shows a planet by its place in the list, without a flight to it.
+#[wasm_bindgen(js_name = startAt)]
+pub fn start_at(index: usize) {
+    with_app(|app| {
+        app.select(|map| map.start_at(index));
+    });
+}
+
 /// Runs something on the app, and tells the page what came of it.
 fn with_app(change: impl FnOnce(&mut App)) {
     let messages = APP.with_borrow_mut(|app| {
