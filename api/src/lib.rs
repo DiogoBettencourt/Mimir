@@ -10,6 +10,7 @@ mod cookie;
 mod debug;
 mod discord;
 mod error;
+mod faction;
 mod galaxy;
 mod game;
 mod invite;
@@ -157,6 +158,9 @@ async fn for_member(
         (Method::Delete, ["battles", id, "confirmation"]) => {
             game::unconfirm(database, member, id).await
         }
+        (Method::Post, ["factions"]) => faction::add(request, database, member).await,
+        (Method::Put, ["factions", id]) => faction::edit(request, database, member, id).await,
+        (Method::Delete, ["factions", id]) => faction::remove(database, member, id).await,
         (Method::Post, ["teams"]) => team::add(request, database, member).await,
         (Method::Put, ["teams", id]) => team::edit(request, database, member, id).await,
         (Method::Delete, ["teams", id]) => team::remove(database, member, id).await,

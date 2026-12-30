@@ -5,11 +5,11 @@ use gloo_net::http::{Request, Response};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use shared::{
-    ApiError, Battle, BattleReport, Campaign, CampaignDetails, CampaignEdit, ErrorCode, GamePlan,
-    JoinRequest, Joined, LibraryChange, LoreEdit, LoreEntry, LoreSummary, Mission, MissionChoice,
-    MissionSummary, NewCampaign, NewInvite, NewSheet, OpenInvite, Operative, OperativeEdit,
-    Picture, PlayedMission, Sheet, SheetChoice, SheetDetails, SheetEdit, SheetSummary, Team,
-    TeamEdit, Terrain, User, VersionSummary,
+    ApiError, Battle, BattleReport, Campaign, CampaignDetails, CampaignEdit, ErrorCode, Faction,
+    FactionEdit, GamePlan, JoinRequest, Joined, LibraryChange, LoreEdit, LoreEntry, LoreSummary,
+    Mission, MissionChoice, MissionSummary, NewCampaign, NewInvite, NewSheet, OpenInvite,
+    Operative, OperativeEdit, Picture, PlayedMission, Sheet, SheetChoice, SheetDetails, SheetEdit,
+    SheetSummary, Team, TeamEdit, Terrain, User, VersionSummary,
 };
 
 /// Why a request has no result.
@@ -155,6 +155,21 @@ pub async fn confirm_battle(campaign: &str, seen: &Battle) -> Result<(), Problem
 
 pub async fn unconfirm_battle(campaign: &str, id: &str) -> Result<(), Problem> {
     let address = format!("{}/confirmation", battle(campaign, id));
+    send(Request::delete(&address).build()).await.map(|_| ())
+}
+
+pub async fn add_faction(campaign: &str, faction: &FactionEdit) -> Result<Faction, Problem> {
+    let address = format!("/api/campaigns/{campaign}/factions");
+    read(Request::post(&address).json(faction)).await
+}
+
+pub async fn edit_faction(campaign: &str, id: &str, faction: &FactionEdit) -> Result<(), Problem> {
+    let address = format!("/api/campaigns/{campaign}/factions/{id}");
+    send(Request::put(&address).json(faction)).await.map(|_| ())
+}
+
+pub async fn remove_faction(campaign: &str, id: &str) -> Result<(), Problem> {
+    let address = format!("/api/campaigns/{campaign}/factions/{id}");
     send(Request::delete(&address).build()).await.map(|_| ())
 }
 

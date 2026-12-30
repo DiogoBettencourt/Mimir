@@ -22,7 +22,7 @@ Database access, network calls, interface code and rendering belong in the other
 | Change | Player, time, what changed, the record before and after |
 | Session, Invite | Hash of the secret, user, expiry |
 | Campaign | Name, template |
-| Faction | Name, colour. A new campaign gets the four in [`faction.rs`](src/faction.rs), all of them original |
+| Faction | Name, colour, sign. A new campaign gets the four in [`faction.rs`](src/faction.rs), all of them original |
 | Team | Name, faction, the player who leads it, what it is on the tabletop, KTDash link, story, the sheet that it uses |
 | Operative | Team, name, nickname, role, story, its entry in the sheet of the team. The rest of the history follows from the battles |
 | Sheet, SheetVersion | The player who filled it in, name, revision, and its content: operatives with their stats and weapons, and the rules of the team, its operatives and its weapons |
@@ -46,6 +46,7 @@ Pool entries and rewards such as Renown are [to be decided](../docs/spec.md#to-b
 - The chronicle of a player is made only from what that player may see. No count, number or gap tells of a hidden entry.
 - What operatives did follows from the confirmed battles, so taking a confirmation back takes that back too. Who fell in one is not added to other battles. An operative whom a battle names cannot be removed.
 - Two players have at most one next game, which only they plan. Anyone can call it off, and reporting a game of these two ends it.
+- Any player can add, change and remove factions. One stays while a kill team fights for it, a story links to it or it held a relic, and a campaign keeps at least one. A private story does not stop a player who may not see it.
 - A kill team fights for one faction, and a player of the campaign leads it. Only addresses in KTDash are accepted for its roster.
 - A sheet has the stats and rules of a kind of kill team. Everything in it except the names can stay empty. Mimir only keeps what players write there, and applies none of it.
 - Everyone who may see a sheet can use and copy it, but only the player who filled it in changes it.

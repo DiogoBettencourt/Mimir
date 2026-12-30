@@ -60,6 +60,9 @@ Any player can do this with the codes that lead into no campaign, also with thos
 | `GET /api/campaigns/<id>/battles/<battle>/mission` | The mission that the battle was played with and the terrain on its board, both as they were then. The campaign only has its name |
 | `PUT /api/campaigns/<id>/battles/<battle>/confirmation` | Nothing. Confirms the result, which then counts in the galaxy. Takes the battle as the player saw it, and refuses if it was corrected since |
 | `DELETE /api/campaigns/<id>/battles/<battle>/confirmation` | Nothing. Takes the confirmation back, and what the game changed in the galaxy with it. Gives the error `conflict` if something later needs the game |
+| `POST /api/campaigns/<id>/factions` | The new faction. Takes `{"name":"…","colour":"#c9a0ff","sign":"eye"}`. The signs are `flame`, `lantern`, `cog`, `thorns`, `moon`, `sword`, `eye` and `tower`. Refuses a colour that is too dark to see in the app |
+| `PUT /api/campaigns/<id>/factions/<faction>` | Nothing. Changes a faction, with the same fields |
+| `DELETE /api/campaigns/<id>/factions/<faction>` | Nothing. Removes a faction. Gives the error `conflict` if a kill team fights for it, a story that the player may see names it, or it is the last one |
 | `POST /api/campaigns/<id>/teams` | The new kill team. Takes `{"name":"…","faction_id":"…","owner_id":"…","kind":"…","ktdash":"…","story":"…","ships":"…"}`. The last four can be left out. The ships are `cathedral`, `renegade`, `scrap`, `living`, `sail`, `tomb` or `pods` |
 | `PUT /api/campaigns/<id>/teams/<team>` | Nothing. Changes a kill team, with the same fields |
 | `DELETE /api/campaigns/<id>/teams/<team>` | Nothing. Removes a kill team that has no operatives and no games |

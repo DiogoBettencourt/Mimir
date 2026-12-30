@@ -3,7 +3,7 @@
 use crate::api;
 use crate::campaign::Open;
 use crate::chronicle::Happened;
-use crate::components::{A, Emblem, Load, Menu, Missing, Remove, Sending, count};
+use crate::components::{A, Emblem, Load, Menu, Missing, Remove, Sending, count, emblem_of};
 use crate::galaxy;
 use crate::games;
 use crate::sheets;
@@ -14,12 +14,12 @@ use leptos::prelude::*;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use shared::{
     Battle, Deeds, LONGEST_LINE, LONGEST_STORY, LinkKind, Operative as Person, OperativeEdit,
-    RuleKind, SheetContent, SheetDetails, SheetSummary, Ships, TeamEdit, User,
+    RuleKind, SheetContent, SheetDetails, SheetSummary, Ships, Sign, TeamEdit, User,
 };
 
 /// Who leads a team and for whom it fights, such as `Lamp keepers, led by Bram for Lantern Host`.
 fn about(open: Open, team: &shared::Team) -> String {
-    let faction = open.faction(&team.faction_id).map(|(_, one)| one.name);
+    let faction = open.faction(&team.faction_id).map(|one| one.name);
     let led = format!(
         "ed by {} for {}",
         open.player(&team.owner_id),
@@ -32,9 +32,8 @@ fn about(open: Open, team: &shared::Team) -> String {
 }
 
 /// The emblem of the faction that a team fights for.
-fn emblem(open: Open, team: &shared::Team) -> Option<(usize, String)> {
-    let (index, faction) = open.faction(&team.faction_id)?;
-    Some((index, faction.colour))
+fn emblem(open: Open, team: &shared::Team) -> Option<(Sign, String)> {
+    open.faction(&team.faction_id).map(emblem_of)
 }
 
 /// The kill teams that `which` picks, one in each row.
@@ -198,7 +197,7 @@ fn About(part: Part) -> impl IntoView {
             false => format!("{}, l{led}", team.kind),
         };
         let faction = open.address(&format!("/factions/{}", team.faction_id));
-        let faction_name = open.faction(&team.faction_id).map(|(_, one)| one.name);
+        let faction_name = open.faction(&team.faction_id).map(|one| one.name);
         let address = open.address(&format!("/teams/{}", team.id));
         let edit = open.address(&format!("/edit-team?team={}", team.id));
         let choose = StoredValue::new(choose_address(open, &team.id));

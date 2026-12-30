@@ -3,7 +3,7 @@
 use crate::api;
 use crate::campaign::Open;
 use crate::chronicle::{self, Place};
-use crate::components::{A, Emblem, Load, Missing, Remove, Sending};
+use crate::components::{A, Emblem, Load, Missing, Remove, Sending, emblem_of};
 use crate::galaxy;
 use crate::games;
 use crate::pictures::{self, Pictures, Shown};
@@ -13,7 +13,7 @@ use leptos::prelude::*;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use shared::{
     ErrorCode, Holding, LONGEST_LORE, LONGEST_TITLE, LinkKind, LoreEdit, LoreEntry, LoreKind,
-    LoreLink, LoreSummary, MOST_HOLDINGS, MOST_LINKS, User, Visibility,
+    LoreLink, LoreSummary, MOST_HOLDINGS, MOST_LINKS, Sign, User, Visibility,
 };
 
 /// What a link leads to, as far as it is still there.
@@ -22,18 +22,15 @@ struct Target {
     /// What it is, for the player to read.
     kind: &'static str,
     address: String,
-    emblem: Option<(usize, String)>,
+    emblem: Option<(Sign, String)>,
 }
 
 fn target(open: Open, link: &LoreLink) -> Option<Target> {
     let id = &link.id;
-    let colour = |faction: &str| {
-        open.faction(faction)
-            .map(|(index, one)| (index, one.colour))
-    };
+    let colour = |faction: &str| open.faction(faction).map(emblem_of);
     let (name, kind, page, emblem) = match link.kind {
         LinkKind::Faction => {
-            let (_, faction) = open.faction(id)?;
+            let faction = open.faction(id)?;
             (faction.name, "Faction", "factions", colour(id))
         }
         LinkKind::Team => {
@@ -639,8 +636,8 @@ fn choices(open: Open, kinds: &[LinkKind], which: impl Fn(&LoreLink) -> bool) ->
         .map(|&kind| {
             let ids: Vec<String> = match kind {
                 LinkKind::Faction => open
-                    .details
-                    .with(|details| details.factions.iter().map(|one| one.id.clone()).collect()),
+                    .factions
+                    .with(|factions| factions.iter().map(|one| one.id.clone()).collect()),
                 LinkKind::Team => open
                     .teams
                     .with(|teams| teams.iter().map(|one| one.id.clone()).collect()),

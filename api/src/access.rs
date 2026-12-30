@@ -5,7 +5,7 @@
 
 use crate::change::{self, Row};
 use crate::error::{self, Result};
-use shared::{ChangeKind, LoreEntry, LoreLink, LoreSummary, User, search_words};
+use shared::{ChangeKind, LinkKind, LoreEntry, LoreLink, LoreSummary, User, search_words};
 use worker::wasm_bindgen::JsValue;
 use worker::{D1Database, D1PreparedStatement};
 
@@ -143,6 +143,41 @@ impl Member {
             .first(Some("id"))
             .await?;
         Ok(found.is_some())
+    }
+
+    /// The title of an entry that the player may see and that links to something, or that says it
+    /// held a relic.
+    pub async fn lore_about(
+        &self,
+        database: &D1Database,
+        kind: LinkKind,
+        id: &str,
+    ) -> Result<Option<String>> {
+        let link = LoreLink {
+            kind,
+            id: id.to_owned(),
+        };
+        let names = |list: &str| {
+            format!(
+                "EXISTS (SELECT 1 FROM json_each(lore_entries.{list}) AS one
+                     WHERE one.value ->> 'kind' = ?3 ->> 'kind'
+                         AND one.value ->> 'id' = ?3 ->> 'id')"
+            )
+        };
+        let sql = format!(
+            "SELECT title FROM lore_entries WHERE {VISIBLE_LORE} AND ({} OR {})
+             ORDER BY updated_at DESC, id LIMIT 1",
+            names("links"),
+            names("holders"),
+        );
+        let link = serde_json::to_string(&link).map_err(worker::Error::from)?;
+        let values = [
+            (&self.campaign_id).into(),
+            (&self.user_id).into(),
+            link.into(),
+        ];
+        let statement = database.prepare(sql).bind(&values)?;
+        Ok(statement.first(Some("title")).await?)
     }
 
     /// Those of the links that lead to something that the player may see.

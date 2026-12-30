@@ -87,6 +87,7 @@ fn faction() -> Faction {
         campaign_id: "campaign".into(),
         name: "Lantern Guard".into(),
         colour: "#ffb040".into(),
+        sign: Sign::Moon,
     }
 }
 

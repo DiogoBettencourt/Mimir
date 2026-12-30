@@ -28,7 +28,7 @@ use campaign::{Campaign, Settings};
 use campaigns::{Create, Join};
 use chronicle::{Chronicle, Games, Stories, ToStories};
 use components::{A, Load, Screen};
-use factions::Faction;
+use factions::{EditFaction, Faction};
 use front::Campaigns;
 use game::Plan;
 use games::{Game, Record};
@@ -107,6 +107,7 @@ fn enter(user: Option<User>) -> impl IntoView {
                 <Route path=path!("galaxy/:place") view=galaxy::Spot />
                 <Route path=path!("galaxy/:place/build") view=galaxy::Build />
                 <Route path=path!("factions/:faction") view=Faction />
+                <Route path=path!("edit-faction") view=EditFaction />
                 <Route path=path!("chronicle") view=Chronicle />
                 <Route path=path!("chronicle/games") view=Games />
                 <Route path=path!("chronicle/stories") view=Stories />
