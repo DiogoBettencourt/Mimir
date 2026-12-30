@@ -1,0 +1,14 @@
+/* The bar with the sample players. It is not a part of the app. */
+#prototype { position: relative; z-index: 9; display: flex; align-items: center; gap: 0 14px; padding: 0 12px; background: #f3eee6; color: #151210; font-size: 14px; white-space: nowrap; }
+#prototype a, #prototype button, #prototype select { display: flex; align-items: center; width: auto; min-height: 44px; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
+#prototype a, #prototype button { text-decoration: underline; }
+#prototype select { min-width: 0; font-weight: 600; text-overflow: ellipsis; }
+#prototype label { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; color: inherit; font-size: inherit; }
+#prototype [hidden] { display: none; }
+@media (max-width: 760px) {
+  #prototype b { display: none; }
+  #prototype button { margin-left: auto; }
+}
+@media (min-width: 761px) { #prototype { position: fixed; right: 16px; bottom: 16px; } }
+/* The board needs the corner for its own buttons, and the replay takes the whole screen. */
+body:has(.builder) #prototype, body:has(.film) #prototype { display: none; }
