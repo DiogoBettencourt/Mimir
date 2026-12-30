@@ -706,7 +706,7 @@ test("a player adds a faction, changes it and removes it", async () => {
   // It starts with a sign that no other faction has.
   assert.ok(await page.getByRole("radio", { name: "Moon" }).isChecked());
   await page.getByLabel("Name").fill("Pale Choir");
-  await page.getByText("Eye", { exact: true }).tap();
+  await page.getByRole("radio", { name: "Eye" }).tap();
   await page.getByLabel("Colour").fill("#201010");
   await inspect("add-faction");
   const sent = [];

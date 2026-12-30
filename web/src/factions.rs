@@ -175,7 +175,7 @@ pub fn EditFaction() -> impl IntoView {
     let signs = Sign::ALL.map(|one| {
         view! {
             <label>
-                <input type="radio" name="sign" class="unseen" prop:checked=move || sign.get() == one on:change=move |_| sign.set(one) />
+                <input type="radio" name="sign" prop:checked=move || sign.get() == one on:change=move |_| sign.set(one) />
                 {move || view! { <Emblem of=Some((one, colour.get())) /> }}
                 {one.label()}
             </label>
