@@ -68,10 +68,11 @@ pub async fn details(database: &D1Database, member: &Member) -> Result<Response>
 pub async fn create(request: &mut Request, database: &D1Database, user: &User) -> Result<Response> {
     let new: NewCampaign = request.json().await.map_err(|_| unreadable())?;
     let name = checked_name(&new.name)?;
+    let now = now();
     let war = War {
         id: secret::random()?,
         name: name.clone(),
-        created_at: now(),
+        created_at: now,
     };
     let campaign = Campaign {
         id: secret::random()?,
@@ -79,7 +80,7 @@ pub async fn create(request: &mut Request, database: &D1Database, user: &User) -
         name,
         template: Template::Conquest,
         description: checked_description(&new.description)?,
-        created_at: war.created_at,
+        created_at: now,
     };
     let factions = starter_factions(&campaign.id, secret::random)?;
     // One statement for each table, because the database limits how many a request can use. The
@@ -88,11 +89,7 @@ pub async fn create(request: &mut Request, database: &D1Database, user: &User) -
         insert(database, "wars", "id, name, created_at", &[&war])?,
         database
             .prepare("INSERT INTO war_players (war_id, user_id, joined_at) VALUES (?, ?, ?)")
-            .bind(&[
-                (&war.id).into(),
-                (&user.id).into(),
-                (war.created_at as f64).into(),
-            ])?,
+            .bind(&[(&war.id).into(), (&user.id).into(), (now as f64).into()])?,
         insert(
             database,
             "campaigns",
@@ -104,7 +101,7 @@ pub async fn create(request: &mut Request, database: &D1Database, user: &User) -
             .bind(&[
                 (&campaign.id).into(),
                 (&user.id).into(),
-                (campaign.created_at as f64).into(),
+                (now as f64).into(),
             ])?,
         insert(
             database,
