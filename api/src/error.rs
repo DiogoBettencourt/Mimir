@@ -57,6 +57,14 @@ pub fn forbidden() -> Error {
     })
 }
 
+/// For taking part in a campaign that the player only looks at.
+pub fn not_joined() -> Error {
+    Error::Expected(ApiError {
+        code: ErrorCode::Forbidden,
+        message: "Join the campaign first to take part in it.".to_owned(),
+    })
+}
+
 impl From<worker::Error> for Error {
     fn from(error: worker::Error) -> Self {
         Self::Fault(error)

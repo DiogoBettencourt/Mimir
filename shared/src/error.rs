@@ -19,7 +19,7 @@ pub enum ErrorCode {
     Conflict,
     /// The player is not signed in, or no longer.
     SignedOut,
-    /// The request did not come from the app itself.
+    /// The request did not come from the app itself, or the player has to join the campaign first.
     Forbidden,
     /// A fault in the server. Its cause is only in the server's log.
     Internal,

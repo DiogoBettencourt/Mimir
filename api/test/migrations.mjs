@@ -177,3 +177,31 @@ test("factions, teams and operatives of a campaign become those of its War", () 
   // A kill team of another War cannot fight here.
   assert.throws(() => database.exec("UPDATE next_games SET team_b_id = 'snow'"), /FOREIGN KEY/);
 });
+
+test("a code for a campaign leads into its War, and only players of a War join its campaigns", () => {
+  const database = new DatabaseSync(":memory:");
+  const files = readdirSync(MIGRATIONS).sort();
+  const last = files.findIndex((file) => file.startsWith("0025"));
+  const apply = (names) => names.forEach((file) => database.exec(readFileSync(new URL(file, MIGRATIONS), "utf8")));
+  apply(files.slice(0, last));
+  database.exec(`
+    INSERT INTO users VALUES ('ansel', '1', 'Ansel', 1), ('bram', '2', 'Bram', 1);
+    INSERT INTO wars VALUES ('fire', 'Fire', 1);
+    INSERT INTO war_players VALUES ('fire', 'ansel', 1);
+    INSERT INTO campaigns (id, war_id, name, template, created_at) VALUES ('ember', 'fire', 'Ember', 'conquest', 1);
+    INSERT INTO memberships VALUES ('ember', 'ansel', 1);
+    INSERT INTO invites (id, code_hash, hint, created_by_id, created_at, expires_at, used_by_id, used_at, campaign_id) VALUES
+      ('open', 'a', 'AAAA', 'ansel', 1, 9, NULL, NULL, 'ember'), ('used', 'b', 'BBBB', 'ansel', 1, 9, 'ansel', 2, 'ember'),
+      ('plain', 'c', 'CCCC', 'ansel', 1, 9, NULL, NULL, NULL);
+  `);
+  const all = (sql) => database.prepare(sql).all().map((row) => ({ ...row }));
+  const before = all("SELECT * FROM invites ORDER BY id");
+  apply([files[last]]);
+  const wars = { open: "fire", used: "fire", plain: null };
+  assert.deepEqual(all("SELECT * FROM invites ORDER BY id"), before.map(({ campaign_id, ...rest }) => ({ ...rest, war_id: wars[rest.id] })));
+  assert.deepEqual(all("PRAGMA foreign_key_check"), []);
+  const join = "INSERT INTO memberships VALUES ('ember', 'bram', 2)";
+  assert.throws(() => database.exec(join), /only players of a War/);
+  database.exec("INSERT INTO war_players VALUES ('fire', 'bram', 2)");
+  database.exec(join);
+});

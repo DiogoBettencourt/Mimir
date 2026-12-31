@@ -97,7 +97,7 @@ for (const [size, viewport] of [["phone", PHONE], ["wide", WIDE]]) {
         assert.ok(link.startsWith(BASE), `${path} leads out of the prototype, to ${link}`);
         if (link.includes("view.html") || known.has(link)) continue;
         // Two of each kind of page are enough, such as two teams.
-        const kind = link.replace(/=[^&]*/g, "=").replace(/\/(campaigns|galaxy|factions|games|teams|operatives|stories|sheets|missions)\/(?!search|replay|settings|new|edit)[^/?]+/g, "/$1/:id");
+        const kind = link.replace(/=[^&]*/g, "=").replace(/\/(campaigns|galaxy|factions|games|teams|operatives|stories|sheets|missions|wars)\/(?!search|replay|settings|new|edit)[^/?]+/g, "/$1/:id");
         const before = kinds.get(kind) ?? 0;
         if (before === 2) continue;
         kinds.set(kind, before + 1);
@@ -126,7 +126,9 @@ test("the sample data can be used, by each player", async () => {
   const { context, problems } = await open(PHONE);
   const page = await context.newPage();
   await page.goto(origin + BASE);
-  await page.getByRole("link", { name: "Sample campaign" }).first().click();
+  await page.getByRole("link", { name: "Open Sample War", exact: true }).click();
+  await page.waitForURL(`**${BASE}wars/war-war`);
+  await page.getByRole("link", { name: /^Sample campaign/ }).click();
   await page.waitForURL(`**${BASE}campaigns/war`);
   await page.getByRole("navigation").getByRole("link", { name: "Chronicle", exact: true }).click();
   await page.waitForURL(`**${BASE}campaigns/war/chronicle`);
@@ -162,14 +164,20 @@ test("the sample data can be used, by each player", async () => {
   await page.getByText("Signed in as Sample friend A").waitFor();
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.getByRole("button", { name: "Continue with Discord" }).click();
-  await page.getByRole("link", { name: "Sample campaign" }).first().waitFor();
+  await page.getByRole("link", { name: "Open Sample War", exact: true }).waitFor();
   assert.equal(new URL(page.url()).pathname, BASE);
   await bar.getByRole("button").click();
-  await bar.getByRole("button").click();
-  await page.waitForURL(origin + BASE);
+  // It leads to the address that the page has already, so only loading tells that it is done.
+  await Promise.all([page.waitForEvent("load"), bar.getByRole("button").click()]);
+  assert.equal(page.url(), origin + BASE);
   await page.goto(`${origin}${BASE}campaigns/war/chronicle/stories`);
   await loaded(page);
   assert.equal(await page.getByText("A new sample").count(), 0);
+  // A campaign that only a friend is in so far.
+  await page.goto(`${origin}${BASE}wars/other-war`);
+  await page.getByRole("button", { name: "Join Sample campaign to join" }).click();
+  await page.waitForURL(`**${BASE}campaigns/other`);
+  await page.getByRole("link", { name: "Add a kill team" }).waitFor();
   assert.deepEqual(problems, []);
   await context.close();
 });

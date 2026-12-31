@@ -54,7 +54,7 @@ pub struct CampaignEdit {
     pub description: Option<String>,
 }
 
-/// A player as the others in the campaign see them.
+/// A player as the others in the War see them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Player {
     pub id: String,
@@ -66,7 +66,10 @@ pub struct Player {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CampaignDetails {
     pub campaign: Campaign,
+    /// Those who joined it. Only they take part.
     pub players: Vec<Player>,
+    /// Everyone who plays in the War, also those who only look at this campaign.
+    pub war_players: Vec<Player>,
     /// Those of the War, as are the teams and operatives. In the order in which they were made.
     pub factions: Vec<Faction>,
     /// The oldest first, and so are their operatives.
@@ -78,7 +81,7 @@ pub struct CampaignDetails {
     pub battles: Vec<Battle>,
 }
 
-/// Makes a user a player in a campaign. There are no roles.
+/// Makes a player of a War a player in one of its campaigns. There are no roles.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Membership {
     pub campaign_id: String,

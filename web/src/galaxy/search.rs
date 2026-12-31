@@ -505,17 +505,14 @@ pub fn Search() -> impl IntoView {
     };
     let can_go_on = move || news.with(|news| news.rests && !news.done && !news.failed);
 
-    let players = open.details.with(|details| {
-        let players = details.players.iter().map(|one| {
-            let name = if me.with_value(|me| *me == one.id) {
-                "You".to_owned()
-            } else {
-                open.player(&one.id)
-            };
-            view! { <option value=one.id.clone()>{name}</option> }
-        });
-        players.collect_view()
+    let players = open.holders().into_iter().map(|one| {
+        let name = match me.with_value(|me| *me == one.id) {
+            true => "You".to_owned(),
+            false => one.name,
+        };
+        view! { <option value=one.id>{name}</option> }
     });
+    let players = players.collect_view();
     let zones = galaxy.war.with(|war| {
         let zones = war.setting.zones.iter();
         let zones = zones

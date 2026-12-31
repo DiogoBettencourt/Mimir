@@ -107,7 +107,7 @@ pub fn Sheets() -> impl IntoView {
     let campaign = use_query_map().with_untracked(|query| query.get("campaign"));
     let (to, name) = match campaign {
         Some(id) => (format!("/campaigns/{id}"), "Campaign"),
-        None => ("/".to_owned(), "Campaigns"),
+        None => ("/".to_owned(), "Wars"),
     };
     view! {
         <Screen title="Stats and rules" back=(to, name.to_owned())>
@@ -403,7 +403,7 @@ pub fn Sheet() -> impl IntoView {
             </li>
         }).collect();
         match rows.is_empty() {
-            true => view! { <p class="hint">"No team in your campaigns uses it yet. Open the page of your team in a campaign to choose it there."</p> }.into_any(),
+            true => view! { <p class="hint">"No team in your Wars uses it yet. Open the page of your team in a campaign to choose it there."</p> }.into_any(),
             false => view! { <ul>{rows}</ul> }.into_any(),
         }
     };

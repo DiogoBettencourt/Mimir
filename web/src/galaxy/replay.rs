@@ -225,7 +225,7 @@ fn Opening() -> impl IntoView {
 fn Ending() -> impl IntoView {
     let open = expect_context::<Open>();
     let title = move || {
-        let players = open.details.with(|details| details.players.clone());
+        let players = open.holders();
         open.galaxy.war.with(|war| {
             let moment = Moment::after(&war.games);
             let held = players.iter().map(|one| moment.held(&one.id).0);
@@ -396,7 +396,7 @@ fn Power() -> impl IntoView {
     let open = expect_context::<Open>();
     let Galaxy { war, step, .. } = open.galaxy;
     let held = Memo::new(move |_| {
-        let players = open.details.with(|details| details.players.clone());
+        let players = open.holders();
         war.with(|war| {
             let moment = Moment::after(&war.games[..step.get().min(war.games.len())]);
             let held = players.iter().map(|one| moment.held(&one.id).0);
@@ -411,12 +411,7 @@ fn Power() -> impl IntoView {
     };
     let planets =
         move |index: usize| held.with(|held| held.get(index).copied().unwrap_or_default());
-    let players = move || {
-        open.details
-            .with(|details| details.players.clone())
-            .into_iter()
-            .enumerate()
-    };
+    let players = move || open.holders().into_iter().enumerate();
     let parts = move || {
         let parts = players().map(|(index, player)| {
             let colour = colour(open, &player.id);

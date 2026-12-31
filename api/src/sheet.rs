@@ -103,11 +103,16 @@ async fn details(database: &D1Database, user: &User, id: &str) -> Result<Respons
                          teams.id AS team_id, teams.name AS team_name
                      FROM teams JOIN campaigns ON campaigns.id = (
                          SELECT latest.id FROM campaigns AS latest
-                         JOIN memberships ON memberships.campaign_id = latest.id
-                         WHERE latest.war_id = teams.war_id AND memberships.user_id = ?2
-                         ORDER BY latest.created_at DESC, latest.id LIMIT 1
+                         LEFT JOIN memberships ON memberships.campaign_id = latest.id
+                             AND memberships.user_id = ?2
+                         WHERE latest.war_id = teams.war_id
+                         ORDER BY memberships.user_id IS NULL, latest.created_at DESC, latest.id
+                         LIMIT 1
                      )
-                     WHERE teams.sheet_id = ?1
+                     WHERE teams.sheet_id = ?1 AND EXISTS (
+                         SELECT 1 FROM war_players
+                         WHERE war_players.war_id = teams.war_id AND war_players.user_id = ?2
+                     )
                      ORDER BY campaigns.created_at DESC, teams.created_at, teams.id",
                 )
                 .bind(&[(&sheet.id).into(), (&user.id).into()])?,

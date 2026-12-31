@@ -4,7 +4,6 @@ mod account;
 mod api;
 mod board;
 mod campaign;
-mod campaigns;
 mod chronicle;
 mod components;
 mod factions;
@@ -16,33 +15,32 @@ mod map3d;
 mod missions;
 mod page;
 mod pictures;
-mod players;
 mod sheet_form;
 mod sheets;
 mod stories;
 mod teams;
 mod terrain;
+mod wars;
 
 use account::{Account, SignIn};
 use campaign::{Campaign, Settings};
-use campaigns::{Create, Join};
 use chronicle::{Chronicle, Games, Stories, ToStories};
 use components::{A, Load, Screen};
 use factions::{EditFaction, Faction};
-use front::Campaigns;
+use front::Wars;
 use game::Plan;
 use games::{Game, Record};
 use leptos::prelude::*;
 use leptos_router::components::{ParentRoute, Redirect, Route, Router, Routes};
 use leptos_router::path;
 use missions::{EditBoard, EditMission, Mission, Missions, NewMission, PlayedMission};
-use players::Players;
 use shared::User;
 use sheet_form::{EditProfile, EditRule};
 use sheets::{AboutSheet, OneProfile, Sheet, Sheets, Versions};
 use stories::{Story, Write};
 use teams::{ChooseSheet, EditOperative, EditTeam, Operative, Team, TeamHistory, TeamRules, Teams};
 use terrain::{EditTerrain, Terrain};
+use wars::{Create, Join, ToWar, War};
 
 /// The folder that the app is in, such as `/mimir`, if it has no address of its own. Set when it is
 /// built, for the [prototype](../prototype/README.md).
@@ -79,9 +77,10 @@ fn enter(user: Option<User>) -> impl IntoView {
     provide_context(user);
     view! {
         <Routes fallback=NotFound>
-            <Route path=path!("/") view=Campaigns />
+            <Route path=path!("/") view=Wars />
             <Route path=path!("/new") view=Create />
             <Route path=path!("/join") view=Join />
+            <Route path=path!("/wars/:war") view=War />
             <Route path=path!("/account") view=Account />
             <Route path=path!("/sheets") view=Sheets />
             <Route path=path!("/terrain") view=Terrain />
@@ -126,7 +125,7 @@ fn enter(user: Option<User>) -> impl IntoView {
                 <Route path=path!("stories") view=ToStories />
                 <Route path=path!("stories/:story") view=Story />
                 <Route path=path!("write") view=Write />
-                <Route path=path!("players") view=Players />
+                <Route path=path!("players") view=ToWar />
                 <Route path=path!("settings") view=Settings />
             </ParentRoute>
             <Route path=path!("/sign-in") view=|| view! { <Redirect path="/" /> } />
@@ -140,7 +139,7 @@ fn NotFound() -> impl IntoView {
     view! {
         <Screen title="Not found">
             <p class="lead">"There is no screen at this address."</p>
-            <A href="/" attr:class="button main">"Go to your campaigns"</A>
+            <A href="/" attr:class="button main">"Go to your Wars"</A>
         </Screen>
     }
 }

@@ -2,7 +2,7 @@
 
 Types and rules used by [`web`](../web/README.md), [`map3d`](../map3d/README.md) and [`api`](../api/README.md).
 
-> **Status: started.** The API's error format, its health check, the reasons why signing in can fail, what the API gives about campaigns, lore and changes, and the records for users, sessions, invites, guesses at invites, memberships, Wars and their players, campaigns, factions, lore entries and their pictures, next games, battles, kill teams, operatives and their sheets, terrain and missions exist so far, without the fields that later milestones need. The rest describes what the crate will hold.
+> **Status: started.** The API's error format, its health check, the reasons why signing in can fail, what the API gives about Wars, campaigns, lore and changes, and the records for users, sessions, invites, guesses at invites, memberships, Wars and their players, campaigns, factions, lore entries and their pictures, next games, battles, kill teams, operatives and their sheets, terrain and missions exist so far, without the fields that later milestones need. The rest describes what the crate will hold.
 
 ## What belongs here
 

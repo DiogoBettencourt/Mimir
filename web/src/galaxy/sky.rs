@@ -424,7 +424,7 @@ pub fn Sky(shown: Memo<bool>) -> impl IntoView {
                 let systems = systems.map(|system| orrery::write(system, &war.system(system)));
                 systems.collect::<Vec<_>>()
             });
-            let players = open.details.with(|details| details.players.clone());
+            let players = open.holders();
             let colours: Vec<_> = players.iter().map(|one| colour(open, &one.id)).collect();
             let players: Vec<_> = players.into_iter().map(|one| one.id).collect();
             (systems.join(" "), colours.join(" "), players)

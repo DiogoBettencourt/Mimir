@@ -1,5 +1,5 @@
 //! The first page: a planet that is fought over behind the way in, and behind the player's
-//! campaigns, where it is the planet of the next game.
+//! Wars, where it is the planet of the next game.
 
 use crate::BASE;
 use crate::api::{self, Problem};
@@ -19,7 +19,7 @@ use leptos::ev::Custom;
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use shared::{Campaign, CampaignDetails, Planet, PlanetKind, Ships, User};
+use shared::{Campaign, CampaignDetails, Planet, PlanetKind, Ships, User, WarDetails};
 use wasm_bindgen::{JsCast, JsValue};
 
 /// A planet, and the colours and ships of the two sides that fight over it.
@@ -31,7 +31,7 @@ pub struct Contested {
     star: Option<[f32; 3]>,
 }
 
-/// The planet for whoever is not in a campaign yet. It belongs to nobody.
+/// The planet for whoever is not in a War yet. It belongs to nobody.
 pub fn unknown() -> Contested {
     let planet = Planet {
         name: String::new(),
@@ -202,11 +202,14 @@ pub fn Backdrop(
     }
 }
 
-/// What the page says about a campaign, and the planet behind it.
+/// What the page says about a War, from the campaign in it with the most to see, and the planet
+/// behind it.
 #[derive(Clone)]
 struct Front {
     id: String,
     name: String,
+    /// The ID of that campaign.
+    campaign: String,
     /// Such as `Next game, at Firstlight V in Firstlight`.
     about: Option<String>,
     title: String,
@@ -217,22 +220,30 @@ struct Front {
     order: u8,
 }
 
-/// The player's campaigns, those with a next game first. Without an answer about one of them, its
-/// name still leads there.
+/// The player's Wars, those with a next game first. Without an answer about a campaign, its War still
+/// has its name here.
 async fn fronts(me: String) -> Result<Vec<Front>, Problem> {
-    let campaigns = api::campaigns().await?;
-    let fronts = campaigns.into_iter().map(async |campaign| {
+    let wars = api::wars().await?;
+    let mut fronts = join_all(wars.into_iter().map(|war| lead(war, &me))).await;
+    fronts.sort_by_key(|front| front.as_ref().map(|front| front.order));
+    Ok(fronts.into_iter().flatten().collect())
+}
+
+/// What there is to say about a War. It has at least one campaign, the latest first.
+async fn lead(war: WarDetails, me: &str) -> Option<Front> {
+    let name = &war.war.name;
+    let fronts = war.campaigns.into_iter().map(async |one| {
+        let campaign = one.campaign;
         let known = futures::try_join!(
             api::campaign(campaign.id.clone()),
             galaxy::load(campaign.id.clone())
         );
         let known = known.ok();
         let known = known.map(|(details, entries)| (details, War::of(&campaign.id, &entries)));
-        front(campaign, known, &me)
+        front(name, campaign, known, me)
     });
-    let mut fronts = join_all(fronts).await;
-    fronts.sort_by_key(|front| front.order);
-    Ok(fronts)
+    let fronts = join_all(fronts).await;
+    fronts.into_iter().min_by_key(|front| front.order)
 }
 
 /// The light of a star, as it is in the galaxy.
@@ -242,11 +253,12 @@ fn light_of(system: Address) -> Option<[f32; 3]> {
     Some(kind::colour(kind.heat))
 }
 
-fn front(campaign: Campaign, known: Option<(CampaignDetails, War)>, me: &str) -> Front {
+fn front(name: &str, campaign: Campaign, known: Option<(CampaignDetails, War)>, me: &str) -> Front {
     let mut front = Front {
-        id: campaign.id,
-        title: campaign.name.clone(),
-        name: campaign.name,
+        id: campaign.war_id,
+        name: name.to_owned(),
+        campaign: campaign.id,
+        title: name.to_owned(),
         about: None,
         description: campaign.description,
         planet: unknown(),
@@ -303,10 +315,10 @@ fn front(campaign: Campaign, known: Option<(CampaignDetails, War)>, me: &str) ->
     front
 }
 
-/// The campaigns of the player, one of them large.
+/// The Wars of the player, one of them large.
 #[component]
-pub fn Campaigns() -> impl IntoView {
-    set_title("Campaigns");
+pub fn Wars() -> impl IntoView {
+    set_title("Wars");
     on_cleanup(take_over);
     let me = expect_context::<User>().id;
     let me = StoredValue::new(me);
@@ -314,14 +326,14 @@ pub fn Campaigns() -> impl IntoView {
         <div class="front">
             <header class="top">
                 <Menu name="Mimir">
-                    <A href="/new">"New campaign"</A>
+                    <A href="/new">"New War"</A>
                     <A href="/join">"Join with a code"</A>
                     <A href="/sheets">"Stats and rules"</A>
                     <A href="/missions">"Missions and terrain"</A>
                 </Menu>
                 <ToAccount />
             </header>
-            <Load what="your campaigns" from=move || fronts(me.get_value()) show=show page=true />
+            <Load what="your Wars" from=move || fronts(me.get_value()) show=show page=true />
         </div>
     }
 }
@@ -331,10 +343,10 @@ fn show(fronts: Vec<Front>) -> impl IntoView {
         return view! {
             <Backdrop planets=vec![unknown()] shown=0 />
             <main id="content" tabindex="-1">
-                <h1>"Campaigns"</h1>
-                <p class="lead">"You are not in a campaign yet. Start one for your group, or join a friend's with the code they sent you."</p>
+                <h1>"Wars"</h1>
+                <p class="lead">"You are not in a War yet. Start one for your group, or join a friend's with the code they sent you."</p>
                 <div class="doit">
-                    <A href="/new" attr:class="button main">"New campaign"</A>
+                    <A href="/new" attr:class="button main">"New War"</A>
                     <A href="/join" attr:class="button quiet">"Join with a code"</A>
                 </div>
             </main>
@@ -374,7 +386,8 @@ fn show(fronts: Vec<Front>) -> impl IntoView {
             <h1>{front.title}</h1>
             {is_new.then(|| view! { <p class="lead">{front.description}</p> })}
             <div class="doit">
-                <A href=format!("/campaigns/{}", front.id) attr:class="button main">{format!("Open {}", front.name)}</A>
+                <A href=format!("/wars/{}", front.id) attr:class="button main">{format!("Open {}", front.name)}</A>
+                <A href=format!("/campaigns/{}", front.campaign) attr:class="button quiet">"Go to the campaign"</A>
             </div>
             <ul class="others">{others}</ul>
         }

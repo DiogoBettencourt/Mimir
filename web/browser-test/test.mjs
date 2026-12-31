@@ -89,7 +89,7 @@ function leaveMapDark() {
 const drawMap = () => page.addInitScript(() => { window.mapIsDrawn = true; });
 
 beforeEach(async () => {
-  api = { me: signedIn, "GET campaigns": (response) => send(response, 200, []) };
+  api = { me: signedIn, "GET wars": (response) => send(response, 200, []) };
   problems = [];
   entries = [];
   page = await browser.newPage({ viewport: PHONE, hasTouch: true, reducedMotion: "reduce" });
@@ -129,6 +129,8 @@ async function inspect(name) {
   assert.deepEqual(small, [], `${name} has things that are too small to tap`);
 }
 
+const LONG_WAR = { id: "long", name: "Long war", created_at: 1_798_000_000 };
+const PLAYERS = [{ id: "user", name: "Ansel" }, { id: "other", name: "Bram" }];
 const CAMPAIGN = {
   id: "war", war_id: "long", name: "Ember war", template: "conquest", description: "For the gate.", created_at: 1_798_000_000,
 };
@@ -161,11 +163,20 @@ const fight = ({ id, place, player_a_id, team_a_id, player_b_id, team_b_id, outc
   sides: [{ player: player_a_id, team: team_a_id }, { player: player_b_id, team: team_b_id }],
 });
 
+/** Puts Wars into the stand-in, each with a campaign and those who joined it. */
+function serveWars(...wars) {
+  const all = wars.map(([war, campaign, joined]) => ({ war, players: PLAYERS, campaigns: [{ campaign, joined: joined.map(({ id }) => id) }] }));
+  api["GET wars"] = (response) => send(response, 200, all);
+  for (const one of all) {
+    api[`GET wars/${one.war.id}`] = (response) => send(response, 200, one);
+    api[`GET wars/${one.war.id}/invites`] ??= (response) => send(response, 200, []);
+  }
+}
+
 /** Puts a campaign into the stand-in, with two kill teams unless told otherwise. */
-function serveCampaign({ next_games = [], battles = [], teams = [TEAM, RIVALS], operatives = [], factions = FACTIONS } = {}) {
-  const players = [{ id: "user", name: "Ansel" }, { id: "other", name: "Bram" }];
-  const details = { campaign: CAMPAIGN, players, factions, teams, operatives, next_games, battles };
-  api["GET campaigns"] = (response) => send(response, 200, [CAMPAIGN]);
+function serveCampaign({ next_games = [], battles = [], teams = [TEAM, RIVALS], operatives = [], factions = FACTIONS, players = PLAYERS } = {}) {
+  const details = { campaign: CAMPAIGN, players, war_players: PLAYERS, factions, teams, operatives, next_games, battles };
+  serveWars([LONG_WAR, CAMPAIGN, players]);
   api["GET campaigns/war"] = (response) => send(response, 200, details);
   api["GET campaigns/war/lore"] ??= (response) => send(response, 200, []);
   api["GET campaigns/war/galaxy"] = (response) => {
@@ -197,8 +208,8 @@ async function bodyOf(request) {
   return JSON.parse(body);
 }
 
-/** Waits for the first page with a campaign on it. */
-const first = () => page.locator(".front").getByRole("link", { name: "Open Ember war" }).waitFor();
+/** Waits for the first page with a War on it. */
+const first = () => page.locator(".front").getByRole("link", { name: "Open Long war" }).waitFor();
 
 const section = (name) => page.getByRole("navigation").getByRole("link", { name, exact: true });
 
@@ -221,10 +232,12 @@ const more = () => page.locator(".read").getByRole("button", { name: "More", exa
 
 test("the sections of a campaign", async () => {
   serveCampaign();
-  api["GET campaigns/war/invites"] = (response) => send(response, 200, []);
   await page.goto(address);
-  await inspect("campaigns");
-  await page.getByRole("link", { name: "Ember war" }).tap();
+  await first();
+  await inspect("wars");
+  await page.getByRole("link", { name: "Open Long war" }).tap();
+  await heading("Long war", 1).waitFor();
+  await page.getByRole("link", { name: /^Ember war/ }).tap();
   await page.waitForURL("**/campaigns/war");
   await heading("Ember war", 1).waitFor();
   await inspect("start");
@@ -238,27 +251,28 @@ test("the sections of a campaign", async () => {
   await page.goto(address + GALAXY);
   await page.waitForURL("**/campaigns/war");
   // Everything else is in the menu.
-  for (const [name, title] of [["Players and invites", "Players"], [/^Galaxy settings/, "Galaxy settings"], [/^Campaign settings/, "Settings"]]) {
+  for (const [name, title] of [[/^The War/, "Long war"], [/^Galaxy settings/, "Galaxy settings"], [/^Campaign settings/, "Settings"]]) {
     await choose(name);
     await heading(title, 1).waitFor();
+    if (title === "Long war") await page.goBack();
   }
   await section("Galaxy").tap();
   const menu = page.getByRole("banner").getByRole("button", { name: "Ember war" });
   await menu.tap();
-  await page.getByRole("link", { name: "Players and invites" }).waitFor();
+  await page.getByRole("link", { name: /^The War/ }).waitFor();
   await page.setViewportSize(PHONE);
   await inspect("menu");
   await page.keyboard.press("Escape");
   assert.equal(await menu.getAttribute("aria-expanded"), "false");
   await menu.tap();
   await heading("Ember war", 1).tap();
-  assert.ok(await page.getByRole("link", { name: "Players and invites" }).isHidden());
+  assert.ok(await page.getByRole("link", { name: /^The War/ }).isHidden());
   // The sheets lead back to the campaign that they were opened from.
   api["GET sheets"] = (response) => send(response, 200, []);
   await choose("Stats and rules");
   await page.getByRole("link", { name: "Campaign", exact: true }).tap();
   await heading("Ember war", 1).waitFor();
-  await choose("All campaigns");
+  await choose("All Wars");
   await first();
   assert.deepEqual(problems, []);
 });
@@ -325,11 +339,12 @@ const picture = (where, start) => page.waitForFunction(([where, start]) => {
   return image?.naturalWidth && image.getAttribute("src").startsWith(start);
 }, [where, start]);
 
-/** Adds a second campaign, with these games. */
+/** Adds a second War, whose campaign has these games. */
 function serveSecond(details) {
-  const campaign = { ...CAMPAIGN, id: "ice", name: "Ice war", description: "" };
-  const one = { players: [{ id: "user", name: "Ansel" }, { id: "other", name: "Bram" }], factions: FACTIONS, teams: [TEAM, RIVALS], operatives: [], next_games: [], battles: [], ...details };
-  api["GET campaigns"] = (response) => send(response, 200, [campaign, CAMPAIGN]);
+  const war = { ...LONG_WAR, id: "frost", name: "Ice war" };
+  const campaign = { ...CAMPAIGN, id: "ice", war_id: "frost", name: "First thaw", description: "" };
+  const one = { players: PLAYERS, war_players: PLAYERS, factions: FACTIONS, teams: [TEAM, RIVALS], operatives: [], next_games: [], battles: [], ...details };
+  serveWars([war, campaign, PLAYERS], [LONG_WAR, CAMPAIGN, PLAYERS]);
   api["GET campaigns/ice"] = (response) => send(response, 200, { campaign, ...one });
   api["GET campaigns/ice/galaxy"] = (response) => send(response, 200, []);
 }
@@ -339,11 +354,11 @@ test("the first page leads with the next game, on its planet", async () => {
   serveCampaign({ next_games: [PLAN], battles: [battle(CONFIRMED)] });
   serveSecond({ battles: [battle({ ...CONFIRMED, place: `${START}.2`, outcome: "side_a" })] });
   await page.goto(address);
-  // The campaign with a next game comes first, although the other one is newer.
+  // The War with a next game comes first, although the other one is newer.
   await heading("Ninth Cog against The Lamplighters", 1).waitFor();
   await page.getByText(`Next game, at ${PLANET} in Firstlight`).waitFor();
   await backdrop();
-  assert.equal(await page.title(), "Campaigns · Mimir");
+  assert.equal(await page.title(), "Wars · Mimir");
   await inspect("first-page");
   // Both sides have the ships of their kill teams.
   assert.match(await page.locator(".backdrop img").getAttribute("data-planet"), /Scrap.*Sail/);
@@ -353,24 +368,24 @@ test("the first page leads with the next game, on its planet", async () => {
   await other.tap();
   await heading("The Lamplighters beat Ninth Cog", 1).waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.id), "content");
-  await page.getByRole("button", { name: /^Ember war/ }).waitFor();
+  await page.getByRole("button", { name: /^Long war/ }).waitFor();
   await page.getByRole("link", { name: "Open Ice war" }).waitFor();
 
   // Everything else is in the menu.
   await page.getByRole("banner").getByRole("button", { name: "Mimir" }).tap();
-  for (const name of ["New campaign", "Join with a code", "Stats and rules", "Missions and terrain"]) {
+  for (const name of ["New War", "Join with a code", "Stats and rules", "Missions and terrain"]) {
     await page.getByRole("banner").getByRole("link", { name }).waitFor();
   }
   await inspect("first-page-menu");
   assert.deepEqual(problems, []);
 });
 
-test("the first page leads to a campaign that does not answer", async () => {
+test("the first page leads to a War whose campaign does not answer", async () => {
   serveCampaign();
   api["GET campaigns/war"] = (response) => response.writeHead(502).end();
   await page.goto(address);
   await first();
-  await heading("Ember war", 1).waitFor();
+  await heading("Long war", 1).waitFor();
   assert.deepEqual(problems, []);
 });
 
@@ -506,10 +521,10 @@ test("the galaxy comes back after leaving the campaign", async () => {
   for (let visit = 0; visit < 3; visit++) {
     if (visit > 0) await section("Galaxy").tap();
     await stars();
-    await choose("All campaigns");
+    await choose("All Wars");
     await first();
     assert.equal(await page.locator(".sky canvas").count(), 0);
-    await page.getByRole("link", { name: "Ember war" }).tap();
+    await page.getByRole("link", { name: "Go to the campaign" }).tap();
   }
   assert.deepEqual(problems, []);
 });
@@ -1377,18 +1392,18 @@ test("an address opens its screen, or says that there is none", async () => {
   await page.goto(`${address}/nothing/here`);
   await heading("Not found", 1).waitFor();
   await inspect("not-found");
-  await page.getByRole("link", { name: "Go to your campaigns" }).tap();
+  await page.getByRole("link", { name: "Go to your Wars" }).tap();
   await first();
   assert.deepEqual(problems, []);
 });
 
 test("a screen shows that it is loading, what went wrong, and tries again", async () => {
   let answer;
-  const asked = new Promise((resolve) => { api["GET campaigns"] = (response) => { answer = response; resolve(); }; });
+  const asked = new Promise((resolve) => { api["GET wars"] = (response) => { answer = response; resolve(); }; });
   // As for someone who comes back from Discord, whose page is not known yet.
   await page.addInitScript(() => { localStorage.setItem("first-page", ""); });
   await page.goto(address);
-  await page.locator("#start").getByText("Loading your campaigns").waitFor();
+  await page.locator("#start").getByText("Loading your Wars").waitFor();
   await asked;
   await inspect("loading");
 
@@ -1397,13 +1412,13 @@ test("a screen shows that it is loading, what went wrong, and tries again", asyn
   await inspect("error");
 
   // As from a proxy that cannot reach the server.
-  api["GET campaigns"] = (response) => response.writeHead(502).end("Bad gateway");
+  api["GET wars"] = (response) => response.writeHead(502).end("Bad gateway");
   await page.getByRole("button", { name: "Try again" }).tap();
   await page.getByRole("alert").getByText("The server did not answer.").waitFor();
 
   serveCampaign();
   await page.getByRole("button", { name: "Try again" }).tap();
-  await page.getByRole("link", { name: "Ember war" }).waitFor();
+  await first();
   assert.deepEqual(problems, []);
 });
 
@@ -1449,7 +1464,7 @@ test("signing in sends the invite code and leaves the app", async () => {
   await page.getByText("I have an invite code").tap();
   await page.getByLabel("Invite code").fill("a code & more");
   await page.getByRole("button", { name: "Continue with Discord" }).tap();
-  await heading("Campaigns", 1).waitFor();
+  await heading("Wars", 1).waitFor();
   const body = "invite=a+code+%26+more";
   assert.deepEqual(sent, { method: "POST", site: "same-origin", body });
 });
@@ -1468,9 +1483,9 @@ test("the sign-in screen says what went wrong", async () => {
   assert.deepEqual(problems, []);
 });
 
-test("the sign-in address leads a player with an account to the campaigns", async () => {
+test("the sign-in address leads a player with an account to the Wars", async () => {
   await page.goto(`${address}/sign-in`);
-  await heading("Campaigns", 1).waitFor();
+  await heading("Wars", 1).waitFor();
   assert.equal(new URL(page.url()).pathname, "/");
 });
 
@@ -1481,7 +1496,7 @@ test("a fault while loading the account is not taken for signed out", async () =
   await inspect("account-error");
   api.me = signedIn;
   await page.getByRole("button", { name: "Try again" }).tap();
-  await heading("Campaigns", 1).waitFor();
+  await heading("Wars", 1).waitFor();
   assert.deepEqual(problems, []);
 });
 
@@ -1510,32 +1525,34 @@ test("a player creates, copies and cancels invite codes", async () => {
   const code = "A1B2-C3D4-E5F6-G7H8";
   const expires_at = Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60 - 60;
   let open = [];
-  api["GET campaigns/war/invites"] = (response) => send(response, 200, open);
-  api["POST campaigns/war/invites"] = (response) => response.writeHead(502).end();
+  api["GET wars/long/invites"] = (response) => send(response, 200, open);
+  api["POST wars/long/invites"] = (response) => response.writeHead(502).end();
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  // The address that they had before.
   await page.goto(`${address}/campaigns/war/players`);
-  await page.getByText("Bram").waitFor();
+  await page.waitForURL("**/wars/long");
+  await page.getByText("Bram", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Create a code" }).tap();
   await page.getByRole("alert").getByText("The server did not answer.").waitFor();
 
-  api["POST campaigns/war/invites"] = (response) => {
+  api["POST wars/long/invites"] = (response) => {
     open = [{ id: "one", hint: "A1B2", created_by: "Ansel", expires_at }];
     send(response, 200, { code, expires_at });
   };
   await page.getByRole("button", { name: "Create a code" }).tap();
   await page.getByText(code).waitFor();
   await page.getByText("From Ansel, 29 days left").waitFor();
-  await inspect("players");
+  await inspect("war");
   await page.getByRole("button", { name: "Copy" }).tap();
   await page.getByText("Copied.").waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), code);
 
   const gone = { code: "not_found", message: "This code is already used or cancelled." };
-  api["DELETE campaigns/war/invites/one"] = (response) => send(response, 404, gone);
+  api["DELETE wars/long/invites/one"] = (response) => send(response, 404, gone);
   const cancel = page.getByRole("button", { name: "Cancel the code A1B2" });
   await cancel.tap();
   await page.getByRole("alert").getByText(gone.message).waitFor();
-  api["DELETE campaigns/war/invites/one"] = (response) => {
+  api["DELETE wars/long/invites/one"] = (response) => {
     open = [];
     response.writeHead(204).end();
   };
@@ -1544,37 +1561,39 @@ test("a player creates, copies and cancels invite codes", async () => {
   assert.deepEqual(problems, []);
 });
 
-test("a player starts a campaign and sees what is in it", async () => {
+test("a player starts a War and sees what is in it", async () => {
   await page.goto(address);
-  await page.getByText("You are not in a campaign yet.").waitFor();
-  await inspect("campaigns-empty");
-  await page.getByRole("link", { name: "New campaign" }).tap();
-  await heading("New campaign", 1).waitFor();
-  await inspect("new-campaign");
-  await page.getByLabel("Name").fill("Ember war");
+  await page.getByText("You are not in a War yet.").waitFor();
+  await inspect("wars-empty");
+  await page.getByRole("link", { name: "New War" }).tap();
+  await heading("New War", 1).waitFor();
+  await inspect("new-war");
+  await page.getByLabel("Name of the War").fill("Long war");
+  await page.getByLabel("Name of its first campaign").fill("Ember war");
   await page.getByLabel("Description").fill("For the gate.");
-  api["POST campaigns"] = (response) => send(response, 400, { code: "invalid", message: "Not that name." });
-  const button = page.getByRole("button", { name: "Start the campaign" });
+  api["POST wars"] = (response) => send(response, 400, { code: "invalid", message: "Not that name." });
+  const button = page.getByRole("button", { name: "Start the War" });
   await button.tap();
   await page.getByRole("alert").getByText("Not that name.").waitFor();
 
   let sent;
-  api["POST campaigns"] = async (response, request) => {
+  api["POST wars"] = async (response, request) => {
     sent = await bodyOf(request);
     serveCampaign();
     send(response, 200, CAMPAIGN);
   };
   await button.tap();
-  await heading("Ember war", 1).waitFor();
-  assert.deepEqual(sent, { name: "Ember war", description: "For the gate." });
+  await page.waitForURL("**/wars/long");
+  assert.deepEqual(sent, { name: "Long war", campaign: { name: "Ember war", description: "For the gate." } });
+  await page.getByRole("link", { name: /^Ember war/ }).tap();
   await page.getByText("For the gate.").waitFor();
-  await choose("All campaigns");
-  await page.getByRole("link", { name: "Ember war" }).waitFor();
+  await choose("All Wars");
+  await first();
   assert.deepEqual(problems, []);
 });
 
-test("a player joins a campaign with a code", async () => {
-  const refused = { code: "not_found", message: "This campaign code does not work." };
+test("a player joins a War with a code, and its campaign with one tap", async () => {
+  const refused = { code: "not_found", message: "This invite code does not work." };
   api["POST join"] = (response) => send(response, 404, refused);
   await page.goto(address);
   await page.getByRole("link", { name: "Join with a code" }).tap();
@@ -1585,11 +1604,63 @@ test("a player joins a campaign with a code", async () => {
   await page.getByRole("alert").getByText(refused.message).waitFor();
   api["POST join"] = async (response, request) => {
     assert.deepEqual(await bodyOf(request), { code: "A1B2" });
-    serveCampaign();
-    send(response, 200, { campaign_id: "war" });
+    serveCampaign({ players: [PLAYERS[1]] });
+    send(response, 200, { war_id: "long" });
   };
   await button.tap();
+  await heading("Long war", 1).waitFor();
+  await inspect("war-to-join");
+  const join = page.getByRole("button", { name: "Join Ember war" });
+  api["POST campaigns/war/join"] = (response) => response.writeHead(502).end();
+  await join.tap();
+  await page.getByRole("alert").getByText("The server did not answer.").waitFor();
+  api["POST campaigns/war/join"] = (response) => {
+    serveCampaign();
+    response.writeHead(204).end();
+  };
+  await join.tap();
+  await page.waitForURL("**/campaigns/war");
   await heading("Ember war", 1).waitFor();
+  assert.equal(await page.getByText("You are only looking at this campaign.").count(), 0);
+  assert.deepEqual(problems, []);
+});
+
+test("whoever has not joined a campaign looks at it, and can join it there", async () => {
+  serveCampaign({ players: [PLAYERS[1]], battles: [battle()] });
+  await page.goto(`${address}/campaigns/war`);
+  await page.getByText("You are only looking at this campaign.").waitFor();
+  await inspect("looking");
+  // Nothing to press that the server would refuse.
+  await page.goto(`${address}/campaigns/war/games/battle`);
+  await page.getByText("Bram reported this. Is it right?").waitFor();
+  assert.ok(await page.getByRole("button", { name: "Confirm the result" }).isHidden());
+  // A form comes once they joined.
+  await page.goto(`${address}/campaigns/war/edit-team`);
+  await heading("Join the campaign", 1).waitFor();
+  await inspect("join-campaign");
+  api["POST campaigns/war/join"] = (response) => {
+    serveCampaign();
+    response.writeHead(204).end();
+  };
+  await page.getByRole("button", { name: "Join the campaign" }).tap();
+  await heading("Add a kill team", 1).waitFor();
+  assert.deepEqual(problems, []);
+});
+
+test("a player changes the name of a War", async () => {
+  serveCampaign();
+  await page.goto(`${address}/wars/long`);
+  await page.getByLabel("Name of the War").fill(" Longer war ");
+  let sent;
+  api["PATCH wars/long"] = async (response, request) => {
+    sent = await bodyOf(request);
+    response.writeHead(204).end();
+  };
+  await page.getByRole("button", { name: "Save" }).tap();
+  await page.getByText("Saved.").waitFor();
+  await heading("Longer war", 1).waitFor();
+  assert.equal(await page.title(), "Longer war · Mimir");
+  assert.deepEqual(sent, { name: "Longer war" });
   assert.deepEqual(problems, []);
 });
 

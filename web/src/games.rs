@@ -349,7 +349,7 @@ fn Unconfirmed(battle: Battle) -> impl IntoView {
                 false => format!("{reporter} reported this. Is it right?"),
             }}
         </p>
-        <div class="doit">
+        <div class="doit" hidden=move || !open.joined.get()>
             {(!mine).then(|| view! {
                 <button type="button" class="main" on:click=confirm disabled=form.busy>"Confirm the result"</button>
             })}
@@ -375,7 +375,7 @@ fn TakeBack(id: String) -> impl IntoView {
         form.send(done, move |loaded| open.show(loaded));
     };
     view! {
-        <section>
+        <section hidden=move || !open.joined.get()>
             <h2>"Is something wrong?"</h2>
             <p class="hint">"Take the confirmation back to correct the result. The planet goes back to who held it before."</p>
             {form.problem()}

@@ -139,7 +139,9 @@ The lore gives the games a reason and remembers their results.
 
 A War has one galaxy and holds one or more campaigns, which share who owns what, which systems are in play, and the teams. Every War shows the same pregenerated galaxy, and it is never generated again or reset for a campaign.
 
-**Today**, every campaign has a War of its own, which players do not see yet. The galaxy, the factions and the teams belong to the War already, but it cannot have a second campaign yet ([#162](https://github.com/DiogoBettencourt/Mimir/issues/162)).
+A code brings a player into a War. All of its players can look at all of its campaigns, except private stories, and join any of them without a code. Only those who joined take part.
+
+**Today**, a War starts with one campaign, and cannot have a second one yet ([#162](https://github.com/DiogoBettencourt/Mimir/issues/162)).
 
 - The galaxy has its full size, about 400 billion star systems, and every one can be fought over. They are made from a seed, and only what players do is stored.
 - Players hold planets and systems, with whichever of their kill teams took them, and write stories about both.
@@ -157,7 +159,7 @@ The [rules](../galaxy/README.md#rules) are a first version to play with.
 - Players create a campaign without code: its name, its War, its factions and its opening story.
 - It begins in a system that is random or chosen by the players, which is in play from then on.
 - It has a summary and a current leader: the player who conquered the most planets in it. When it ends, its stories and battles stay.
-- **Today**, a campaign has a name and a description, and starts with four factions. It always begins in the same system. The War, the choice of the starting system ([#58](https://github.com/DiogoBettencourt/Mimir/issues/58) and [#162](https://github.com/DiogoBettencourt/Mimir/issues/162)) and the leader ([#42](https://github.com/DiogoBettencourt/Mimir/issues/42)) are missing.
+- **Today**, a campaign has a name and a description, and starts with four factions. It always begins in the same system, and in a new War. A campaign in a War that exists already, the choice of the starting system ([#58](https://github.com/DiogoBettencourt/Mimir/issues/58) and [#162](https://github.com/DiogoBettencourt/Mimir/issues/162)) and the leader ([#42](https://github.com/DiogoBettencourt/Mimir/issues/42)) are missing.
 
 ### Missions
 
@@ -201,7 +203,7 @@ The records and rules are listed in [`shared`](../shared/README.md), which will 
 
 ## Screens
 
-Sign-in, campaigns led by the next game on its planet, galaxy map with what comes next, system view, planet page, codex, chronicle, team, operative, stats and rules, battle report, terrain, missions with their board, galaxy settings, and campaign settings.
+Sign-in, Wars led by the next game on its planet, a War with its campaigns and players, galaxy map with what comes next, system view, planet page, codex, chronicle, team, operative, stats and rules, battle report, terrain, missions with their board, galaxy settings, and campaign settings.
 
 ## 3D map
 

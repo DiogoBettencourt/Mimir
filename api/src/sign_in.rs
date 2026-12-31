@@ -128,7 +128,7 @@ async fn finish(request: &Request, env: &Env) -> std::result::Result<String, Fai
         }
     };
     if let Some(invite) = &attempt.invite {
-        // Not every code leads into a campaign, and whoever has an account may sign in anyway.
+        // Not every code leads into a War, and whoever has an account may sign in anyway.
         invite::join(&database, &user_id, invite).await?;
     }
     Ok(session::start(&database, &user_id).await?)

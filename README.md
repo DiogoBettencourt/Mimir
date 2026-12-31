@@ -4,7 +4,7 @@ Mimir is an invite-only web app for a group of friends who play Kill Team campai
 
 The games themselves are played on the tabletop. Afterwards, players record who won, which becomes part of the story and can change who holds a planet.
 
-> **Status: in development.** Players can sign in, start and join campaigns, fight over a galaxy in 3D, plan, report and confirm games, keep kill teams and their operatives, build missions, and write stories. It is not deployed yet, and signing in with the real Discord still has to be tried. The app does not follow all of the [feature specs](docs/feature_specs.md) yet. The [technical spec](docs/spec.md) says where.
+> **Status: in development.** Players can sign in, start and join Wars and their campaigns, fight over a galaxy in 3D, plan, report and confirm games, keep kill teams and their operatives, build missions, and write stories. It is not deployed yet, and signing in with the real Discord still has to be tried. The app does not follow all of the [feature specs](docs/feature_specs.md) yet. The [technical spec](docs/spec.md) says where.
 
 ## What it does
 

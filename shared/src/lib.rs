@@ -58,4 +58,4 @@ pub use terrain::{
     INCH, LONGEST_SIDE, Length, MOST_CORNERS, MOST_PIECES, Point, Shape, Size, Terrain,
     TerrainContent, TerrainEdit, turned,
 };
-pub use war::{War, WarPlayer};
+pub use war::{NewWar, War, WarCampaign, WarDetails, WarEdit, WarPlayer};
