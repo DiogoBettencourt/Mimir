@@ -17,7 +17,7 @@ const begin = (campaign, at) => ({ number: 1, campaign, player: 'you', at, deed:
 const newCampaign = (id, name, description) => ({
   campaign: { id, war_id: `${id}-war`, name, template: 'conquest', description, created_at: now() },
   factions: [['Ashen Concord', '#ff7a45', 'flame'], ['Lantern Host', '#ffc04d', 'lantern'], ['Rust Synod', '#ff4f6d', 'cog'], ['Thornborn', '#8fdc4a', 'thorns']]
-    .map(([name, colour, sign], index) => ({ id: `${id}-faction-${index}`, campaign_id: id, name, colour, sign })),
+    .map(([name, colour, sign], index) => ({ id: `${id}-faction-${index}`, war_id: `${id}-war`, name, colour, sign })),
   teams: [], operatives: [], next_games: [], battles: [], lore: [], galaxy: [begin(id, now())], invites: [],
 });
 const side = (player, team) => ({ player, team });
@@ -80,7 +80,7 @@ function startCampaign() {
   const at = (planet) => `${SYSTEMS.Firstlight}.${planet}`;
   const faction = (name) => one.factions.find((other) => other.name === name).id;
   const team = (id, name, fights, owner_id, ships, story = '', sheet_id = null) =>
-    ({ id, campaign_id: 'war', faction_id: faction(fights), owner_id, name, kind: 'Sample kill team', ktdash: null, story, sheet_id, ships, created_at: now() });
+    ({ id, war_id: 'war-war', faction_id: faction(fights), owner_id, name, kind: 'Sample kill team', ktdash: null, story, sheet_id, ships, created_at: now() });
   one.teams = [
     team('lamps', 'The Lamplighters', 'Lantern Host', 'you', 'cathedral', 'Sample story: they keep one lamp burning on every planet they hold.', 'sheet-lamps'),
     team('knives', 'Quiet Knives', 'Thornborn', 'you', 'living'),
@@ -92,12 +92,12 @@ function startCampaign() {
     ['nettle', 'knives', 'Nettle', '', 'Leader'], ['rook', 'knives', 'Rook', '', 'Sniper'],
     ['osk', 'cogs', 'Osk', '', 'Leader', 'p-cog'], ['brann', 'cogs', 'Brann', 'Rivet', 'Gunner', 'p-gunner'], ['pell', 'cogs', 'Pell', '', 'Scout'],
     ['sorrel', 'embers', 'Sorrel', '', 'Leader'], ['cade', 'embers', 'Cade', '', 'Gunner'],
-  ].map(([id, team_id, name, nickname, role, profile_id = null]) => ({ id, campaign_id: 'war', team_id, name, nickname, role, story: '', profile_id, created_at: now() }));
+  ].map(([id, team_id, name, nickname, role, profile_id = null]) => ({ id, war_id: 'war-war', team_id, name, nickname, role, story: '', profile_id, created_at: now() }));
 
   const fighter = (operative_id, kills, fate = 'standing', scar = '') => ({ operative_id, kills, fate, scar });
   const [you, knives, cogs, embers] = [side('you', 'lamps'), side('you', 'knives'), side('A', 'cogs'), side('B', 'embers')];
   const battle = (id, planet, a, b, outcome, story, days, fighters, confirmed = true) => ({
-    id, campaign_id: 'war', place: at(planet), player_a_id: a.player, team_a_id: a.team, player_b_id: b.player, team_b_id: b.team,
+    id, war_id: 'war-war', campaign_id: 'war', place: at(planet), player_a_id: a.player, team_a_id: a.team, player_b_id: b.player, team_b_id: b.team,
     outcome, story, fighters: asText(fighters), reported_by_id: confirmed ? a.player : b.player, reported_at: now() - days * day,
     confirmed_by_id: confirmed ? b.player : null, confirmed_at: confirmed ? now() - days * day + 600 : null,
   });
@@ -112,7 +112,7 @@ function startCampaign() {
   const counted = battles.filter((other) => other.confirmed_by_id);
   one.galaxy = [begin('war', now() - 20 * day)].concat(counted.map((other, index) => ({ number: index + 2, campaign: 'war', player: other.confirmed_by_id, at: other.confirmed_at, deed: fightOf(other) })));
   one.battles = battles.toReversed();
-  one.next_games = [{ id: 'plan-1', campaign_id: 'war', place: at(5), player_a_id: 'A', team_a_id: 'cogs', player_b_id: 'you', team_b_id: 'lamps', mission_id: null }];
+  one.next_games = [{ id: 'plan-1', war_id: 'war-war', campaign_id: 'war', place: at(5), player_a_id: 'A', team_a_id: 'cogs', player_b_id: 'you', team_b_id: 'lamps', mission_id: null }];
 
   // Stories: some for everyone, one between you and a friend, one only for you, and one that you cannot see.
   const story = (id, author_id, kind, title, body, days, links, visibility = 'public', shared_with_id = null, chronicle_at = null) => ({
@@ -147,7 +147,7 @@ function startLongWar() {
     you: ['you', 'long-lamps', 'The Lamplighters', 1], A: ['A', 'long-cogs', 'Ninth Cog', 2], B: ['B', 'long-embers', 'Last Embers', 0],
   };
   one.teams = Object.values(sides).map(([owner_id, id, name, faction]) => ({
-    id, campaign_id: 'long-war', faction_id: one.factions[faction].id, owner_id, name, kind: 'Sample kill team', ktdash: null, story: '', sheet_id: null, created_at: now() - 90 * day,
+    id, war_id: 'long-war-war', faction_id: one.factions[faction].id, owner_id, name, kind: 'Sample kill team', ktdash: null, story: '', sheet_id: null, created_at: now() - 90 * day,
   }));
   // Who won against whom, and on which planet of which system. Without a winner, it was a draw.
   const games = [
@@ -160,7 +160,7 @@ function startLongWar() {
   const battles = games.map(([winner, loser, system, planet, outcome = 'side_a'], index) => {
     const reported_at = now() - (games.length - index) * 4 * day;
     return {
-      id: `long-${index + 1}`, campaign_id: 'long-war', place: `${SYSTEMS[system]}.${planet}`,
+      id: `long-${index + 1}`, war_id: 'long-war-war', campaign_id: 'long-war', place: `${SYSTEMS[system]}.${planet}`,
       player_a_id: sides[winner][0], team_a_id: sides[winner][1], player_b_id: sides[loser][0], team_b_id: sides[loser][1],
       outcome, story: '', fighters: null, reported_by_id: winner, reported_at, confirmed_by_id: loser, confirmed_at: reported_at + 600,
     };
@@ -219,7 +219,7 @@ function nextGames(method, one, id, more, body) {
   // Two players have one at a time, and its mission stays when the plan changes.
   const before = one.next_games.find((game) => isBetween(game, a.player, b.player));
   if (before) Object.assign(before, plan);
-  else one.next_games.push({ id: `plan-${random()}`, campaign_id: one.campaign.id, mission_id: null, ...plan });
+  else one.next_games.push({ id: `plan-${random()}`, war_id: one.campaign.war_id, campaign_id: one.campaign.id, mission_id: null, ...plan });
   return answer(204);
 }
 
@@ -261,7 +261,7 @@ function battles(method, one, id, confirmation, body) {
   const told = { ...report, story: body.story.trim(), fighters: asText(body.fighters), player_a_id: a.player, player_b_id: b.player, reported_by_id: user.id };
   if (known) { Object.assign(known, told, has_mission ? {} : withMission(null)); return answer(204); }
   const plan = one.next_games.find((game) => isBetween(game, a.player, b.player)) ?? null;
-  const battle = { ...told, id: `game-${random()}`, campaign_id: one.campaign.id, reported_at: now(), confirmed_by_id: null, confirmed_at: null, plan, ...withMission(has_mission && plan?.mission_id ? played(plan.mission_id) : null) };
+  const battle = { ...told, id: `game-${random()}`, war_id: one.campaign.war_id, campaign_id: one.campaign.id, reported_at: now(), confirmed_by_id: null, confirmed_at: null, plan, ...withMission(has_mission && plan?.mission_id ? played(plan.mission_id) : null) };
   one.battles.unshift(battle);
   one.next_games = one.next_games.filter((game) => !isBetween(game, a.player, b.player));
   return answer(200, listed(battle));
@@ -291,7 +291,7 @@ function people(method, one, part, id, body) {
     Object.assign(known, fields);
     return answer(204);
   }
-  const added = { id: `${part}-${list.length + 1}-${now()}`, campaign_id: one.campaign.id, created_at: now(), ...fields };
+  const added = { id: `${part}-${list.length + 1}-${now()}`, war_id: one.campaign.war_id, created_at: now(), ...fields };
   list.push(added);
   return answer(200, added);
 }
@@ -312,7 +312,7 @@ function aboutFactions(method, one, id, { name, colour, sign, icon = null }) {
   if (!name.trim()) return refuse(400, 'invalid', 'The name is missing.');
   const fields = { name: name.trim(), colour, sign, icon };
   if (known) { Object.assign(known, fields); return answer(204); }
-  one.factions.push({ id: random(), campaign_id: one.campaign.id, ...fields });
+  one.factions.push({ id: random(), war_id: one.campaign.war_id, ...fields });
   return answer(200, one.factions.at(-1));
 }
 

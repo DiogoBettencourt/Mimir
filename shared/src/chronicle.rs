@@ -41,6 +41,7 @@ mod tests {
     fn game(id: &str, reported_at: i64, confirmed: bool) -> Battle {
         Battle {
             id: id.into(),
+            war_id: "war".into(),
             campaign_id: "campaign".into(),
             place: "place".into(),
             player_a_id: "ansel".into(),

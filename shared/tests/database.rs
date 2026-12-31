@@ -101,7 +101,7 @@ fn membership(user_id: &str) -> Membership {
 fn faction() -> Faction {
     Faction {
         id: "faction".into(),
-        campaign_id: "campaign".into(),
+        war_id: "war".into(),
         name: "Lantern Guard".into(),
         colour: "#ffb040".into(),
         sign: Sign::Moon,
@@ -185,6 +185,7 @@ fn guess() -> InviteGuess {
 fn next_game() -> NextGame {
     NextGame {
         id: "game".into(),
+        war_id: "war".into(),
         campaign_id: "campaign".into(),
         place: "DBBJ-009P-P00E.2".into(),
         player_a_id: "author".into(),
@@ -252,6 +253,7 @@ fn played() -> PlayedMission {
 fn battle() -> Battle {
     Battle {
         id: "battle".into(),
+        war_id: "war".into(),
         campaign_id: "campaign".into(),
         place: "DBBJ-009P-P00E.2".into(),
         player_a_id: "author".into(),
@@ -277,7 +279,7 @@ fn battle() -> Battle {
 fn team() -> Team {
     Team {
         id: "team".into(),
-        campaign_id: "campaign".into(),
+        war_id: "war".into(),
         faction_id: "faction".into(),
         owner_id: "author".into(),
         name: "The Lamplighters".into(),
@@ -293,7 +295,7 @@ fn team() -> Team {
 fn operative() -> Operative {
     Operative {
         id: "operative".into(),
-        campaign_id: "campaign".into(),
+        war_id: "war".into(),
         team_id: "team".into(),
         name: "Vesna".into(),
         nickname: "Wick".into(),
@@ -384,6 +386,38 @@ fn filled() -> Script {
             id: "rivals".into(),
             faction_id: "rival".into(),
             owner_id: "friend".into(),
+            ..team()
+        },
+    );
+    // A kill team of the same player in another War.
+    script.insert(
+        "wars",
+        &War {
+            id: "other-war".into(),
+            ..war()
+        },
+    );
+    script.insert(
+        "war_players",
+        &WarPlayer {
+            war_id: "other-war".into(),
+            ..war_player("author")
+        },
+    );
+    script.insert(
+        "factions",
+        &Faction {
+            id: "foreign".into(),
+            war_id: "other-war".into(),
+            ..faction()
+        },
+    );
+    script.insert(
+        "teams",
+        &Team {
+            id: "foreign".into(),
+            war_id: "other-war".into(),
+            faction_id: "foreign".into(),
             ..team()
         },
     );
@@ -606,7 +640,18 @@ fn the_database_refuses_broken_records() {
             },
         );
     });
-    // Only players of the campaign lead its teams.
+    // Only kill teams of its War fight in a campaign, even if the players are in it.
+    for column in ["team_a_id", "team_b_id"] {
+        for table in ["next_games", "battles"] {
+            refuse("FOREIGN KEY", &|s| {
+                s.add(format!("UPDATE {table} SET {column} = 'foreign'"), vec![]);
+            });
+        }
+    }
+    refuse("FOREIGN KEY", &|s| {
+        s.add("UPDATE battles SET war_id = 'other-war'", vec![]);
+    });
+    // Only players of the War lead its teams.
     refuse("FOREIGN KEY", &|s| {
         s.insert(
             "teams",
@@ -622,7 +667,7 @@ fn the_database_refuses_broken_records() {
             "operatives",
             &Operative {
                 id: "lost".into(),
-                campaign_id: "elsewhere".into(),
+                war_id: "other-war".into(),
                 ..operative()
             },
         );

@@ -97,6 +97,7 @@ mod tests {
     fn battle(id: &str, confirmed: bool, fighters: Vec<Fighter>) -> Battle {
         Battle {
             id: id.into(),
+            war_id: "war".into(),
             campaign_id: "campaign".into(),
             place: "place".into(),
             player_a_id: "ansel".into(),

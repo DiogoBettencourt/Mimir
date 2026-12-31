@@ -168,8 +168,9 @@ pub struct Badge {
     pub icon: Option<String>,
 }
 
-pub fn emblem_of(faction: Faction) -> Badge {
-    let (campaign, id) = (faction.campaign_id, faction.id);
+/// The badge of a faction, on the pages of the campaign with this ID.
+pub fn emblem_of(campaign: &str, faction: Faction) -> Badge {
+    let id = faction.id;
     let address = |icon| format!("/api/campaigns/{campaign}/factions/{id}/icons/{icon}");
     Badge {
         sign: faction.sign,

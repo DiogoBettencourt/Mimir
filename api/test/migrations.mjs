@@ -114,3 +114,66 @@ test("the galaxy of a campaign becomes that of its War, after the start of the c
   assert.throws(() => database.exec("UPDATE campaigns SET war_id = NULL"), /needs a War/);
   assert.deepEqual(all("PRAGMA foreign_key_check"), []);
 });
+
+test("factions, teams and operatives of a campaign become those of its War", () => {
+  const database = new DatabaseSync(":memory:");
+  const files = readdirSync(MIGRATIONS).sort();
+  const last = files.findIndex((file) => file.startsWith("0024"));
+  const apply = (names) => names.forEach((file) => database.exec(readFileSync(new URL(file, MIGRATIONS), "utf8")));
+  apply(files.slice(0, last));
+  const all = (sql) => database.prepare(sql).all().map((row) => ({ ...row }));
+  const tables = { faction: "factions", team: "teams", operative: "operatives", next_game: "next_games", battle: "battles" };
+  const PLACE = "DBBJ-009P-P00E.1";
+  database.exec(`
+    INSERT INTO users VALUES ('ansel', '1', 'Ansel', 1), ('bram', '2', 'Bram', 1);
+    INSERT INTO wars VALUES ('fire', 'Fire', 1), ('ice', 'Ice', 2);
+    INSERT INTO war_players VALUES ('fire', 'ansel', 1), ('fire', 'bram', 1), ('ice', 'bram', 2);
+    INSERT INTO campaigns (id, war_id, name, template, created_at) VALUES
+      ('ember', 'fire', 'Ember', 'conquest', 1), ('frost', 'ice', 'Frost', 'conquest', 2);
+    INSERT INTO memberships VALUES ('ember', 'ansel', 1), ('ember', 'bram', 1), ('frost', 'bram', 2);
+    INSERT INTO factions (id, campaign_id, name, colour, sign, icon) VALUES
+      ('z', 'ember', 'Last by name', '#ffffff', 'moon', 'picture'), ('a', 'ember', 'First by name', '#ffffff', 'eye', NULL),
+      ('b', 'frost', 'Other', '#ffffff', 'cog', NULL);
+    INSERT INTO sheets (id, owner_id, name, content, revision, created_at, updated_at) VALUES ('sheet', 'ansel', 'Sheet', '{}', 1, 1, 1);
+    INSERT INTO teams (id, campaign_id, faction_id, owner_id, name, kind, ktdash, story, created_at, sheet_id, ships) VALUES
+      ('lamps', 'ember', 'z', 'ansel', 'Lamps', 'Keepers', 'https://ktdash.app/rosters/abc', 'S', 1, 'sheet', 'sail'),
+      ('cogs', 'ember', 'a', 'bram', 'Cogs', '', NULL, '', 1, NULL, 'tomb'), ('snow', 'frost', 'b', 'bram', 'Snow', '', NULL, '', 2, NULL, 'pods');
+    INSERT INTO operatives (id, campaign_id, team_id, name, nickname, role, story, created_at, profile_id) VALUES
+      ('vesna', 'ember', 'lamps', 'Vesna', 'Wick', 'Sniper', 'T', 1, 'keeper');
+    INSERT INTO missions (id, name, content, revision, created_at, updated_at) VALUES ('m', 'M', '{}', 1, 1, 1);
+    INSERT INTO next_games (id, campaign_id, place, player_a_id, team_a_id, player_b_id, team_b_id, mission_id) VALUES
+      ('next', 'ember', '${PLACE}', 'ansel', 'lamps', 'bram', 'cogs', 'm');
+    INSERT INTO battles (id, campaign_id, place, player_a_id, team_a_id, player_b_id, team_b_id, outcome, story, fighters,
+      reported_by_id, reported_at, confirmed_by_id, confirmed_at, mission_name, mission) VALUES
+      ('game', 'ember', '${PLACE}', 'ansel', 'lamps', 'bram', 'cogs', 'side_a', 'B', '[]', 'ansel', 5, 'bram', 6, 'M', '{}'),
+      ('open', 'ember', '${PLACE}', 'ansel', 'lamps', 'bram', 'cogs', 'draw', '', NULL, 'ansel', 7, NULL, NULL, NULL, NULL);
+  `);
+  // The log has each of them as it is.
+  const log = database.prepare("INSERT INTO changes (id, campaign_id, user_id, made_at, kind, thing_id, old, new) VALUES (?, ?, 'bram', 5, ?, ?, ?, ?)");
+  const before = {};
+  for (const [kind, table] of Object.entries(tables)) {
+    before[table] = all(`SELECT * FROM ${table} ORDER BY rowid`);
+    for (const row of before[table]) {
+      const text = JSON.stringify(row);
+      log.run(`added-${row.id}`, row.campaign_id, kind, row.id, null, text);
+      log.run(`removed-${row.id}`, row.campaign_id, kind, row.id, text, null);
+    }
+  }
+  const indexes = () => all("SELECT name, tbl_name FROM sqlite_schema WHERE type = 'index' AND sql IS NOT NULL ORDER BY name");
+  const known = indexes();
+  apply([files[last]]);
+
+  const wars = { ember: "fire", frost: "ice" };
+  for (const [kind, table] of Object.entries(tables)) {
+    const expected = before[table].map(({ campaign_id, ...rest }) =>
+      ({ ...rest, war_id: wars[campaign_id], ...(["next_games", "battles"].includes(table) && { campaign_id }) }));
+    assert.deepEqual(all(`SELECT * FROM ${table} ORDER BY rowid`), expected, table);
+    const logged = all(`SELECT old, new FROM changes WHERE kind = '${kind}' ORDER BY rowid`);
+    const rows = expected.flatMap((row) => [[null, row], [row, null]]);
+    assert.deepEqual(logged.map(({ old, new: now }) => [JSON.parse(old), JSON.parse(now)]), rows, kind);
+  }
+  assert.deepEqual(indexes(), known);
+  assert.deepEqual(all("PRAGMA foreign_key_check"), []);
+  // A kill team of another War cannot fight here.
+  assert.throws(() => database.exec("UPDATE next_games SET team_b_id = 'snow'"), /FOREIGN KEY/);
+});

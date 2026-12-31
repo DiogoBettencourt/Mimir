@@ -21,6 +21,10 @@ pub const NEXT_GAMES: &str = "SELECT * FROM next_games WHERE campaign_id = ?1 OR
 pub const BATTLES: &str =
     "SELECT * FROM battles WHERE campaign_id = ?1 ORDER BY reported_at DESC, rowid DESC";
 
+/// Finds the reported games of all campaigns of the War `?1`, the latest first.
+const BATTLES_OF_WAR: &str =
+    "SELECT * FROM battles WHERE war_id = ?1 ORDER BY reported_at DESC, rowid DESC";
+
 /// The next game of two players, if they planned one.
 async fn next(
     database: &D1Database,
@@ -33,7 +37,8 @@ async fn next(
     Ok(games.find(|game| players.iter().all(|player| game.has_player(player))))
 }
 
-/// The players who lead two different kill teams of the campaign, or nothing if they are not that.
+/// The players who lead two different kill teams, or nothing if they are not that. The teams are
+/// those of the War, but only players of the campaign fight in it.
 async fn sides(
     database: &D1Database,
     member: &Member,
@@ -41,8 +46,17 @@ async fn sides(
     other: &str,
 ) -> Result<Option<[Side; 2]>> {
     let teams: Vec<Team> = database
-        .prepare("SELECT * FROM teams WHERE campaign_id = ? AND id IN (?, ?)")
-        .bind(&[member.campaign_id().into(), one.into(), other.into()])?
+        .prepare(
+            "SELECT teams.* FROM teams
+             JOIN memberships ON memberships.user_id = teams.owner_id
+             WHERE teams.war_id = ? AND memberships.campaign_id = ? AND teams.id IN (?, ?)",
+        )
+        .bind(&[
+            member.war_id().into(),
+            member.campaign_id().into(),
+            one.into(),
+            other.into(),
+        ])?
         .all()
         .await?
         .results()?;
@@ -101,6 +115,7 @@ pub async fn plan(
         None => {
             let id = secret::random()?;
             fields.insert("id".to_owned(), id.clone().into());
+            fields.insert("war_id".to_owned(), member.war_id().into());
             fields.insert("campaign_id".to_owned(), member.campaign_id().into());
             let step = Step::add(ChangeKind::NextGame, &id, fields);
             change::apply(database, member, vec![step]).await?;
@@ -170,7 +185,7 @@ async fn reported(
 }
 
 /// The operatives in a report, as their column keeps them. They must belong to its teams, and those
-/// who fell in a game that counts are not added to another.
+/// who fell in a game that counts, in any campaign of the War, are not added to another.
 async fn checked_fighters(
     database: &D1Database,
     member: &Member,
@@ -186,8 +201,8 @@ async fn checked_fighters(
     }
     let found = database
         .batch(vec![
-            member.query(database, OPERATIVES)?,
-            member.query(database, BATTLES)?,
+            member.shared_query(database, OPERATIVES)?,
+            member.shared_query(database, BATTLES_OF_WAR)?,
         ])
         .await?;
     let operatives: Vec<Operative> = found[0].results()?;
@@ -243,6 +258,7 @@ pub async fn report(
     let (sides, mut fields, has_mission) = reported(request, database, member, None).await?;
     let id = secret::random()?;
     fields.insert("id".to_owned(), id.clone().into());
+    fields.insert("war_id".to_owned(), member.war_id().into());
     fields.insert("campaign_id".to_owned(), member.campaign_id().into());
     fields.insert("reported_at".to_owned(), now().into());
     fields.insert("confirmed_by_id".to_owned(), Value::Null);

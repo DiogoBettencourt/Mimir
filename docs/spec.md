@@ -74,9 +74,9 @@ The most important come first.
 
 - A team belongs to a player and a War, and carries over between the campaigns of that War. Players pick the kill team and its operatives from a list of names, which is loaded from files outside of Mimir.
 - The page of a team shows its win rate, its battles and the planets it conquered, from the confirmed battles of the whole War.
-- **Today**, a team belongs to one campaign ([#162](https://github.com/DiogoBettencourt/Mimir/issues/162)), players type in the kill team and its operatives ([#167](https://github.com/DiogoBettencourt/Mimir/issues/167)), and its page shows the games and wins of one campaign ([#168](https://github.com/DiogoBettencourt/Mimir/issues/168)).
+- **Today**, a War has only one campaign for its teams to fight in ([#162](https://github.com/DiogoBettencourt/Mimir/issues/162)), players type in the kill team and its operatives ([#167](https://github.com/DiogoBettencourt/Mimir/issues/167)), and its page shows the games and wins of one campaign ([#168](https://github.com/DiogoBettencourt/Mimir/issues/168)).
 - A team fights for a faction, which is only part of its story. Two teams can fight for the same one, also against each other.
-- A campaign starts with four factions. Players add more, change their name, colour and sign, and remove those that no team, story or relic needs any more. A change also shows in what was written before.
+- A War starts with four factions. Players add more, change their name, colour and sign, and remove those that no team, story or relic needs any more. A change also shows in what was written before.
 - A faction can have a picture as its icon, which then shows instead of its sign. The app makes it a small square. Without the icon, the sign is back.
 - A team that takes a planet stays there as its garrison. The planet belongs to the player.
 - A team comes with one of seven kinds of ships, which fly over the planet of its next game and in the replay. All are designs of our own, and new teams start with the first kind.
@@ -89,7 +89,7 @@ The most important come first.
 - Players fill it in themselves, in their own words. Mimir ships no rules text, datasheets or art from Games Workshop, and applies none of the rules.
 - Only names are needed, so a sheet can be filled in as games are played.
 - A sheet belongs to a player instead of a campaign. Teams in all of their campaigns can use it.
-- Everyone who shares a campaign with that player can read it, use it for a team there, and copy it. Only the player who filled it in changes it, because it can be in use in campaigns that the others do not know about. The other exceptions are under [Access](#access).
+- Everyone who shares a War with that player can read it, use it for a team there, and copy it. Only the player who filled it in changes it, because it can be in use in Wars that the others do not know about. The other exceptions are under [Access](#access).
 - A sheet also opens to be read. The ways to change it show after its player chooses to edit it.
 - To save typing, a rule is written once for all operatives or weapons that have it, an operative or a weapon can start as a copy of another one, and a team can start a sheet from the roles of its operatives.
 - An operative of a team is linked to an entry of the sheet. Its name, story and history stay its own.
@@ -139,7 +139,7 @@ The lore gives the games a reason and remembers their results.
 
 A War has one galaxy and holds one or more campaigns, which share who owns what, which systems are in play, and the teams. Every War shows the same pregenerated galaxy, and it is never generated again or reset for a campaign.
 
-**Today**, every campaign has a War of its own, which players do not see yet. The galaxy belongs to the War already, but the teams do not ([#162](https://github.com/DiogoBettencourt/Mimir/issues/162)).
+**Today**, every campaign has a War of its own, which players do not see yet. The galaxy, the factions and the teams belong to the War already, but it cannot have a second campaign yet ([#162](https://github.com/DiogoBettencourt/Mimir/issues/162)).
 
 - The galaxy has its full size, about 400 billion star systems, and every one can be fought over. They are made from a seed, and only what players do is stored.
 - Players hold planets and systems, with whichever of their kill teams took them, and write stories about both.

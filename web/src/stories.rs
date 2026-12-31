@@ -3,7 +3,7 @@
 use crate::api;
 use crate::campaign::Open;
 use crate::chronicle::{self, Place};
-use crate::components::{A, Badge, Emblem, Load, Missing, Remove, Sending, emblem_of};
+use crate::components::{A, Badge, Emblem, Load, Missing, Remove, Sending};
 use crate::galaxy;
 use crate::games;
 use crate::pictures::{self, Pictures, Shown};
@@ -27,7 +27,7 @@ struct Target {
 
 fn target(open: Open, link: &LoreLink) -> Option<Target> {
     let id = &link.id;
-    let colour = |faction: &str| open.faction(faction).map(emblem_of);
+    let colour = |faction: &str| open.faction(faction).map(|one| open.emblem(one));
     let (name, kind, page, emblem) = match link.kind {
         LinkKind::Faction => {
             let faction = open.faction(id)?;

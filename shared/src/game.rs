@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NextGame {
     pub id: String,
+    /// The War of the campaign, whose kill teams fight.
+    pub war_id: String,
     pub campaign_id: String,
     /// The planet, by its address in the galaxy.
     pub place: String,
@@ -52,6 +54,8 @@ pub enum Outcome {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Battle {
     pub id: String,
+    /// The War of the campaign, whose kill teams fight.
+    pub war_id: String,
     pub campaign_id: String,
     /// The planet, by its address in the galaxy.
     pub place: String,
@@ -170,6 +174,7 @@ mod tests {
     fn battle(outcome: Outcome) -> Battle {
         Battle {
             id: "battle".into(),
+            war_id: "war".into(),
             campaign_id: "campaign".into(),
             place: "place".into(),
             player_a_id: "ansel".into(),

@@ -77,13 +77,14 @@ pub struct SheetSummary {
 pub struct SheetDetails {
     pub sheet: Sheet,
     pub owner: Player,
-    /// Only those in campaigns of the player who asks.
+    /// Only those in Wars of the player who asks.
     pub teams: Vec<SheetUse>,
 }
 
 /// A kill team that uses a sheet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SheetUse {
+    /// The latest campaign in the War of the team that the player who asks is in.
     pub campaign_id: String,
     pub campaign_name: String,
     pub team_id: String,
@@ -460,7 +461,7 @@ mod tests {
     fn operative(name: &str, role: &str, profile_id: Option<&str>) -> Operative {
         Operative {
             id: name.into(),
-            campaign_id: "campaign".into(),
+            war_id: "war".into(),
             team_id: "team".into(),
             name: name.into(),
             nickname: String::new(),
