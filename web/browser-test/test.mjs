@@ -130,7 +130,7 @@ async function inspect(name) {
 }
 
 const CAMPAIGN = {
-  id: "war", name: "Ember war", template: "conquest", description: "For the gate.", created_at: 1_798_000_000,
+  id: "war", war_id: "long", name: "Ember war", template: "conquest", description: "For the gate.", created_at: 1_798_000_000,
 };
 const FACTIONS = [["Ashen Concord", "#ff7a45", "flame"], ["Lantern Host", "#ffc04d", "lantern"], ["Rust Synod", "#ff4f6d", "cog"], ["Thornborn", "#8fdc4a", "thorns"]]
   .map(([name, colour, sign], index) => ({ id: `faction-${index}`, campaign_id: "war", name, colour, sign }));

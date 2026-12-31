@@ -13,7 +13,7 @@ const random = () => Math.random().toString(36).slice(2, 14);
 
 const PLAYERS = [{ id: 'you', name: 'You' }, { id: 'A', name: 'Sample friend A' }, { id: 'B', name: 'Sample friend B' }];
 const newCampaign = (id, name, description) => ({
-  campaign: { id, name, template: 'conquest', description, created_at: now() },
+  campaign: { id, war_id: `${id}-war`, name, template: 'conquest', description, created_at: now() },
   factions: [['Ashen Concord', '#ff7a45', 'flame'], ['Lantern Host', '#ffc04d', 'lantern'], ['Rust Synod', '#ff4f6d', 'cog'], ['Thornborn', '#8fdc4a', 'thorns']]
     .map(([name, colour, sign], index) => ({ id: `${id}-faction-${index}`, campaign_id: id, name, colour, sign })),
   teams: [], operatives: [], next_games: [], battles: [], lore: [], galaxy: [], invites: [],

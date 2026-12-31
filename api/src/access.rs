@@ -41,10 +41,18 @@ const VISIBLE_LINKS: &str = concat!(
 const VISIBLE_LORE: &str = visible_lore!();
 
 impl Member {
+    /// Whoever is in a campaign is a player of its War too.
+    ///
     /// Gives the same error for a campaign of others as for one that does not exist.
     pub async fn find(database: &D1Database, user: &User, campaign_id: &str) -> Result<Self> {
         let found: Option<String> = database
-            .prepare("SELECT campaign_id FROM memberships WHERE campaign_id = ? AND user_id = ?")
+            .prepare(
+                "SELECT memberships.campaign_id FROM memberships
+                 JOIN campaigns ON campaigns.id = memberships.campaign_id
+                 JOIN war_players ON war_players.war_id = campaigns.war_id
+                     AND war_players.user_id = memberships.user_id
+                 WHERE memberships.campaign_id = ? AND memberships.user_id = ?",
+            )
             .bind(&[campaign_id.into(), (&user.id).into()])?
             .first(Some("campaign_id"))
             .await?;

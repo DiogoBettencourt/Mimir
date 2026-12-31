@@ -25,6 +25,8 @@ pub enum Template {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Campaign {
     pub id: String,
+    /// The War that it belongs to.
+    pub war_id: String,
     pub name: String,
     pub template: Template,
     pub description: String,

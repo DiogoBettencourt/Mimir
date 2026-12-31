@@ -2,7 +2,7 @@
 
 Types and rules used by [`web`](../web/README.md), [`map3d`](../map3d/README.md) and [`api`](../api/README.md).
 
-> **Status: started.** The API's error format, its health check, the reasons why signing in can fail, what the API gives about campaigns, lore and changes, and the records for users, sessions, invites, guesses at invites, memberships, campaigns, factions, lore entries and their pictures, next games, battles, kill teams, operatives and their sheets, terrain and missions exist so far, without the fields that later milestones need. The rest describes what the crate will hold.
+> **Status: started.** The API's error format, its health check, the reasons why signing in can fail, what the API gives about campaigns, lore and changes, and the records for users, sessions, invites, guesses at invites, memberships, Wars and their players, campaigns, factions, lore entries and their pictures, next games, battles, kill teams, operatives and their sheets, terrain and missions exist so far, without the fields that later milestones need. The rest describes what the crate will hold.
 
 ## What belongs here
 
@@ -21,7 +21,8 @@ Database access, network calls, interface code and rendering belong in the other
 | User, Membership | Discord ID, name, campaign |
 | Change | Player, time, what changed, the record before and after |
 | Session, Invite | Hash of the secret, user, expiry |
-| Campaign | Name, template |
+| War, WarPlayer | Name, and who plays in it |
+| Campaign | War, name, template |
 | Faction | Name, colour, sign, the picture that is its icon if it has one. A new campaign gets the four in [`faction.rs`](src/faction.rs), all of them original |
 | Team | Name, faction, the player who leads it, what it is on the tabletop, KTDash link, story, the sheet that it uses |
 | Operative | Team, name, nickname, role, story, its entry in the sheet of the team. The rest of the history follows from the battles |
@@ -32,7 +33,7 @@ Database access, network calls, interface code and rendering belong in the other
 | Battle | The address of a planet in the galaxy, the two players with their kill teams, which side won, story, the operatives who fought with their kills, scars and whether they fell, who reported and confirmed it, the mission it was played with |
 | LoreEntry, Event | Text, author, links, pictures, visibility, place in the chronicle, and for a relic who held it since when |
 
-Wars and special events are planned, but have no records yet ([#162](https://github.com/DiogoBettencourt/Mimir/issues/162) and [#110](https://github.com/DiogoBettencourt/Mimir/issues/110)). Rewards such as Renown are [to be decided](../docs/spec.md#to-be-decided).
+A War has one campaign so far, and shares nothing yet ([#162](https://github.com/DiogoBettencourt/Mimir/issues/162)). Special events are planned, but have no records yet ([#110](https://github.com/DiogoBettencourt/Mimir/issues/110)). Rewards such as Renown are [to be decided](../docs/spec.md#to-be-decided).
 
 ## Rules
 

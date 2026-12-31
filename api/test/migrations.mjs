@@ -42,3 +42,28 @@ test("a campaign from before the galaxy still opens, without its old planets", (
   for (const table of ["next_games", "battles", "changes", "galaxy_entries"]) assert.deepEqual(all(table), [], table);
   assert.deepEqual(database.prepare("PRAGMA foreign_key_check").all(), []);
 });
+
+test("each campaign from before Wars gets one of its own, with its players", () => {
+  const database = new DatabaseSync(":memory:");
+  const files = readdirSync(MIGRATIONS).sort();
+  const last = files.findIndex((file) => file.startsWith("0022"));
+  const apply = (names) => names.forEach((file) => database.exec(readFileSync(new URL(file, MIGRATIONS), "utf8")));
+  apply(files.slice(0, last));
+  database.exec(`
+    INSERT INTO users VALUES ('ansel', '1', 'Ansel', 1), ('bram', '2', 'Bram', 1);
+    INSERT INTO campaigns (id, name, template, description, created_at) VALUES
+      ('ember', 'Ember war', 'conquest', 'For the gate', 1), ('ice', 'Ice war', 'conquest', '', 2);
+    INSERT INTO memberships VALUES ('ember', 'ansel', 1), ('ember', 'bram', 3), ('ice', 'bram', 2);
+  `);
+  // Only this one, because later ones can change what it made.
+  apply([files[last]]);
+  const all = (sql) => database.prepare(sql).all().map((row) => ({ ...row }));
+  assert.deepEqual(all("SELECT campaigns.name, description, wars.name AS war, wars.created_at FROM campaigns JOIN wars ON wars.id = war_id ORDER BY campaigns.id"), [
+    { name: "Ember war", description: "For the gate", war: "Ember war", created_at: 1 },
+    { name: "Ice war", description: "", war: "Ice war", created_at: 2 },
+  ]);
+  assert.deepEqual(all("SELECT campaigns.id, user_id, joined_at FROM war_players JOIN campaigns USING (war_id) ORDER BY campaigns.id, joined_at"), [
+    { id: "ember", user_id: "ansel", joined_at: 1 }, { id: "ember", user_id: "bram", joined_at: 3 }, { id: "ice", user_id: "bram", joined_at: 2 },
+  ]);
+  assert.deepEqual(all("PRAGMA foreign_key_check"), []);
+});

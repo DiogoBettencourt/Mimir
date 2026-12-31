@@ -20,6 +20,7 @@ mod planet;
 mod sheet;
 mod team;
 mod terrain;
+mod war;
 
 pub use access::{
     Invite, InviteGuess, JoinRequest, Joined, NewInvite, OpenInvite, Session, SignInProblem,
@@ -57,3 +58,4 @@ pub use terrain::{
     INCH, LONGEST_SIDE, Length, MOST_CORNERS, MOST_PIECES, Point, Shape, Size, Terrain,
     TerrainContent, TerrainEdit, turned,
 };
+pub use war::{War, WarPlayer};
