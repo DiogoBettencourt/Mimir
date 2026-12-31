@@ -25,13 +25,13 @@ pub fn Screen(
     /// Whether to leave out the way back, because this is where it leads.
     #[prop(optional)]
     first: bool,
-    /// The address and the name of where the way back leads, if not to the campaigns.
+    /// The address and the name of where the way back leads, if not to the Wars.
     #[prop(optional, into)]
     back: Option<(String, String)>,
     children: Children,
 ) -> impl IntoView {
     Effect::new(move |_| title.with(|title| set_title(title)));
-    let (to, name) = back.unwrap_or_else(|| ("/".to_owned(), "Campaigns".to_owned()));
+    let (to, name) = back.unwrap_or_else(|| ("/".to_owned(), "Wars".to_owned()));
     view! {
         <header class="top">
             {match first {

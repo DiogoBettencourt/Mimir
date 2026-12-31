@@ -165,7 +165,8 @@ pub fn colour(open: Open, player: &str) -> &'static str {
 }
 
 pub fn colour_in(details: &CampaignDetails, player: &str) -> &'static str {
-    let mut players = details.players.iter();
+    // Of the whole War, so that nobody has another colour in another campaign.
+    let mut players = details.war_players.iter();
     let place = players.position(|one| one.id == player);
     COLOURS[place.unwrap_or_default() % COLOURS.len()]
 }
@@ -266,7 +267,7 @@ pub fn PlaceField(place: RwSignal<String>) -> impl IntoView {
     }
     let mut likely: Vec<_> = asked.iter().map(|place| place.system).collect();
     if war.warp {
-        let players = open.details.get_untracked().players;
+        let players = untrack(|| open.holders());
         let others = players.iter().map(|one| &one.id).filter(|id| **id != me);
         let places = std::iter::once(&me).chain(others);
         likely.extend(places.map(|id| war.traveller(id).at));
@@ -537,7 +538,7 @@ fn held(planets: usize, systems: usize) -> String {
 pub fn Holders() -> impl IntoView {
     let open = expect_context::<Open>();
     let chosen = RwSignal::new(None::<String>);
-    let players = move || open.details.with(|details| details.players.clone());
+    let players = move || open.holders();
     let bar = move || {
         let war = open.galaxy.war.get();
         let parts = players().into_iter().filter_map(|player| {
@@ -692,19 +693,21 @@ pub fn Home() -> impl IntoView {
             view! {
                 <h1>{campaign.name}</h1>
                 {(!campaign.description.is_empty()).then(|| view! { <p class="lead written">{campaign.description}</p> })}
-                {match (playable.get(), has_team.get()) {
-                    (true, _) => view! {
+                {match (open.joined.get(), playable.get(), has_team.get()) {
+                    // The button that joins comes before this.
+                    (false, ..) => ().into_any(),
+                    (true, true, _) => view! {
                         <div class="doit">
                             <A href=open.address("/next-game") attr:class="button main">"Plan the next game"</A>
                             <A href=open.address("/record") attr:class="button quiet">"Record a game"</A>
                         </div>
                     }.into_any(),
                     // The first step of a new campaign.
-                    (false, true) => view! {
+                    (true, false, true) => view! {
                         <p class="hint">{NEEDED}</p>
-                        <div class="doit"><A href=open.address("/players") attr:class="button main">"Invite a friend"</A></div>
+                        <div class="doit"><A href=open.war_address() attr:class="button main">"Invite a friend"</A></div>
                     }.into_any(),
-                    (false, false) => view! {
+                    (true, false, false) => view! {
                         <p class="hint">{NEEDED}</p>
                         <div class="doit"><A href=open.address("/edit-team") attr:class="button main">"Add a kill team"</A></div>
                     }.into_any(),
@@ -968,13 +971,9 @@ fn SystemPage(system: Address) -> impl IntoView {
             if !war.warp {
                 return None;
             }
-            let here = open.details.with(|details| {
-                let here = details
-                    .players
-                    .iter()
-                    .filter(|one| war.traveller(&one.id).at == system);
-                here.map(|one| named(open, &one.id)).collect::<Vec<_>>()
-            });
+            let players = open.holders().into_iter();
+            let here = players.filter(|one| war.traveller(&one.id).at == system);
+            let here: Vec<_> = here.map(|one| named(open, &one.id)).collect();
             let traveller = war.traveller(&me);
             let at = traveller.at;
             let text = if at == system {

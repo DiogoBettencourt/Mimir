@@ -23,8 +23,9 @@ mod session;
 mod sheet;
 mod sign_in;
 mod team;
+mod war;
 
-use access::Member;
+use access::{Member, WarMember};
 use error::Result;
 use library::Kind;
 use shared::{Health, User};
@@ -100,8 +101,12 @@ async fn for_user(
         (Method::Post, ["invites"]) => invite::create(database, &user.id, None).await,
         (Method::Delete, ["invites", id]) => invite::cancel(database, None, id).await,
         (Method::Post, ["join"]) => invite::accept(request, database, &user.id).await,
-        (Method::Get, ["campaigns"]) => campaign::list(database, user).await,
-        (Method::Post, ["campaigns"]) => campaign::create(request, database, user).await,
+        (Method::Get, ["wars"]) => war::list(database, user).await,
+        (Method::Post, ["wars"]) => war::create(request, database, user).await,
+        (_, ["wars", id, rest @ ..]) => {
+            let member = WarMember::find(database, user, id).await?;
+            for_war_member(request, rest, database, &member).await
+        }
         (_, ["sheets", rest @ ..]) => sheet::respond(request, rest, database, user).await,
         (_, ["terrain", rest @ ..]) => {
             library::respond(request, rest, database, user, Kind::Terrain).await
@@ -117,7 +122,27 @@ async fn for_user(
     }
 }
 
+/// Answers requests about one War. The parts are what follows its ID.
+async fn for_war_member(
+    request: &mut Request,
+    parts: &[&str],
+    database: &D1Database,
+    member: &WarMember,
+) -> Result<Response> {
+    let war = Some(member.war_id());
+    match (&request.method(), parts) {
+        (Method::Get, []) => war::details(database, member).await,
+        (Method::Patch, []) => war::edit(request, database, member).await,
+        (Method::Get, ["invites"]) => invite::list(database, war).await,
+        (Method::Post, ["invites"]) => invite::create(database, member.user_id(), war).await,
+        (Method::Delete, ["invites", id]) => invite::cancel(database, war, id).await,
+        _ => Err(error::not_found()),
+    }
+}
+
 /// Answers requests about one campaign. The parts are what follows its ID.
+///
+/// Every player of the War may look at it, so whatever is not a `GET` needs the check in here.
 async fn for_member(
     request: &mut Request,
     parts: &[&str],
@@ -125,7 +150,14 @@ async fn for_member(
     database: &D1Database,
     member: &Member,
 ) -> Result<Response> {
-    match (&request.method(), parts) {
+    let method = request.method();
+    if (&method, parts) == (&Method::Post, &["join"]) {
+        return campaign::join(database, member).await;
+    }
+    if method != Method::Get && !member.has_joined() {
+        return Err(error::not_joined());
+    }
+    match (&method, parts) {
         (Method::Get, []) => campaign::details(database, member).await,
         (Method::Patch, []) => campaign::edit(request, database, member).await,
         (Method::Get, ["changes"]) => {
@@ -135,13 +167,6 @@ async fn for_member(
         (Method::Post, ["changes", id, "undo"]) => {
             change::undo(database, member, id).await?;
             Ok(ResponseBuilder::new().with_status(204).empty())
-        }
-        (Method::Get, ["invites"]) => invite::list(database, Some(member.campaign_id())).await,
-        (Method::Post, ["invites"]) => {
-            invite::create(database, member.user_id(), Some(member.campaign_id())).await
-        }
-        (Method::Delete, ["invites", id]) => {
-            invite::cancel(database, Some(member.campaign_id()), id).await
         }
         (Method::Put, ["next-games"]) => game::plan(request, database, member).await,
         (Method::Delete, ["next-games", id]) => game::call_off(database, member, id).await,

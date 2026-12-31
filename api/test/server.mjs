@@ -112,9 +112,9 @@ const count = async (table) =>
 const hash = (text) => createHash("sha256").update(text).digest("base64url");
 const now = () => Math.floor(Date.now() / 1000);
 
-/** Has a player create an invite code. */
-async function invite(cookie, campaign) {
-  const path = campaign ? `/api/campaigns/${campaign}/invites` : "/api/invites";
+/** Has a player create an invite code, which leads into a War if there is one. */
+async function invite(cookie, war) {
+  const path = war ? `/api/wars/${war}/invites` : "/api/invites";
   const response = await post(path, { headers: { cookie } });
   assert.equal(response.status, 200);
   const { code, expires_at } = await response.json();
@@ -175,8 +175,8 @@ test("the migrations apply to a D1 database", async () => {
 
 test("the database refuses rows that point to nothing", async () => {
   const insert = database
-    .prepare("INSERT INTO memberships (campaign_id, user_id, joined_at) VALUES (?, ?, ?)")
-    .bind("no-campaign", "no-user", 0);
+    .prepare("INSERT INTO war_players (war_id, user_id, joined_at) VALUES (?, ?, ?)")
+    .bind("no-war", "no-user", 0);
   await assert.rejects(insert.run(), /FOREIGN KEY/);
 });
 
@@ -493,33 +493,37 @@ const CAMPAIGN_ADDRESSES = ["", "/galaxy", "/lore", "/lore/public", "/lore/priva
 
 test("campaigns are only for players who are signed in", async () => {
   await campaigns();
-  for (const path of ["campaigns", ...CAMPAIGN_ADDRESSES.map((rest) => `campaigns/ours${rest}`)]) {
+  for (const path of ["wars", "wars/ours-war", ...CAMPAIGN_ADDRESSES.map((rest) => `campaigns/ours${rest}`)]) {
     await assertError(await get(path), 401, "signed_out");
   }
 });
 
-test("a campaign of others looks like one that does not exist", async () => {
+test("a War or a campaign of others looks like one that does not exist", async () => {
   const { cookies } = await campaigns();
   for (const rest of CAMPAIGN_ADDRESSES) {
     const theirs = await assertError(await get(`campaigns/ours${rest}`, cookies.cato), 404, "not_found");
     const none = await assertError(await get(`campaigns/none${rest}`, cookies.cato), 404, "not_found");
     assert.deepEqual(theirs, none);
   }
-  const list = await read("campaigns", cookies.cato);
-  assert.deepEqual(list.map(({ id }) => id), ["theirs"]);
+  for (const rest of ["", "/invites"]) {
+    const theirs = await assertError(await get(`wars/ours-war${rest}`, cookies.cato), 404, "not_found");
+    assert.deepEqual(theirs, await assertError(await get(`wars/none${rest}`, cookies.cato), 404, "not_found"));
+  }
+  assert.deepEqual((await read("wars", cookies.cato)).map(({ war }) => war.id), ["theirs-war"]);
 });
 
 test("a member sees the campaign and its players, and nothing of others", async () => {
   const { cookies, ids } = await campaigns();
-  assert.deepEqual((await read("campaigns", cookies.dara)).map(({ id }) => id), ["ours"]);
+  assert.deepEqual((await read("wars", cookies.dara)).map(({ war }) => war.id), ["ours-war"]);
 
-  const { campaign, players, factions } = await read("campaigns/ours", cookies.dara);
+  const { campaign, players, war_players, factions } = await read("campaigns/ours", cookies.dara);
   assert.equal(campaign.name, "The ours war");
   assert.deepEqual(players, [
     { id: ids.ansel, name: "Ansel" },
     { id: ids.dara, name: "Dara" },
     { id: ids.bram, name: "bram" },
   ]);
+  assert.deepEqual(war_players, players);
 
   assert.deepEqual(factions.map(({ id }) => id), ["ours-faction"]);
 });
@@ -751,11 +755,22 @@ test("the log comes in pages", async () => {
   assert.ok(!JSON.stringify(first).includes("number"));
 });
 
-const start = (body, cookie) =>
-  post("/api/campaigns", { headers: cookie ? { cookie } : {}, body: JSON.stringify(body) });
+/** Starts a War with its first campaign. They have the same name unless told otherwise. */
+const start = (campaign, cookie, name = campaign.name) =>
+  post("/api/wars", { headers: cookie ? { cookie } : {}, body: JSON.stringify({ name, campaign }) });
 
 const enter = (code, cookie) =>
   post("/api/join", { headers: cookie ? { cookie } : {}, body: JSON.stringify({ code }) });
+
+const joinCampaign = (id, cookie) => post(`/api/campaigns/${id}/join`, { headers: { cookie } });
+
+/** Brings a player into a War with a code of another one, and into one of its campaigns. */
+async function bring(cookie, war, campaign, from) {
+  assert.equal((await enter(await invite(from, war), cookie)).status, 200);
+  assert.equal((await joinCampaign(campaign, cookie)).status, 204);
+}
+
+const warOf = async (id, cookie) => (await read(`campaigns/${id}`, cookie)).campaign.war_id;
 
 /** The IDs of those who play in the War of a campaign, the first one first. */
 const warPlayers = async (campaign) => {
@@ -777,7 +792,7 @@ const playersOf = async (id, cookie) =>
 
 test("a player starts a campaign with the ready-made factions, in an untouched galaxy", async () => {
   const { cookies, ids } = await campaigns();
-  const response = await start({ name: " Ember war ", description: " For\nthe gate " }, cookies.ansel);
+  const response = await start({ name: " Ember war ", description: " For\nthe gate " }, cookies.ansel, " The Long War ");
   assert.equal(response.status, 200);
   const campaign = await response.json();
   assert.equal(campaign.name, "Ember war");
@@ -785,29 +800,32 @@ test("a player starts a campaign with the ready-made factions, in an untouched g
   assert.equal(campaign.template, "conquest");
   const { factions, ...rest } = await read(`campaigns/${campaign.id}`, cookies.ansel);
   assert.deepEqual(rest, {
-    campaign, players: [{ id: ids.ansel, name: "Ansel" }], teams: [], operatives: [], next_games: [], battles: [],
+    campaign, players: [{ id: ids.ansel, name: "Ansel" }], war_players: [{ id: ids.ansel, name: "Ansel" }], teams: [], operatives: [], next_games: [], battles: [],
   });
-  assert.equal((await read("campaigns", cookies.ansel))[0].id, campaign.id);
+  const war = { id: campaign.war_id, name: "The Long War", created_at: campaign.created_at };
+  const whole = { war, players: rest.players, campaigns: [{ campaign, joined: [ids.ansel] }] };
+  assert.deepEqual((await read("wars", cookies.ansel))[0], whole);
+  assert.deepEqual(await read(`wars/${war.id}`, cookies.ansel), whole);
   // Nothing happened there, except that the campaign began.
   assert.deepEqual(await read(`campaigns/${campaign.id}/galaxy`, cookies.ansel), [{
     number: 1, campaign: campaign.id, player: ids.ansel, at: campaign.created_at, deed: { type: "begin", system: HOME },
   }]);
   assert.deepEqual(factions.map(({ sign }) => sign), ["flame", "lantern", "cog", "thorns"]);
   assert.deepEqual(factions.map(({ name }) => name), ["Ashen Concord", "Lantern Host", "Rust Synod", "Thornborn"]);
-  // A second campaign gets things of its own.
+  // A second War gets things of its own.
   const other = await read(`campaigns/${await started("Another", cookies.ansel)}`, cookies.ansel);
   assert.notEqual(other.campaign.war_id, campaign.war_id);
-  assert.deepEqual(await row("wars", campaign.war_id), { id: campaign.war_id, name: "Ember war", created_at: campaign.created_at });
   assert.deepEqual(await warPlayers(campaign.id), [ids.ansel]);
   assert.ok(!factions.some(({ id }) => other.factions.some((faction) => faction.id === id)));
 });
 
-test("a campaign that cannot be started leaves nothing behind", async () => {
+test("a War that cannot be started leaves nothing behind", async () => {
   const { cookies } = await campaigns();
   const before = [await count("campaigns"), await count("wars")];
   for (const body of [{}, { name: " " }, { name: "x".repeat(101) }, { name: "x", description: "x".repeat(1001) }]) {
     await assertError(await start(body, cookies.ansel), 400, "invalid");
   }
+  await assertError(await start({ name: "x" }, cookies.ansel, " "), 400, "invalid");
   await assertError(await start({ name: "x" }), 401, "signed_out");
   assert.deepEqual([await count("campaigns"), await count("wars")], before);
 });
@@ -853,8 +871,8 @@ const at = (planet) => `${HOME}.${planet}`;
 async function played(name) {
   const { cookies, ids } = await campaigns();
   const id = await started(name, cookies.ansel);
-  assert.equal((await enter(await invite(cookies.ansel, id), cookies.bram)).status, 200);
   const { campaign: { war_id }, factions: [one, two, three] } = await read(`campaigns/${id}`, cookies.ansel);
+  await bring(cookies.bram, war_id, id, cookies.ansel);
   const send = (method, path, body, cookie) => post(`/api/campaigns/${id}/${path}`, {
     method, headers: { cookie }, body: body && JSON.stringify(body),
   });
@@ -905,7 +923,7 @@ async function another(war, id, names, start = HOME) {
 
 test("two players plan their next game, change it and call it off", async () => {
   const war = await played("Planned");
-  assert.equal((await enter(await invite(war.ansel, war.id), war.dara)).status, 200);
+  await bring(war.dara, war.war_id, war.id, war.ansel);
   const [first, second, third, fourth] = war.teams;
   const plan = (body, cookie = war.ansel) => war.send("PUT", "next-games", body, cookie);
   const callOff = (id, cookie) => war.send("DELETE", `next-games/${id}`, undefined, cookie);
@@ -1035,7 +1053,7 @@ test("a game stays while something that happened later needs it", async () => {
 
 test("a game only counts if the holder of its planet was in it", async () => {
   const war = await played("Held");
-  assert.equal((await enter(await invite(war.ansel, war.id), war.dara)).status, 200);
+  await bring(war.dara, war.war_id, war.id, war.ansel);
   const [lamp] = await teamsFor(war.id, war.dara, [[war.one, war.ids.dara]]);
   // Both are reported before either counts.
   const first = await war.add();
@@ -1077,7 +1095,7 @@ test("a report can be withdrawn", async () => {
 
 test("a game ends what its two players had planned", async () => {
   const war = await played("Ended");
-  assert.equal((await enter(await invite(war.ansel, war.id), war.dara)).status, 200);
+  await bring(war.dara, war.war_id, war.id, war.ansel);
   const [lamp] = await teamsFor(war.id, war.dara, [[war.one, war.ids.dara]]);
   const plan = { place: at(1), team_a_id: war.teams[1].id, team_b_id: war.teams[2].id };
   assert.equal((await war.send("PUT", "next-games", plan, war.ansel)).status, 204);
@@ -1112,7 +1130,7 @@ test("a report has to make sense, and concerns only its campaign", async () => {
 
 test("two players confirming at once confirm it once", async () => {
   const war = await played("At once");
-  assert.equal((await enter(await invite(war.ansel, war.id), war.dara)).status, 200);
+  await bring(war.dara, war.war_id, war.id, war.ansel);
   const battle = await war.add();
   const before = (await war.changes()).length;
   const answers = await Promise.all([war.confirm(battle, war.bram), war.confirm(battle, war.dara)]);
@@ -1522,30 +1540,91 @@ test("a team only uses sheets of players in its War", async () => {
   await assertError(await war.send("PUT", `teams/${war.teams[0].id}/sheet`, {}, war.cato), 404, "not_found");
 });
 
-test("a campaign code brings one player in", async () => {
+test("a code brings one player into a War, but into none of its campaigns", async () => {
   const { cookies, ids } = await campaigns();
   const id = await started("Join", cookies.ansel);
-  const code = await invite(cookies.ansel, id);
-  // A member does not use it up.
+  const war_id = await warOf(id, cookies.ansel);
+  const code = await invite(cookies.ansel, war_id);
+  // A player of the War does not use it up.
   assert.equal((await enter(code, cookies.ansel)).status, 200);
   const joined = await enter(` ${code.toLowerCase()}`, cookies.bram);
-  assert.deepEqual(await joined.json(), { campaign_id: id });
-  assert.deepEqual(await playersOf(id, cookies.bram), ["Ansel", "bram"]);
+  assert.deepEqual(await joined.json(), { war_id });
+  assert.deepEqual(await warPlayers(id), [ids.ansel, ids.bram]);
+  assert.deepEqual(await playersOf(id, cookies.bram), ["Ansel"]);
   // Again, as after a lost answer.
   assert.equal((await enter(code, cookies.bram)).status, 200);
   await assertError(await enter(code, cookies.cato), 404, "not_found");
-  assert.deepEqual(await playersOf(id, cookies.ansel), ["Ansel", "bram"]);
-  // Whoever joins a campaign plays in its War, and nobody else does.
   assert.deepEqual(await warPlayers(id), [ids.ansel, ids.bram]);
 });
 
-test("codes that lead into no campaign, or no longer do, bring nobody in", async () => {
+test("the players of a War join its campaigns without a code", async () => {
+  const { cookies, ids } = await campaigns();
+  const id = await started("One tap", cookies.ansel);
+  const war_id = await warOf(id, cookies.ansel);
+  await assertError(await joinCampaign(id, cookies.bram), 404, "not_found");
+  await enter(await invite(cookies.ansel, war_id), cookies.bram);
+  // Twice at the same time, as with a double tap.
+  const responses = await Promise.all([1, 2].map(() => joinCampaign(id, cookies.bram)));
+  assert.deepEqual(responses.map(({ status }) => status), [204, 204]);
+  assert.deepEqual(await playersOf(id, cookies.bram), ["Ansel", "bram"]);
+  const [{ joined }] = (await read(`wars/${war_id}`, cookies.bram)).campaigns;
+  assert.deepEqual(joined.sort(), [ids.ansel, ids.bram].sort());
+  // The database refuses others too.
+  await assert.rejects(add("memberships", { campaign_id: id, user_id: ids.cato, joined_at: 1 }), /only players of a War/);
+});
+
+test("who has not joined a campaign of the War only looks at it", async () => {
+  const war = await played("Looking");
+  const battle = await war.add();
+  await enter(await invite(war.ansel, war.war_id), war.dara);
+  const story = async (edit) => {
+    const response = await war.send("POST", "lore", { kind: "story", title: "T", body: "B", visibility: "public", ...edit }, war.ansel);
+    return (await response.json()).id;
+  };
+  const [open, secret] = [await story(), await story({ visibility: "private" })];
+  const seen = await read(`campaigns/${war.id}`, war.dara);
+  assert.deepEqual(seen, await war.details());
+  assert.deepEqual(seen.players.map(({ name }) => name), ["Ansel", "bram"]);
+  assert.deepEqual(seen.war_players.map(({ name }) => name), ["Ansel", "Dara", "bram"]);
+  assert.deepEqual((await read(`campaigns/${war.id}/lore`, war.dara)).map(({ id }) => id), [open]);
+  await assertError(await get(`campaigns/${war.id}/lore/${secret}`, war.dara), 404, "not_found");
+  assert.ok(!JSON.stringify(await read(`campaigns/${war.id}/changes`, war.dara)).includes(secret));
+  await read(`campaigns/${war.id}/galaxy`, war.dara);
+
+  const [{ id: change }] = await war.changes();
+  const before = await war.changes();
+  for (const [method, path, body] of [
+    ["PATCH", "", { name: "Mine" }], ["POST", `changes/${change}/undo`], ["PUT", "next-games", war.report], ["POST", "battles", war.report],
+    ["PUT", `battles/${battle.id}/confirmation`, battle], ["DELETE", `battles/${battle.id}`], ["POST", "factions", {}],
+    ["POST", "teams", {}], ["DELETE", `teams/${war.teams[2].id}`], ["POST", "galaxy", {}], ["DELETE", "galaxy/1"],
+    ["POST", "lore", {}], ["DELETE", `lore/${open}`], ["POST", "pictures", {}],
+  ]) await assertError(await war.send(method, path, body, war.dara), 403, "forbidden");
+  assert.deepEqual(await war.changes(), before);
+  // After that, they take part.
+  assert.equal((await joinCampaign(war.id, war.dara)).status, 204);
+  assert.equal((await war.confirm(battle, war.dara)).status, 204);
+});
+
+test("any player of a War can change its name", async () => {
   const { cookies } = await campaigns();
-  const id = await started("Closed", cookies.ansel);
+  const id = await started("Old name", cookies.ansel);
+  const war_id = await warOf(id, cookies.ansel);
+  const rename = (name, cookie) => post(`/api/wars/${war_id}`, { method: "PATCH", headers: { cookie }, body: JSON.stringify({ name }) });
+  await assertError(await rename("Mine", cookies.bram), 404, "not_found");
+  await enter(await invite(cookies.ansel, war_id), cookies.bram);
+  for (const name of [" ", "x".repeat(101), 5]) await assertError(await rename(name, cookies.bram), 400, "invalid");
+  assert.equal((await rename(" New name ", cookies.bram)).status, 204);
+  const { war, campaigns: [{ campaign }] } = await read(`wars/${war_id}`, cookies.ansel);
+  assert.deepEqual([war.name, campaign.name], ["New name", "Old name"]);
+});
+
+test("codes that lead into no War, or no longer do, bring nobody in", async () => {
+  const { cookies } = await campaigns();
+  const war_id = await warOf(await started("Closed", cookies.ansel), cookies.ansel);
   const plain = await invite(cookies.ansel);
   await assertError(await enter(plain, cookies.bram), 404, "not_found");
-  const expired = await invite(cookies.ansel, id);
-  await database.prepare("UPDATE invites SET expires_at = ? WHERE campaign_id = ?").bind(now() - 1, id).run();
+  const expired = await invite(cookies.ansel, war_id);
+  await database.prepare("UPDATE invites SET expires_at = ? WHERE war_id = ?").bind(now() - 1, war_id).run();
   for (const code of [expired, "", "wrong", "x".repeat(300)]) {
     await assertError(await enter(code, cookies.bram), 404, "not_found");
   }
@@ -1558,29 +1637,30 @@ test("codes that lead into no campaign, or no longer do, bring nobody in", async
 test("two players cannot join with the same code at the same time", async () => {
   const { cookies } = await campaigns();
   const id = await started("Race", cookies.ansel);
-  const code = await invite(cookies.ansel, id);
+  const code = await invite(cookies.ansel, await warOf(id, cookies.ansel));
   const responses = await Promise.all([cookies.bram, cookies.cato].map((c) => enter(code, c)));
   assert.deepEqual(responses.map(({ status }) => status).sort(), [200, 404]);
-  assert.equal((await playersOf(id, cookies.ansel)).length, 2);
+  assert.equal((await warPlayers(id)).length, 2);
 });
 
-test("a campaign code also signs in: with a new account, or an old one", async () => {
-  const { cookies } = await campaigns();
+test("the code of a War also signs in: with a new account, or an old one", async () => {
+  const { cookies, ids } = await campaigns();
   await forgetGuesses();
   const id = await started("Newcomers", cookies.ansel);
+  const war_id = await warOf(id, cookies.ansel);
   const erin = { id: "1234567890123456799", username: "erin", global_name: "Erin" };
-  const cookie = session(await signIn(erin, await invite(cookies.ansel, id)));
-  assert.deepEqual(await playersOf(id, cookie), ["Ansel", "Erin"]);
-  assert.equal((await warPlayers(id)).length, 2);
-  const again = session(await signIn(BRAM, await invite(cookies.ansel, id)));
-  assert.deepEqual(await playersOf(id, again), ["Ansel", "Erin", "bram"]);
+  const cookie = session(await signIn(erin, await invite(cookies.ansel, war_id)));
+  assert.deepEqual((await read(`wars/${war_id}`, cookie)).players.map(({ name }) => name), ["Ansel", "Erin"]);
+  await signIn(BRAM, await invite(cookies.ansel, war_id));
+  const players = await warPlayers(id);
+  assert.deepEqual([players.length, players[2]], [3, ids.bram]);
 });
 
-test("only members see, create and cancel the codes of a campaign", async () => {
+test("only players of a War see, create and cancel its codes", async () => {
   const { cookies } = await campaigns();
-  const id = await started("Codes", cookies.ansel);
-  await invite(cookies.ansel, id);
-  const path = `campaigns/${id}/invites`;
+  const war_id = await warOf(await started("Codes", cookies.ansel), cookies.ansel);
+  await invite(cookies.ansel, war_id);
+  const path = `wars/${war_id}/invites`;
   const [open, ...others] = await read(path, cookies.ansel);
   assert.equal(others.length, 0);
   assert.ok(!(await openInvites(cookies.ansel)).some((code) => code.id === open.id));

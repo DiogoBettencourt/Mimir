@@ -150,7 +150,7 @@ pub fn Missions() -> impl IntoView {
         .campaign
         .as_ref()
         .map(|id| (format!("/campaigns/{id}"), "Campaign".to_owned()));
-    let back = back.unwrap_or_else(|| ("/".to_owned(), "Campaigns".to_owned()));
+    let back = back.unwrap_or_else(|| ("/".to_owned(), "Wars".to_owned()));
     view! {
         <Screen title=title back=back>
             <p class="lead">"Build the board from the terrain you own, and agree on what the game is about."</p>

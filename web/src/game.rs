@@ -37,10 +37,9 @@ fn fighters(open: Open, game: &NextGame) -> [Side; 2] {
 
 /// Whether the campaign has what a game needs: kill teams of two players.
 pub fn can_play(open: Open) -> bool {
-    open.teams.with(|teams| {
-        let first = teams.first();
-        first.is_some_and(|first| teams.iter().any(|team| team.owner_id != first.owner_id))
-    })
+    let teams = open.fighting();
+    let first = teams.first();
+    first.is_some_and(|first| teams.iter().any(|team| team.owner_id != first.owner_id))
 }
 
 pub const NEEDED: &str =
@@ -56,7 +55,7 @@ pub fn NobodyToPlay(title: &'static str) -> impl IntoView {
             <p class="lead">{NEEDED}</p>
             <div class="doit">
                 <A href=open.address("/edit-team") attr:class="button main">"Add a kill team"</A>
-                <A href=open.address("/players") attr:class="button quiet">"Invite a friend"</A>
+                <A href=open.war_address() attr:class="button quiet">"Invite a friend"</A>
             </div>
         </article>
     }
@@ -66,7 +65,7 @@ pub fn NobodyToPlay(title: &'static str) -> impl IntoView {
 /// there is no choice. Where nothing is clear, the player chooses.
 pub fn likely_teams(open: Open) -> (String, String) {
     let me = expect_context::<User>().id;
-    let teams = open.teams.get_untracked();
+    let teams = untrack(|| open.fighting());
     let (mine, others): (Vec<_>, Vec<_>) = teams.into_iter().partition(|team| team.owner_id == me);
     let mine = mine.into_iter().next();
     let mut others = others.into_iter();
@@ -106,7 +105,7 @@ pub fn are_two(one: RwSignal<String>, other: RwSignal<String>) -> bool {
 #[component]
 pub fn Sides(one: RwSignal<String>, other: RwSignal<String>) -> impl IntoView {
     let open = expect_context::<Open>();
-    let teams = open.teams.get_untracked();
+    let teams = untrack(|| open.fighting());
     let field = |id: &'static str, label: &'static str, value: RwSignal<String>| {
         let teams = teams.iter().map(|team| {
             let name = format!("{}, led by {}", team.name, open.player(&team.owner_id));

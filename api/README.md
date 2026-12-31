@@ -2,11 +2,11 @@
 
 Mimir's server: a Cloudflare Worker written in Rust with [workers-rs](https://github.com/cloudflare/workers-rs). It handles sign-in, access checks and campaign data, and serves the built [`web`](../web/README.md) files.
 
-> **Status: started.** The server runs, reports errors, has a [database](migrations) and signs players in with Discord, manages invite codes and gives players what they may see of their campaigns. Players can start campaigns, join them with a code, edit their settings, add kill teams and operatives, report and confirm the games they played, and write and search lore with pictures. Edits are logged and can be undone.
+> **Status: started.** The server runs, reports errors, has a [database](migrations) and signs players in with Discord, manages invite codes and gives players what they may see of their campaigns. Players can start Wars, join them with a code, join the campaigns in them, edit their settings, add kill teams and operatives, report and confirm the games they played, and write and search lore with pictures. Edits are logged and can be undone.
 
 ## Rules for this crate
 
-- **Check access on every request.** The user must be signed in and belong to the campaign. There are no roles. Members can edit everything they can see, except the [sheets](#sheets) of others. The [feature specs](../docs/feature_specs.md) also limit who edits systems, planets and stories, which is not built yet ([#91](https://github.com/DiogoBettencourt/Mimir/issues/91), [#92](https://github.com/DiogoBettencourt/Mimir/issues/92) and [#165](https://github.com/DiogoBettencourt/Mimir/issues/165)).
+- **Check access on every request.** The user must be signed in and play in the War. They can look at all of its campaigns, and change something only in those that they joined. There are no roles. Whoever joined can edit everything they can see, except the [sheets](#sheets) of others. The [feature specs](../docs/feature_specs.md) also limit who edits systems, planets and stories, which is not built yet ([#91](https://github.com/DiogoBettencourt/Mimir/issues/91), [#92](https://github.com/DiogoBettencourt/Mimir/issues/92) and [#165](https://github.com/DiogoBettencourt/Mimir/issues/165)).
 - **Filter hidden content here.** Secret lore must never be sent to a player who can't see it.
 - **Log every campaign change**, with who made it, so any player can undo it.
 - **Draw random missions and special events here**, never in the browser, so that nobody can draw again until they like the result. This is not built yet ([#30](https://github.com/DiogoBettencourt/Mimir/issues/30) and [#110](https://github.com/DiogoBettencourt/Mimir/issues/110)).
@@ -18,7 +18,7 @@ Mimir's server: a Cloudflare Worker written in Rust with [workers-rs](https://gi
 
 1. The sign-in screen sends a form, with an invite code if the player has one, to `POST /api/auth/discord`. The Worker leads the browser to Discord with the `identify` scope, which gives the user's ID and name but no email address. A cookie remembers the attempt for 10 minutes.
 2. Discord returns the user to `/api/auth/callback`. The Worker checks that `state` matches the value in the cookie, then exchanges the code. It also uses [PKCE](https://docs.discord.com/developers/topics/oauth2#pkce), so that a code is useless without the cookie. Discord's token is not kept.
-3. A new account also needs a valid invite code, which works once and expires. The code of a campaign also brings the player into that campaign, with a new account or an old one. While there are no accounts, `SETUP_CODE` is accepted instead.
+3. A new account also needs a valid invite code, which works once and expires. The code of a War also brings the player into that War, with a new account or an old one. While there are no accounts, `SETUP_CODE` is accepted instead.
 4. The browser gets a session cookie for 30 days and goes to the app. If something went wrong, it goes to `/sign-in?problem=<code>` instead, with a code from `SignInProblem` in [`shared`](../shared/README.md).
 
 `GET /api/me` gives the account of the player who is signed in, or the error `signed_out`. `POST /api/auth/sign-out` ends the session.
@@ -30,10 +30,10 @@ Mimir's server: a Cloudflare Worker written in Rust with [workers-rs](https://gi
 | `GET /api/invites` | Lists the codes that still work: the first 4 letters, who created them and when they expire |
 | `POST /api/invites` | Creates a code, which admits one account within 30 days. Only this answer contains the whole code |
 | `DELETE /api/invites/<id>` | Cancels a code that nobody has used |
-| `GET`, `POST` and `DELETE` under `/api/campaigns/<id>/invites` | The same for the codes of one campaign, only for its members |
-| `POST /api/join` | Brings the player into the campaign of the code in `{"code":"…"}`, and gives its ID as `campaign_id` |
+| `GET`, `POST` and `DELETE` under `/api/wars/<id>/invites` | The same for the codes of one War, only for its players |
+| `POST /api/join` | Brings the player into the War of the code in `{"code":"…"}`, and gives its ID as `war_id`. The player is in none of its campaigns yet |
 
-Any player can do this with the codes that lead into no campaign, also with those of others. The codes of a campaign do not appear among them. A code has 80 random bits. Small letters, spaces and a letter O for a zero do not matter when someone types it.
+Any player can do this with the codes that lead into no War, also with those of others. The codes of a War do not appear among them. A code has 80 random bits. Small letters, spaces and a letter O for a zero do not matter when someone types it.
 
 ### What keeps this safe
 
@@ -43,13 +43,16 @@ Any player can do this with the codes that lead into no campaign, also with thos
 - Every request that can change something must come from the app itself, according to the `Sec-Fetch-Site` header that browsers add. To try one with another program, send `Sec-Fetch-Site: same-origin`.
 - Someone without an account can try 5 codes an hour, and each try takes a new round through Discord. To count this, the Worker keeps the Discord IDs of people who try. They are removed the next time someone tries a code, once they are an hour old.
 
-## Campaigns
+## Wars and campaigns
 
 | Request | What it gives |
 | --- | --- |
-| `GET /api/campaigns` | The campaigns that the player is in |
-| `POST /api/campaigns` | The new campaign, in a new War with the same name. Takes `{"name":"…","description":"…"}`, and gives the War the four factions from [`shared`](../shared/README.md) |
-| `GET /api/campaigns/<id>` | The campaign, its players, the factions, kill teams and operatives of its War, its next games, and its battles, the latest first |
+| `GET /api/wars` | The Wars that the player is in, each with its players, its campaigns and who joined them |
+| `GET /api/wars/<id>` | One of them |
+| `POST /api/wars` | The first campaign of a new War. Takes `{"name":"…","campaign":{"name":"…","description":"…"}}`, and gives the War the four factions from [`shared`](../shared/README.md) |
+| `PATCH /api/wars/<id>` | Nothing. Changes the name. Takes `{"name":"…"}` |
+| `POST /api/campaigns/<id>/join` | Nothing. Has a player of the War take part in the campaign |
+| `GET /api/campaigns/<id>` | The campaign, its players and those of its War, the factions, kill teams and operatives of its War, its next games, and its battles, the latest first |
 | `PATCH /api/campaigns/<id>` | Nothing. Changes the `name`, the `description` or both |
 | `PUT /api/campaigns/<id>/next-games` | Nothing. Plans the next game of two players or changes it. Takes `{"place":"…","team_a_id":"…","team_b_id":"…"}`, with the address of a planet in the [galaxy](../galaxy/README.md) and the kill teams of two players, one of them the player who asks. The rules of the galaxy say who may choose which place |
 | `DELETE /api/campaigns/<id>/next-games/<game>` | Nothing. Calls a next game off |
@@ -90,7 +93,7 @@ The files are in the R2 bucket `IMAGES`, which has no public address. All of it 
 
 - **Who sees one:** whoever may read an entry that has it, checked each time. The address names the entry too. A browser may keep the file, but has to ask before it shows it again. The answer is then short, because a file never changes.
 - **Who adds one to an entry:** whoever may edit the entry, but only pictures that they sent themselves or that the entry has already. Otherwise anyone could look at a picture by putting it into an entry of their own.
-- **Icons of factions:** every campaign of the War shows them to its members. The same rule says which picture a player can choose, and it has to be a square of at most 256 pixels.
+- **Icons of factions:** every campaign of the War shows them to its players. The same rule says which picture a player can choose, and it has to be a square of at most 256 pixels.
 - **What is kept:** a JPEG file of at most 1,600 by 1,600 pixels and 1.5 MB, without anything that is not needed to show it. This is where [`jpeg.rs`](src/jpeg.rs) takes out the place and the time that a camera writes into its photos. The app makes pictures smaller before it sends them, because the Worker has no time for that. A player can add 100 in a day.
 - **When they go:** every day, the Worker notes which pictures no entry and no faction has. After 30 days, an undo does not bring them back any more, and a day later it removes them. This includes those that a player chose and never saved. The time is in [`wrangler.toml`](wrangler.toml).
 
@@ -102,7 +105,7 @@ A sheet has the stats and rules of a kind of kill team, in the words of the play
 | --- | --- |
 | `GET /api/sheets` | The sheets that the player may see, without their contents. Their own removed ones are among them |
 | `POST /api/sheets` | The new sheet. Takes `{"name":"…"}`, and `"copy_of":"…"` to start from another one that the player may see |
-| `GET /api/sheets/<id>` | The sheet, who filled it in, and the teams that use it in the player's Wars, each with the latest campaign there that the player is in |
+| `GET /api/sheets/<id>` | The sheet, who filled it in, and the teams that use it in the player's Wars, each with the latest campaign there, of those that the player joined if there are any |
 | `PUT /api/sheets/<id>` | The sheet as it is now. Takes `{"name":"…","content":{…},"revision":1}` with the whole [content](../shared/src/sheet.rs), and the revision that the player changed. Gives the error `conflict` if there is a newer one |
 | `DELETE /api/sheets/<id>` | Nothing. Removes the sheet if no team uses it |
 | `POST /api/sheets/<id>/restore` | Nothing. Brings a removed sheet back |
@@ -136,20 +139,20 @@ All of it is in [`library.rs`](src/library.rs), and every change goes through it
 Three steps in [`lib.rs`](src/lib.rs) lead to an answer, so that a new address cannot forget a check:
 
 1. `respond` answers the few addresses that work without an account. All others need a session.
-2. `for_user` answers what concerns every player. For anything about a campaign, it looks up the membership, in the campaign and in its War.
+2. `for_user` answers what concerns every player. For anything about a War or a campaign, it looks up whether the player is in the War. `for_member` refuses changes by players who have not joined the campaign, with the error `forbidden`.
 3. `for_member` answers what is in a campaign. It gets a `Member`, which only that lookup can make.
 
 [`access.rs`](src/access.rs) has the rule for who may see which lore entry. Use it in every query for lore, also for searches and counts. Never load hidden content and filter it afterwards.
 
 Links to entries that a player may not see are left out of every answer. When that player saves the entry, [`lore.rs`](src/lore.rs) keeps those links without a word about them. Only the author of an entry changes who can read it.
 
-Whatever a player may not see gives the same `not_found` error as something that does not exist. This includes campaigns of others.
+Whatever a player may not see gives the same `not_found` error as something that does not exist. This includes the Wars of others and their campaigns.
 
 ## Changes and undo
 
 Every change to a campaign goes through [`change.rs`](src/change.rs). It writes the change and an entry in the log in one transaction, so that neither can exist without the other. An entry holds who made the change, when, and the whole row before and after.
 
-Starting a campaign and joining one are not in the log, because there is nothing to go back to.
+Starting a War, joining it and joining a campaign are not in the log, because there is nothing to go back to. The name of a War is not in it either, because the log belongs to a campaign.
 
 - **Undo** is a change too. It is logged, and undoing it brings the change back.
 - **Changes made as one**, such as confirming a result and counting it in the galaxy, have the same `together_id`. Either all of them happen or none, and undoing one undoes all.

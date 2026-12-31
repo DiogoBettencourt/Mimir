@@ -6,7 +6,7 @@ Anyone with the address can open it. It has no accounts and no database, and nev
 
 ## What is in it
 
-- Two sample campaigns: one with a few games, stories and kill teams, and a long war for the replay.
+- Three sample Wars with a campaign each: one with a few games, stories and kill teams, a long one for the replay, and one whose campaign the sample player can join.
 - A bar that is not a part of the app. It switches between three sample players and being signed out, shows the app as on a phone or a computer, and starts over.
 
 These do not work, because they need the server: invite codes, signing in with Discord, which leads straight to the sample player, and the list of changes of a campaign. The stand-in does not check the rules as the server does.

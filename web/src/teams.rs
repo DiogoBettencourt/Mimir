@@ -70,7 +70,7 @@ pub fn Teams() -> impl IntoView {
             <ul>{move || list(open, |_| true)}</ul>
             <div class="doit">
                 <A href=open.address("/edit-team") attr:class="button main">"Add a kill team"</A>
-                <A href=open.address("/players") attr:class="button quiet">"Players and invitations"</A>
+                <A href=open.war_address() attr:class="button quiet">"Players and invites"</A>
             </div>
             {move || fallen(open, |_| true, true)}
         </article>
@@ -373,7 +373,7 @@ const NONE: &str = "none";
 #[component]
 fn SheetChoices(sheets: Vec<SheetSummary>, team: shared::Team) -> impl IntoView {
     let open = expect_context::<Open>();
-    let players = open.details.get_untracked().players;
+    let players = open.details.get_untracked().war_players;
     // Everyone here will see it, so it has to come from someone here.
     let usable = |one: &SheetSummary| {
         one.removed_at.is_none() && players.iter().any(|player| player.id == one.owner_id)

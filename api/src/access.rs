@@ -1,4 +1,4 @@
-//! What each player may see. Everything that belongs to a campaign goes through here.
+//! What each player may see. Everything that belongs to a War or a campaign goes through here.
 //!
 //! Whatever a player may not see is answered as if it did not exist, so that nobody learns that
 //! there is something to look for.
@@ -9,13 +9,44 @@ use shared::{ChangeKind, LinkKind, LoreEntry, LoreLink, LoreSummary, User, searc
 use worker::wasm_bindgen::JsValue;
 use worker::{D1Database, D1PreparedStatement};
 
-/// A player in a campaign. Only [`Member::find`] makes one, so code that has a `Member` can rely
-/// on the check.
+/// A player in a War. Only [`WarMember::find`] makes one, so code that has one can rely on the check.
+pub struct WarMember {
+    user_id: String,
+    war_id: String,
+}
+
+impl WarMember {
+    /// Gives the same error for a War of others as for one that does not exist.
+    pub async fn find(database: &D1Database, user: &User, war_id: &str) -> Result<Self> {
+        let found: Option<String> = database
+            .prepare("SELECT war_id FROM war_players WHERE war_id = ? AND user_id = ?")
+            .bind(&[war_id.into(), (&user.id).into()])?
+            .first(Some("war_id"))
+            .await?;
+        Ok(Self {
+            user_id: user.id.clone(),
+            war_id: found.ok_or_else(error::not_found)?,
+        })
+    }
+
+    pub fn user_id(&self) -> &str {
+        &self.user_id
+    }
+
+    pub fn war_id(&self) -> &str {
+        &self.war_id
+    }
+}
+
+/// A player of a War, and one of its campaigns. Only [`Member::find`] makes one, so code that has a
+/// `Member` can rely on the check. Whoever has not joined the campaign only looks at it, which
+/// `for_member` sees to.
 pub struct Member {
     user_id: String,
     campaign_id: String,
     /// The War of the campaign.
     war_id: String,
+    has_joined: bool,
 }
 
 /// How many letters of an entry a list shows.
@@ -56,26 +87,38 @@ const VISIBLE_LORE_OF_WAR: &str = concat!(
 );
 
 impl Member {
-    /// Whoever is in a campaign is a player of its War too.
-    ///
     /// Gives the same error for a campaign of others as for one that does not exist.
     pub async fn find(database: &D1Database, user: &User, campaign_id: &str) -> Result<Self> {
-        let found: Option<String> = database
+        #[derive(serde::Deserialize)]
+        struct Found {
+            war_id: String,
+            /// 1 or 0, because SQLite has no other yes and no.
+            has_joined: u8,
+        }
+        let found: Option<Found> = database
             .prepare(
-                "SELECT campaigns.war_id FROM memberships
-                 JOIN campaigns ON campaigns.id = memberships.campaign_id
-                 JOIN war_players ON war_players.war_id = campaigns.war_id
-                     AND war_players.user_id = memberships.user_id
-                 WHERE memberships.campaign_id = ? AND memberships.user_id = ?",
+                "SELECT campaigns.war_id, EXISTS (
+                     SELECT 1 FROM memberships
+                     WHERE campaign_id = campaigns.id AND user_id = war_players.user_id
+                 ) AS has_joined
+                 FROM campaigns JOIN war_players ON war_players.war_id = campaigns.war_id
+                 WHERE campaigns.id = ? AND war_players.user_id = ?",
             )
             .bind(&[campaign_id.into(), (&user.id).into()])?
-            .first(Some("war_id"))
+            .first(None)
             .await?;
+        let found = found.ok_or_else(error::not_found)?;
         Ok(Self {
             user_id: user.id.clone(),
             campaign_id: campaign_id.to_owned(),
-            war_id: found.ok_or_else(error::not_found)?,
+            war_id: found.war_id,
+            has_joined: found.has_joined == 1,
         })
+    }
+
+    /// Whether the player takes part, and does not only look at it.
+    pub fn has_joined(&self) -> bool {
+        self.has_joined
     }
 
     pub fn user_id(&self) -> &str {
@@ -90,7 +133,7 @@ impl Member {
         &self.war_id
     }
 
-    /// Prepares a query for what all members may see. The campaign is `?1`.
+    /// Prepares a query for what every player of the War may see. The campaign is `?1`.
     pub fn query(&self, database: &D1Database, sql: &str) -> worker::Result<D1PreparedStatement> {
         database.prepare(sql).bind(&[(&self.campaign_id).into()])
     }

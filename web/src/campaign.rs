@@ -2,7 +2,6 @@
 
 use crate::BASE;
 use crate::api::{self, Problem};
-use crate::campaigns::Fields;
 use crate::components::{
     A, Badge, Icon, Load, Menu, Sending, ToAccount, emblem_of, set_title, use_path,
 };
@@ -17,7 +16,8 @@ use leptos::task::spawn_local;
 use leptos_router::components::Outlet;
 use leptos_router::hooks::use_params_map;
 use shared::{
-    Battle, CampaignDetails, CampaignEdit, Faction, LoreSummary, NextGame, Operative, Team, User,
+    Battle, CampaignDetails, CampaignEdit, Faction, LoreSummary, NewCampaign, NextGame, Operative,
+    Player, Team, User,
 };
 
 // Drawings of the sections: a galaxy, a clock and two people. The open book is for stories.
@@ -46,6 +46,8 @@ pub struct Open {
     pub factions: Memo<Vec<Faction>>,
     pub teams: Memo<Vec<Team>>,
     pub operatives: Memo<Vec<Operative>>,
+    /// Whether the player takes part, and does not only look at it.
+    pub joined: Memo<bool>,
     /// Whether the screen is as narrow as a phone. The same width as in style.css.
     pub narrow: Memo<bool>,
     pub galaxy: Galaxy,
@@ -57,9 +59,15 @@ impl Open {
             .with_untracked(|details| details.campaign.id.clone())
     }
 
-    /// An address inside the campaign, such as `/players`.
+    /// An address inside the campaign, such as `/teams`.
     pub fn address(self, rest: &str) -> String {
         format!("/campaigns/{}{rest}", self.id())
+    }
+
+    /// The page of its War, with everyone who plays in it and the invite codes.
+    pub fn war_address(self) -> String {
+        self.details
+            .with_untracked(|details| format!("/wars/{}", details.campaign.war_id))
     }
 
     /// Asks the server for how the campaign is now.
@@ -111,9 +119,28 @@ impl Open {
             .with(|teams| teams.iter().find(|team| team.id == id).cloned())
     }
 
+    /// The kill teams that can fight in this campaign, because their players joined it.
+    pub fn fighting(self) -> Vec<Team> {
+        self.details.with(|details| {
+            let fights = |team: &&Team| details.players.iter().any(|one| one.id == team.owner_id);
+            details.teams.iter().filter(fights).cloned().collect()
+        })
+    }
+
+    /// Everyone who joined the campaign, and the others in the War who hold a planet.
+    pub fn holders(self) -> Vec<Player> {
+        let war = self.galaxy.war;
+        self.details.with(|details| {
+            let players = details.war_players.iter().filter(|one| {
+                details.players.contains(one) || war.with(|war| war.planets(&one.id) > 0)
+            });
+            players.cloned().collect()
+        })
+    }
+
     pub fn player(self, id: &str) -> String {
         self.details.with_untracked(|details| {
-            let player = details.players.iter().find(|player| player.id == id);
+            let player = details.war_players.iter().find(|player| player.id == id);
             player.map(|player| player.name.clone()).unwrap_or_default()
         })
     }
@@ -143,10 +170,14 @@ fn open((details, lore, entries): Loaded) -> impl IntoView {
     let id = details.campaign.id.clone();
     let details = RwSignal::new(details);
     let lore = RwSignal::new(lore);
-    let me = expect_context::<User>().id;
+    let me = StoredValue::new(expect_context::<User>().id);
+    let joined = move |details: &CampaignDetails| {
+        me.with_value(|me| details.players.iter().any(|one| one.id == *me))
+    };
+    let joined = Memo::new(move |_| details.with(joined));
     let next_games = Memo::new(move |_| {
         let mut games = details.with(|details| details.next_games.clone());
-        games.sort_by_key(|game| !game.has_player(&me));
+        games.sort_by_key(|game| !me.with_value(|me| game.has_player(me)));
         games
     });
     let battles = Memo::new(move |_| details.with(|details| details.battles.clone()));
@@ -167,6 +198,7 @@ fn open((details, lore, entries): Loaded) -> impl IntoView {
         factions,
         teams,
         operatives,
+        joined,
         narrow,
         galaxy: Galaxy::new(id, entries, battles),
     };
@@ -213,16 +245,40 @@ fn open((details, lore, entries): Loaded) -> impl IntoView {
             ["chronicle", "games", "stories", "write"].contains(&part)
         })
     };
+    let writes = Memo::new(move |_| path.with(|path| is_for_writing(path)));
+    let page = move || {
+        if joined.get() {
+            return view! { <Outlet /> }.into_any();
+        }
+        if writes.get() {
+            return view! {
+                <article>
+                    <h1>"Join the campaign"</h1>
+                    <p class="lead">"Only players who joined this campaign take part in it. You are in its War already, so you need no code."</p>
+                    <JoinIt />
+                </article>
+            }
+            .into_any();
+        }
+        view! {
+            <section class="looking">
+                <p>"You are only looking at this campaign."</p>
+                <JoinIt />
+            </section>
+            <Outlet />
+        }
+        .into_any()
+    };
     view! {
         <div class="app" class:deep=in_galaxy class:home=open.galaxy.at_home class:seeking=open.galaxy.seeking class:replaying=open.galaxy.replaying>
             <header class="top">
                 <Menu name=Signal::derive(move || open.details.with(|details| details.campaign.name.clone()))>
-                    <A href=open.address("/players")>"Players and invites"</A>
+                    <A href=open.war_address()>"The War"<small>"Campaigns, players, invites"</small></A>
                     <A href=format!("/missions?campaign={}", open.id())>"Missions and terrain"</A>
                     <A href=format!("/sheets?campaign={}", open.id())>"Stats and rules"</A>
                     <A href=open.address("/galaxy/settings")>"Galaxy settings"<small>"Zones, setting, warp travel"</small></A>
                     <A href=open.address("/settings")>"Campaign settings"<small>"Name, description, factions"</small></A>
-                    <A href="/">"All campaigns"</A>
+                    <A href="/">"All Wars"</A>
                 </Menu>
                 <nav aria-label="Campaign">
                     // Its own pages belong to it too, and the router only knows the address of the first one.
@@ -236,7 +292,67 @@ fn open((details, lore, entries): Loaded) -> impl IntoView {
                 <Show when=move || started.get()><galaxy::Sky shown /></Show>
             </section>
             <Timeline />
-            <main id="content" class="read" tabindex="-1" node_ref=read><Outlet /></main>
+            <main id="content" class="read" tabindex="-1" node_ref=read>{page}</main>
+        </div>
+    }
+}
+
+/// Whether the page only is for changing something, which needs joining. The server decides, and this
+/// only spares others a form that it would refuse.
+fn is_for_writing(path: &str) -> bool {
+    const FORMS: [&str; 8] = [
+        "edit-faction",
+        "edit-operative",
+        "edit-team",
+        "next-game",
+        "record",
+        "settings",
+        "team-sheet",
+        "write",
+    ];
+    let mut parts = path.split('/').skip(3);
+    let first = parts.next().unwrap_or_default();
+    let last = parts.last().unwrap_or_default();
+    FORMS.contains(&first) || first == "galaxy" && ["settings", "build"].contains(&last)
+}
+
+/// Joins the campaign with one press.
+#[component]
+fn JoinIt() -> impl IntoView {
+    let open = expect_context::<Open>();
+    let form = Sending::default();
+    let join = move |_| {
+        let done = async move {
+            api::join_campaign(&open.id()).await?;
+            open.load().await
+        };
+        form.send(done, move |loaded| open.show(loaded));
+    };
+    view! {
+        <div class="doit">
+            <button type="button" class="main" on:click=join disabled=form.busy>"Join the campaign"</button>
+        </div>
+        {form.problem()}
+    }
+}
+
+/// What players write about a campaign.
+#[component]
+pub fn Fields(
+    /// What the name is called, where a form has another one.
+    #[prop(default = "Name")]
+    label: &'static str,
+    name: RwSignal<String>,
+    description: RwSignal<String>,
+) -> impl IntoView {
+    view! {
+        <div class="field">
+            <label for="name">{label}</label>
+            <input id="name" required maxlength=NewCampaign::LONGEST_NAME bind:value=name autocomplete="off" />
+        </div>
+        <div class="field">
+            <label for="description">"Description (optional)"</label>
+            <textarea id="description" rows="4" maxlength=NewCampaign::LONGEST_DESCRIPTION bind:value=description />
         </div>
     }
 }

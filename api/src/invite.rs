@@ -15,24 +15,24 @@ const LETTERS: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 /// More than any code has.
 const LONGEST: usize = 200;
 
-/// A missing campaign as the database wants it. The queries compare with `IS`, which also finds
+/// A missing War as the database wants it. The queries compare with `IS`, which also finds
 /// the codes that belong to none.
-fn or_null(campaign_id: Option<&str>) -> JsValue {
-    campaign_id.map_or(JsValue::NULL, JsValue::from)
+fn or_null(war_id: Option<&str>) -> JsValue {
+    war_id.map_or(JsValue::NULL, JsValue::from)
 }
 
-/// The codes that still work, for one campaign or for none. Everyone who may see them can cancel
-/// them too: the members of the campaign, or for none every player.
-pub async fn list(database: &D1Database, campaign_id: Option<&str>) -> Result<Response> {
+/// The codes that still work, for one War or for none. Everyone who may see them can cancel them
+/// too: the players of the War, or for none every player.
+pub async fn list(database: &D1Database, war_id: Option<&str>) -> Result<Response> {
     let invites: Vec<OpenInvite> = database
         .prepare(
             "SELECT invites.id, invites.hint, users.name AS created_by, invites.expires_at
              FROM invites JOIN users ON users.id = invites.created_by_id
              WHERE invites.used_by_id IS NULL AND invites.expires_at > ?
-                 AND invites.campaign_id IS ?
+                 AND invites.war_id IS ?
              ORDER BY invites.created_at DESC, invites.id",
         )
-        .bind(&[(now() as f64).into(), or_null(campaign_id)])?
+        .bind(&[(now() as f64).into(), or_null(war_id)])?
         .all()
         .await?
         .results()?;
@@ -43,14 +43,14 @@ pub async fn list(database: &D1Database, campaign_id: Option<&str>) -> Result<Re
 pub async fn create(
     database: &D1Database,
     user_id: &str,
-    campaign_id: Option<&str>,
+    war_id: Option<&str>,
 ) -> Result<Response> {
     let code = to_code(secret::bytes()?);
     let now = now();
     let expires_at = now + SECONDS;
     database
         .prepare(
-            "INSERT INTO invites (id, code_hash, hint, created_by_id, created_at, expires_at, campaign_id)
+            "INSERT INTO invites (id, code_hash, hint, created_by_id, created_at, expires_at, war_id)
              VALUES (?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&[
@@ -60,7 +60,7 @@ pub async fn create(
             user_id.into(),
             (now as f64).into(),
             (expires_at as f64).into(),
-            or_null(campaign_id),
+            or_null(war_id),
         ])?
         .run()
         .await?;
@@ -68,14 +68,12 @@ pub async fn create(
 }
 
 /// Cancels a code that nobody has used yet.
-pub async fn cancel(
-    database: &D1Database,
-    campaign_id: Option<&str>,
-    id: &str,
-) -> Result<Response> {
+pub async fn cancel(database: &D1Database, war_id: Option<&str>, id: &str) -> Result<Response> {
     let cancelled: Option<String> = database
-        .prepare("DELETE FROM invites WHERE id = ? AND campaign_id IS ? AND used_by_id IS NULL RETURNING id")
-        .bind(&[id.into(), or_null(campaign_id)])?
+        .prepare(
+            "DELETE FROM invites WHERE id = ? AND war_id IS ? AND used_by_id IS NULL RETURNING id",
+        )
+        .bind(&[id.into(), or_null(war_id)])?
         .first(Some("id"))
         .await?;
     if cancelled.is_none() {
@@ -84,7 +82,7 @@ pub async fn cancel(
     Ok(ResponseBuilder::new().with_status(204).empty())
 }
 
-/// Brings a player with an account into the campaign of a code.
+/// Brings a player with an account into the War of a code.
 pub async fn accept(
     request: &mut Request,
     database: &D1Database,
@@ -93,52 +91,45 @@ pub async fn accept(
     let JoinRequest { code } = request
         .json()
         .await
-        .map_err(|_| error::invalid("Enter a campaign code."))?;
+        .map_err(|_| error::invalid("Enter an invite code."))?;
     let joined = match code.len() <= LONGEST {
         true => join(database, user_id, &code).await?,
         false => None,
     };
-    let campaign_id = joined.ok_or_else(|| {
-        error::missing("This campaign code does not work. It may be mistyped, used or expired.")
+    let joined = joined.ok_or_else(|| {
+        error::missing("This invite code does not work. It may be mistyped, used or expired.")
     })?;
-    Ok(Response::from_json(&Joined { campaign_id })?)
+    Ok(Response::from_json(&joined)?)
 }
 
-/// Uses a code to join its campaign and the War of that, and returns the campaign. Does not use up the code of a
-/// campaign that the player is already in, nor one that leads into no campaign.
+/// Uses a code to join its War. Does not use up the code of a War that the player is already in, nor
+/// one that leads into no War.
 ///
 /// A new account has already used its code to get in, so that also counts.
 pub async fn join(
     database: &D1Database,
     user_id: &str,
     code: &str,
-) -> worker::Result<Option<String>> {
+) -> worker::Result<Option<Joined>> {
     let values = [user_id.into(), hash(code).into(), (now() as f64).into()];
     // They run as one transaction, so two players cannot both use the code.
     let use_up = "UPDATE invites SET used_by_id = ?1, used_at = ?3
          WHERE code_hash = ?2 AND used_by_id IS NULL AND expires_at > ?3
-             AND campaign_id IS NOT NULL AND NOT EXISTS (
-                 SELECT 1 FROM memberships
-                 WHERE memberships.campaign_id = invites.campaign_id AND user_id = ?1
+             AND war_id IS NOT NULL AND NOT EXISTS (
+                 SELECT 1 FROM war_players
+                 WHERE war_players.war_id = invites.war_id AND user_id = ?1
              )";
-    let enter = "INSERT INTO memberships (campaign_id, user_id, joined_at)
-         SELECT campaign_id, ?1, ?3 FROM invites
-         WHERE code_hash = ?2 AND used_by_id = ?1 AND campaign_id IS NOT NULL
+    let enter = "INSERT INTO war_players (war_id, user_id, joined_at)
+         SELECT war_id, ?1, ?3 FROM invites
+         WHERE code_hash = ?2 AND used_by_id = ?1 AND war_id IS NOT NULL
          ON CONFLICT DO NOTHING";
-    let enter_war = "INSERT INTO war_players (war_id, user_id, joined_at)
-         SELECT campaigns.war_id, ?1, ?3 FROM invites
-         JOIN campaigns ON campaigns.id = invites.campaign_id
-         WHERE invites.code_hash = ?2 AND invites.used_by_id = ?1
-         ON CONFLICT DO NOTHING";
-    let find = "SELECT memberships.campaign_id FROM invites
-         JOIN memberships ON memberships.campaign_id = invites.campaign_id
-         WHERE invites.code_hash = ?2 AND memberships.user_id = ?1 AND ?3 > 0";
-    let statements =
-        [use_up, enter_war, enter, find].map(|sql| database.prepare(sql).bind(&values));
+    let find = "SELECT war_players.war_id FROM invites
+         JOIN war_players ON war_players.war_id = invites.war_id
+         WHERE invites.code_hash = ?2 AND war_players.user_id = ?1 AND ?3 > 0";
+    let statements = [use_up, enter, find].map(|sql| database.prepare(sql).bind(&values));
     let statements = statements.into_iter().collect::<worker::Result<_>>()?;
     let results = database.batch(statements).await?;
-    let found: Option<Joined> = results[3].results()?.pop();
-    Ok(found.map(|joined| joined.campaign_id))
+    Ok(results[2].results()?.pop())
 }
 
 /// 16 letters, which is 80 random bits, in groups that are easy to read out.

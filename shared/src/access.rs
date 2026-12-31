@@ -21,8 +21,8 @@ pub struct Invite {
     pub expires_at: i64,
     pub used_by_id: Option<String>,
     pub used_at: Option<i64>,
-    /// The campaign that it leads into, if any.
-    pub campaign_id: Option<String>,
+    /// The War that it leads into, if any.
+    pub war_id: Option<String>,
 }
 
 /// A try at an invite code by someone without an account.
@@ -49,16 +49,16 @@ pub struct NewInvite {
     pub expires_at: i64,
 }
 
-/// The code of a campaign that a player wants to join.
+/// The code of a War that a player wants to join.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JoinRequest {
     pub code: String,
 }
 
-/// The campaign that a code led into.
+/// The War that a code led into.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Joined {
-    pub campaign_id: String,
+    pub war_id: String,
 }
 
 /// Why signing in did not work. The API adds its code to the address of the sign-in screen.

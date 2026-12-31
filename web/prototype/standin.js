@@ -14,7 +14,10 @@ const random = () => Math.random().toString(36).slice(2, 14);
 const PLAYERS = [{ id: 'you', name: 'You' }, { id: 'A', name: 'Sample friend A' }, { id: 'B', name: 'Sample friend B' }];
 /** How the galaxy of a campaign starts. */
 const begin = (campaign, at) => ({ number: 1, campaign, player: 'you', at, deed: { type: 'begin', system: SYSTEMS.Firstlight } });
-const newCampaign = (id, name, description) => ({
+/** A War with one campaign, which is all that the prototype has in a War. */
+const newCampaign = (id, name, description, war, joined = PLAYERS.map((one) => one.id)) => ({
+  war: { id: `${id}-war`, name: war, created_at: now() },
+  joined,
   campaign: { id, war_id: `${id}-war`, name, template: 'conquest', description, created_at: now() },
   factions: [['Ashen Concord', '#ff7a45', 'flame'], ['Lantern Host', '#ffc04d', 'lantern'], ['Rust Synod', '#ff4f6d', 'cog'], ['Thornborn', '#8fdc4a', 'thorns']]
     .map(([name, colour, sign], index) => ({ id: `${id}-faction-${index}`, war_id: `${id}-war`, name, colour, sign })),
@@ -76,7 +79,7 @@ const SYSTEMS = {
 
 /** A sample campaign, with a few games around the system where everyone starts. */
 function startCampaign() {
-  const one = newCampaign('war', 'Sample campaign', 'Sample data, to try everything with. Switch players to see it as a friend does.');
+  const one = newCampaign('war', 'Sample campaign', 'Sample data, to try everything with. Switch players to see it as a friend does.', 'Sample War');
   const at = (planet) => `${SYSTEMS.Firstlight}.${planet}`;
   const faction = (name) => one.factions.find((other) => other.name === name).id;
   const team = (id, name, fights, owner_id, ships, story = '', sheet_id = null) =>
@@ -142,7 +145,7 @@ function startCampaign() {
 
 /** A second sample campaign, whose games are all over the galaxy, to watch in the replay. */
 function startLongWar() {
-  const one = newCampaign('long-war', 'Sample long war', 'Sample data: 24 games in 6 systems. Open the galaxy and choose “Replay the war”.');
+  const one = newCampaign('long-war', 'Sample long war', 'Sample data: 24 games in 6 systems. Open the galaxy and choose “Replay the war”.', 'Sample War of 24 games');
   const sides = {
     you: ['you', 'long-lamps', 'The Lamplighters', 1], A: ['A', 'long-cogs', 'Ninth Cog', 2], B: ['B', 'long-embers', 'Last Embers', 0],
   };
@@ -179,7 +182,9 @@ const KEY = `mimir-prototype-${SCRIPT.searchParams.get('v')}`;
 let state;
 try { state = JSON.parse(storage.getItem(KEY)); } catch { /* It starts over. */ }
 const isNew = !state;
-state ??= { campaigns: [startCampaign(), startLongWar()], sheets: startSheets() };
+/** Only a friend takes part in it, so that there is a campaign to join. */
+const startOther = () => newCampaign('other', 'Sample campaign to join', 'Sample data: a friend started this campaign, and you are in its War already.', 'Sample War of a friend', ['A']);
+state ??= { campaigns: [startCampaign(), startLongWar(), startOther()], sheets: startSheets() };
 const save = () => { try { storage.setItem(KEY, JSON.stringify(state)); } catch { /* Kept until the page closes. */ } };
 let as = 'you';
 try { as = storage.getItem(`${KEY}-as`) ?? 'you'; } catch { /* Then it is you. */ }
@@ -548,21 +553,53 @@ function library(method, list, [id, part, action], body) {
   return answer(200, saved);
 }
 
+const aboutWar = ({ war, campaign, joined }) => ({ war, players: PLAYERS, campaigns: [{ campaign, joined }] });
+
+function wars(method, id, part, item, body) {
+  if (!id) {
+    if (method === 'GET') return answer(200, state.campaigns.map(aboutWar));
+    const [war, name] = [body.name.trim(), body.campaign.name.trim()];
+    if (!war || !name) return refuse(400, 'invalid', 'The War needs a name, and so does its first campaign.');
+    state.campaigns.push(newCampaign(random(), name, body.campaign.description ?? '', war, [user.id]));
+    return answer(200, state.campaigns.at(-1).campaign);
+  }
+  const one = state.campaigns.find((other) => other.war.id === id);
+  if (!one) return refuse(404, 'not_found', 'There is nothing here.');
+  switch (`${method} ${part ?? ''}`) {
+    case 'GET ': return answer(200, aboutWar(one));
+    case 'PATCH ':
+      if (!body.name.trim()) return refuse(400, 'invalid', 'The name needs 1 to 100 letters.');
+      one.war.name = body.name.trim();
+      return answer(204);
+    case 'GET invites': return answer(200, one.invites);
+    case 'POST invites': {
+      const hint = `SAMPLE${one.invites.length + 1}`;
+      const expires_at = now() + 30 * day;
+      one.invites.push({ id: hint, hint, created_by: user.name, expires_at });
+      return answer(200, { code: `${hint}-DOES-NOT-WORK`, expires_at });
+    }
+    case 'DELETE invites':
+      one.invites = one.invites.filter((invite) => invite.id !== item);
+      return answer(204);
+  }
+  return refuse(404, 'not_found', 'There is nothing here.');
+}
+
 function respond(method, [top, id, part, item, more], body, search) {
   if (top === 'me') return as === 'out' ? refuse(401, 'signed_out', 'Sign in to continue.') : answer(200, user);
   if (top === 'auth') { become('out'); return answer(204); }
   if (top === 'join') return refuse(400, 'invalid', 'Codes do not work in the prototype, because it has no server.');
   if (top === 'sheets') return aboutSheets(method, [id, part, item], body);
   if (top === 'terrain' || top === 'missions') return library(method, top, [id, part, item], body);
+  if (top === 'wars') return wars(method, id, part, item, body);
   if (top !== 'campaigns') return refuse(404, 'not_found', 'There is nothing here.');
-  if (!id) {
-    if (method === 'GET') return answer(200, state.campaigns.map((one) => one.campaign));
-    if (!body.name.trim()) return refuse(400, 'invalid', 'Give the campaign a name.');
-    state.campaigns.push(newCampaign(random(), body.name.trim(), body.description ?? ''));
-    return answer(201, state.campaigns.at(-1).campaign);
-  }
   const one = state.campaigns.find((other) => other.campaign.id === id);
   if (!one) return refuse(404, 'not_found', 'There is no such campaign.');
+  if (method === 'POST' && part === 'join') {
+    if (!one.joined.includes(user.id)) one.joined.push(user.id);
+    return answer(204);
+  }
+  if (method !== 'GET' && !one.joined.includes(user.id)) return refuse(403, 'forbidden', 'Join the campaign first to take part in it.');
   if (part === 'lore') return stories(method, one, item, body, search);
   if (part === 'galaxy') return galaxy(method, one, item, body);
   if (part === 'next-games') return nextGames(method, one, item, more, body);
@@ -574,22 +611,12 @@ function respond(method, [top, id, part, item, more], body, search) {
   switch (`${method} ${part ?? ''}`) {
     case 'GET ': {
       const { campaign, factions, teams, operatives, next_games, battles } = one;
-      return answer(200, { campaign, players: PLAYERS, factions, teams, operatives, next_games, battles: battles.map(listed) });
+      return answer(200, { campaign, players: PLAYERS.filter((player) => one.joined.includes(player.id)), war_players: PLAYERS, factions, teams, operatives, next_games, battles: battles.map(listed) });
     }
     case 'PATCH ':
       for (const key of ['name', 'description']) if (body[key] != null) one.campaign[key] = body[key];
       return answer(204);
     case 'GET changes': return answer(200, []);
-    case 'GET invites': return answer(200, one.invites);
-    case 'POST invites': {
-      const hint = `SAMPLE${one.invites.length + 1}`;
-      const expires_at = now() + 30 * day;
-      one.invites.push({ id: hint, hint, created_by: user.name, expires_at });
-      return answer(201, { code: `${hint}-DOES-NOT-WORK`, expires_at });
-    }
-    case 'DELETE invites':
-      one.invites = one.invites.filter((invite) => invite.id !== item);
-      return answer(204);
   }
   return refuse(404, 'not_found', 'There is nothing here.');
 }

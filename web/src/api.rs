@@ -7,9 +7,9 @@ use serde::de::DeserializeOwned;
 use shared::{
     ApiError, Battle, BattleReport, Campaign, CampaignDetails, CampaignEdit, ErrorCode, Faction,
     FactionEdit, GamePlan, JoinRequest, Joined, LibraryChange, LoreEdit, LoreEntry, LoreSummary,
-    Mission, MissionChoice, MissionSummary, NewCampaign, NewInvite, NewSheet, OpenInvite,
-    Operative, OperativeEdit, Picture, PlayedMission, Sheet, SheetChoice, SheetDetails, SheetEdit,
-    SheetSummary, Team, TeamEdit, Terrain, User, VersionSummary,
+    Mission, MissionChoice, MissionSummary, NewInvite, NewSheet, NewWar, OpenInvite, Operative,
+    OperativeEdit, Picture, PlayedMission, Sheet, SheetChoice, SheetDetails, SheetEdit,
+    SheetSummary, Team, TeamEdit, Terrain, User, VersionSummary, WarDetails, WarEdit,
 };
 
 /// Why a request has no result.
@@ -70,31 +70,50 @@ pub async fn sign_out() -> Result<(), Problem> {
         .map(|_| ())
 }
 
-/// The invite codes of a campaign that still work, without the codes themselves.
-pub async fn invites(campaign: String) -> Result<Vec<OpenInvite>, Problem> {
-    get(&format!("campaigns/{campaign}/invites")).await
+/// The Wars of the player, with their players and campaigns.
+pub async fn wars() -> Result<Vec<WarDetails>, Problem> {
+    get("wars").await
 }
 
-pub async fn create_invite(campaign: &str) -> Result<NewInvite, Problem> {
-    read(Request::post(&format!("/api/campaigns/{campaign}/invites")).build()).await
+pub async fn war(id: String) -> Result<WarDetails, Problem> {
+    get(&format!("wars/{id}")).await
 }
 
-pub async fn cancel_invite(campaign: &str, id: &str) -> Result<(), Problem> {
-    send(Request::delete(&format!("/api/campaigns/{campaign}/invites/{id}")).build())
+/// Starts a War, and gives its first campaign.
+pub async fn create_war(war: &NewWar) -> Result<Campaign, Problem> {
+    read(Request::post("/api/wars").json(war)).await
+}
+
+pub async fn rename_war(id: &str, name: String) -> Result<(), Problem> {
+    send(Request::patch(&format!("/api/wars/{id}")).json(&WarEdit { name }))
         .await
         .map(|_| ())
 }
 
-pub async fn campaigns() -> Result<Vec<Campaign>, Problem> {
-    get("campaigns").await
+/// The invite codes of a War that still work, without the codes themselves.
+pub async fn invites(war: String) -> Result<Vec<OpenInvite>, Problem> {
+    get(&format!("wars/{war}/invites")).await
+}
+
+pub async fn create_invite(war: &str) -> Result<NewInvite, Problem> {
+    read(Request::post(&format!("/api/wars/{war}/invites")).build()).await
+}
+
+pub async fn cancel_invite(war: &str, id: &str) -> Result<(), Problem> {
+    send(Request::delete(&format!("/api/wars/{war}/invites/{id}")).build())
+        .await
+        .map(|_| ())
 }
 
 pub async fn campaign(id: String) -> Result<CampaignDetails, Problem> {
     get(&format!("campaigns/{id}")).await
 }
 
-pub async fn create_campaign(campaign: &NewCampaign) -> Result<Campaign, Problem> {
-    read(Request::post("/api/campaigns").json(campaign)).await
+/// Has the player take part in a campaign of one of their Wars.
+pub async fn join_campaign(id: &str) -> Result<(), Problem> {
+    send(Request::post(&format!("/api/campaigns/{id}/join")).build())
+        .await
+        .map(|_| ())
 }
 
 pub async fn edit_campaign(id: &str, edit: &CampaignEdit) -> Result<(), Problem> {
