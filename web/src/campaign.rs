@@ -3,7 +3,9 @@
 use crate::BASE;
 use crate::api::{self, Problem};
 use crate::campaigns::Fields;
-use crate::components::{A, Icon, Load, Menu, Sending, ToAccount, set_title, use_path};
+use crate::components::{
+    A, Badge, Icon, Load, Menu, Sending, ToAccount, emblem_of, set_title, use_path,
+};
 use crate::factions::Factions;
 use crate::galaxy::{self, Galaxy};
 use crate::games::Timeline;
@@ -97,6 +99,11 @@ impl Open {
     pub fn faction(self, id: &str) -> Option<Faction> {
         self.factions
             .with(|factions| factions.iter().find(|one| one.id == id).cloned())
+    }
+
+    /// What [`Emblem`](crate::components::Emblem) shows for a faction.
+    pub fn emblem(self, faction: Faction) -> Badge {
+        emblem_of(&self.id(), faction)
     }
 
     pub fn team(self, id: &str) -> Option<Team> {

@@ -16,13 +16,13 @@ use shared::{
 use worker::wasm_bindgen::JsValue;
 use worker::{D1Database, D1PreparedStatement, Method, Request, Response};
 
-/// Which sheets the player `?1` may see: their own, and those of players who share a campaign with
+/// Which sheets the player `?1` may see: their own, and those of players who share a War with
 /// them. Every query for sheets uses it, and adds its own conditions after it. Others only see a
 /// removed one while a team still uses it.
 const VISIBLE: &str = "(sheets.owner_id = ?1 OR (
     EXISTS (
-        SELECT 1 FROM memberships AS mine
-        JOIN memberships AS theirs ON theirs.campaign_id = mine.campaign_id
+        SELECT 1 FROM war_players AS mine
+        JOIN war_players AS theirs ON theirs.war_id = mine.war_id
         WHERE mine.user_id = ?1 AND theirs.user_id = sheets.owner_id
     )
     AND (sheets.removed_at IS NULL OR EXISTS (SELECT 1 FROM teams WHERE teams.sheet_id = sheets.id))
@@ -101,9 +101,13 @@ async fn details(database: &D1Database, user: &User, id: &str) -> Result<Respons
                 .prepare(
                     "SELECT campaigns.id AS campaign_id, campaigns.name AS campaign_name,
                          teams.id AS team_id, teams.name AS team_name
-                     FROM teams JOIN campaigns ON campaigns.id = teams.campaign_id
-                     JOIN memberships ON memberships.campaign_id = campaigns.id
-                     WHERE teams.sheet_id = ? AND memberships.user_id = ?
+                     FROM teams JOIN campaigns ON campaigns.id = (
+                         SELECT latest.id FROM campaigns AS latest
+                         JOIN memberships ON memberships.campaign_id = latest.id
+                         WHERE latest.war_id = teams.war_id AND memberships.user_id = ?2
+                         ORDER BY latest.created_at DESC, latest.id LIMIT 1
+                     )
+                     WHERE teams.sheet_id = ?1
                      ORDER BY campaigns.created_at DESC, teams.created_at, teams.id",
                 )
                 .bind(&[(&sheet.id).into(), (&user.id).into()])?,
@@ -336,10 +340,10 @@ pub async fn choose(
     let team: Team = record(&team_row)?;
     let rows: Vec<Row> = database
         .prepare(
-            "SELECT * FROM operatives WHERE campaign_id = ? AND team_id = ?
+            "SELECT * FROM operatives WHERE war_id = ? AND team_id = ?
              ORDER BY created_at, rowid",
         )
-        .bind(&[member.campaign_id().into(), id.into()])?
+        .bind(&[member.war_id().into(), id.into()])?
         .all()
         .await?
         .results()?;
@@ -347,7 +351,7 @@ pub async fn choose(
 
     let is_new = choice.sheet_id.is_none();
     let sheet = match choice.sheet_id {
-        Some(sheet) => for_campaign(database, member, &sheet).await?,
+        Some(sheet) => for_war(database, member, &sheet).await?,
         None => {
             let ids = operatives.iter().map(|_| secret::random());
             let mut ids = ids.collect::<worker::Result<Vec<_>>>()?.into_iter();
@@ -396,16 +400,16 @@ pub async fn choose(
     Ok(Response::from_json(&sheet)?)
 }
 
-/// A sheet that teams of the campaign can use. Everyone in the campaign will see it, so its owner
+/// A sheet that teams of the War can use. Everyone in the War will see it, so its owner
 /// has to be one of them.
-async fn for_campaign(database: &D1Database, member: &Member, id: &str) -> Result<Sheet> {
+async fn for_war(database: &D1Database, member: &Member, id: &str) -> Result<Sheet> {
     database
         .prepare(
             "SELECT sheets.* FROM sheets
-             JOIN memberships ON memberships.user_id = sheets.owner_id
-             WHERE sheets.id = ? AND memberships.campaign_id = ? AND sheets.removed_at IS NULL",
+             JOIN war_players ON war_players.user_id = sheets.owner_id
+             WHERE sheets.id = ? AND war_players.war_id = ? AND sheets.removed_at IS NULL",
         )
-        .bind(&[id.into(), member.campaign_id().into()])?
+        .bind(&[id.into(), member.war_id().into()])?
         .first(None)
         .await?
         .ok_or_else(|| {

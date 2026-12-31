@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Faction {
     pub id: String,
-    pub campaign_id: String,
+    /// All campaigns of the War have it.
+    pub war_id: String,
     pub name: String,
     /// As in CSS: `#rrggbb`.
     pub colour: String,
@@ -110,7 +111,7 @@ fn brightness(colour: &str) -> Option<f64> {
     Some(0.2126 * part(0)? + 0.7152 * part(2)? + 0.0722 * part(4)?)
 }
 
-/// The names, colours and signs of the factions that a campaign starts with.
+/// The names, colours and signs of the factions that a War starts with.
 const STARTERS: [(&str, &str, Sign); 4] = [
     ("Ashen Concord", "#ffa42e", Sign::Flame),
     ("Lantern Host", "#58b2ff", Sign::Lantern),
@@ -118,15 +119,15 @@ const STARTERS: [(&str, &str, Sign); 4] = [
     ("Thornborn", "#83da5c", Sign::Thorns),
 ];
 
-/// The factions for a new campaign. Each gets an ID from `new_id`.
+/// The factions for a new War. Each gets an ID from `new_id`.
 pub fn starter_factions<E>(
-    campaign_id: &str,
+    war_id: &str,
     mut new_id: impl FnMut() -> Result<String, E>,
 ) -> Result<Vec<Faction>, E> {
     let factions = STARTERS.into_iter().map(|(name, colour, sign)| {
         Ok(Faction {
             id: new_id()?,
-            campaign_id: campaign_id.to_owned(),
+            war_id: war_id.to_owned(),
             name: name.to_owned(),
             colour: colour.to_owned(),
             sign,

@@ -23,8 +23,8 @@ Database access, network calls, interface code and rendering belong in the other
 | Session, Invite | Hash of the secret, user, expiry |
 | War, WarPlayer | Name, and who plays in it |
 | Campaign | War, name, template |
-| Faction | Name, colour, sign, the picture that is its icon if it has one. A new campaign gets the four in [`faction.rs`](src/faction.rs), all of them original |
-| Team | Name, faction, the player who leads it, what it is on the tabletop, KTDash link, story, the sheet that it uses |
+| Faction | War, name, colour, sign, the picture that is its icon if it has one. A new War gets the four in [`faction.rs`](src/faction.rs), all of them original |
+| Team | War, name, faction, the player who leads it, what it is on the tabletop, KTDash link, story, the sheet that it uses |
 | Operative | Team, name, nickname, role, story, its entry in the sheet of the team. The rest of the history follows from the battles |
 | Sheet, SheetVersion | The player who filled it in, name, revision, and its content: operatives with their stats and weapons, and the rules of the team, its operatives and its weapons |
 | Terrain | Name, count, where it is from, shape and size in hundredths of an inch, whether the size was measured |
@@ -33,7 +33,7 @@ Database access, network calls, interface code and rendering belong in the other
 | Battle | The address of a planet in the galaxy, the two players with their kill teams, which side won, story, the operatives who fought with their kills, scars and whether they fell, who reported and confirmed it, the mission it was played with |
 | LoreEntry, Event | Text, author, links, pictures, visibility, place in the chronicle, and for a relic who held it since when |
 
-A War has one campaign so far, and shares only its galaxy ([#162](https://github.com/DiogoBettencourt/Mimir/issues/162)). Special events are planned, but have no records yet ([#110](https://github.com/DiogoBettencourt/Mimir/issues/110)). Rewards such as Renown are [to be decided](../docs/spec.md#to-be-decided).
+The campaigns of a War share its galaxy, factions, teams and operatives. A War has only one campaign so far ([#162](https://github.com/DiogoBettencourt/Mimir/issues/162)). Special events are planned, but have no records yet ([#110](https://github.com/DiogoBettencourt/Mimir/issues/110)). Rewards such as Renown are [to be decided](../docs/spec.md#to-be-decided).
 
 ## Rules
 
@@ -45,10 +45,10 @@ A War has one campaign so far, and shares only its galaxy ([#162](https://github
 - A kill team that has a game stays.
 - The chronicle has the confirmed battles in the order in which they were reported, and the lore entries that have a place in it. A place is a time: the entry comes right after the battles that were reported until then. It stays when a battle is taken back or removed.
 - The chronicle of a player is made only from what that player may see. No count, number or gap tells of a hidden entry.
-- What operatives did follows from the confirmed battles, so taking a confirmation back takes that back too. Who fell in one is not added to other battles. An operative whom a battle names cannot be removed.
+- What operatives did follows from the confirmed battles, so taking a confirmation back takes that back too. Who fell in one is not added to other battles. An operative whom a battle names cannot be removed. Both go for the battles of all campaigns of the War.
 - Two players have at most one next game, which only they plan. Anyone can call it off, and reporting a game of these two ends it.
-- Any player can add, change and remove factions. One stays while a kill team fights for it, a story links to it or it held a relic, and a campaign keeps at least one. A private story does not stop a player who may not see it.
-- A kill team fights for one faction, and a player of the campaign leads it. Only addresses in KTDash are accepted for its roster.
+- Any player can add, change and remove factions. One stays while a kill team fights for it, a story links to it or it held a relic, and a War keeps at least one. A private story does not stop a player who may not see it.
+- A kill team fights for one faction, and a player of the War leads it. It can fight in every campaign of the War that this player is in. Only addresses in KTDash are accepted for its roster.
 - A sheet has the stats and rules of a kind of kill team. Everything in it except the names can stay empty. Mimir only keeps what players write there, and applies none of it.
 - Everyone who may see a sheet can use and copy it, but only the player who filled it in changes it.
 - A rule is written once in a sheet, and all operatives or weapons that have it point to it.

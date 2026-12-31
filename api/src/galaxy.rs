@@ -16,7 +16,7 @@ use crate::{now, secret};
 const LONGEST_DEED: usize = 100_000;
 
 /// Finds everything that happened in the galaxy, in all campaigns of a War.
-const ENTRIES: &str = "SELECT * FROM galaxy_entries WHERE war_id = ? ORDER BY number";
+const ENTRIES: &str = "SELECT * FROM galaxy_entries WHERE war_id = ?1 ORDER BY number";
 
 /// Whether nothing happened in the galaxy since [`state`]. Takes the War and that state.
 pub const UNCHANGED: &str = "(SELECT count(*) || '.' || coalesce(max(number), 0)
@@ -41,8 +41,7 @@ fn read(row: &Row) -> Result<Entry> {
 }
 
 async fn entries(database: &D1Database, member: &Member) -> Result<Vec<Entry>> {
-    let rows = database.prepare(ENTRIES).bind(&[member.war_id().into()])?;
-    let rows = rows.all().await?;
+    let rows = member.shared_query(database, ENTRIES)?.all().await?;
     let rows: Vec<Row> = rows.results()?;
     rows.iter().map(read).collect()
 }

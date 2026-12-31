@@ -33,16 +33,19 @@ pub fn columns(record: &impl Serialize) -> Result<Row> {
 
 /// Which changes the player `?2` may see in the campaign `?1`.
 ///
-/// The galaxy belongs to the War, so what was done there in its other campaigns is among them. Not
-/// if it was made together with a change to such a campaign, as when a battle counts: it is undone
-/// as one, and only from there.
+/// The War has the galaxy, the factions and the kill teams, so what was done with them in its other
+/// campaigns is among them. Not if it was made together with a change to such a campaign, as when a
+/// battle counts: it is undone as one, and only from there.
 ///
 /// For lore, the player must be allowed to see the entry before the change, after it, and as it
 /// is now or was last. Otherwise the log would show what an entry said before it was published, or
 /// what it said before it became private.
 const VISIBLE_CHANGES: &str = "(changes.campaign_id = ?1 OR (
-    changes.kind = 'deed' AND changes.together_id IS NULL AND changes.campaign_id IN (
+    changes.kind IN ('deed', 'faction', 'team', 'operative') AND changes.campaign_id IN (
         SELECT id FROM campaigns WHERE war_id = (SELECT war_id FROM campaigns WHERE id = ?1)
+    ) AND NOT EXISTS (
+        SELECT 1 FROM changes AS other WHERE other.together_id = changes.together_id
+            AND other.kind NOT IN ('deed', 'faction', 'team', 'operative')
     )
 )) AND (
     changes.kind <> 'lore_entry' OR (
@@ -126,7 +129,9 @@ pub async fn row(
 ) -> Result<Option<Row>> {
     let (condition, owner) = match kind {
         ChangeKind::Campaign => ("id = ? AND id = ?", member.campaign_id()),
-        ChangeKind::Deed => ("war_id = ? AND id = ?", member.war_id()),
+        ChangeKind::Deed | ChangeKind::Faction | ChangeKind::Team | ChangeKind::Operative => {
+            ("war_id = ? AND id = ?", member.war_id())
+        }
         _ => ("campaign_id = ? AND id = ?", member.campaign_id()),
     };
     let values = [owner.into(), id.into()];
@@ -273,7 +278,7 @@ pub async fn apply(database: &D1Database, member: &Member, mut steps: Vec<Step>)
         Ok(done) => done,
         Err(error) if error.to_string().contains("constraint failed") => {
             return Err(error::conflict(
-                "Something else in the campaign still uses this or takes its place, or it needs something that is gone.",
+                "Something else still uses this or takes its place, or it needs something that is gone.",
             ));
         }
         Err(error) => return Err(error.into()),
@@ -292,9 +297,9 @@ async fn has_not_fought(database: &D1Database, member: &Member, id: &str) -> Res
     let game = database
         .prepare(
             "SELECT battles.id FROM battles, json_each(battles.fighters) AS fighter
-             WHERE battles.campaign_id = ? AND fighter.value ->> 'operative_id' = ? LIMIT 1",
+             WHERE battles.war_id = ? AND fighter.value ->> 'operative_id' = ? LIMIT 1",
         )
-        .bind(&[member.campaign_id().into(), id.into()])?
+        .bind(&[member.war_id().into(), id.into()])?
         .first::<String>(Some("id"))
         .await?;
     match game {
@@ -382,7 +387,7 @@ pub async fn undo(database: &D1Database, member: &Member, id: &str) -> Result<()
         .prepare(format!(
             "SELECT id, user_id, made_at, kind, thing_id, old, new, undoes_id FROM changes
              WHERE {VISIBLE_CHANGES} AND (id = ?3 OR together_id = (
-                 SELECT together_id FROM changes WHERE campaign_id = ?1 AND id = ?3
+                 SELECT together_id FROM changes WHERE id = ?3
              ))
              ORDER BY number DESC"
         ))

@@ -133,7 +133,7 @@ const CAMPAIGN = {
   id: "war", war_id: "long", name: "Ember war", template: "conquest", description: "For the gate.", created_at: 1_798_000_000,
 };
 const FACTIONS = [["Ashen Concord", "#ff7a45", "flame"], ["Lantern Host", "#ffc04d", "lantern"], ["Rust Synod", "#ff4f6d", "cog"], ["Thornborn", "#8fdc4a", "thorns"]]
-  .map(([name, colour, sign], index) => ({ id: `faction-${index}`, campaign_id: "war", name, colour, sign }));
+  .map(([name, colour, sign], index) => ({ id: `faction-${index}`, war_id: "long", name, colour, sign }));
 const factionId = (name) => FACTIONS.find((faction) => faction.name === name).id;
 
 // Where everyone starts, and the planet that most tests fight for.
@@ -144,14 +144,14 @@ const GALAXY = "/campaigns/war/galaxy";
 const HOME = `${GALAXY}/${START}`;
 
 const TEAM = {
-  id: "lamps", campaign_id: "war", faction_id: factionId("Lantern Host"), owner_id: "user", name: "The Lamplighters",
+  id: "lamps", war_id: "long", faction_id: factionId("Lantern Host"), owner_id: "user", name: "The Lamplighters",
   kind: "Lamp keepers", ktdash: "https://ktdash.app/rosters/abc", story: "They keep the lamps.", ships: "sail", created_at: 1_798_000_000,
 };
 const RIVALS = {
   ...TEAM, id: "rust", faction_id: factionId("Rust Synod"), owner_id: "other", name: "Ninth Cog", kind: "", ktdash: null, story: "", ships: "scrap",
 };
 const VESNA = {
-  id: "vesna", campaign_id: "war", team_id: "lamps", name: "Vesna", nickname: "", role: "Sniper", story: "", created_at: 1_798_000_000,
+  id: "vesna", war_id: "long", team_id: "lamps", name: "Vesna", nickname: "", role: "Sniper", story: "", created_at: 1_798_000_000,
 };
 const serveTeams = (teams, operatives = []) => serveCampaign({ teams, operatives });
 
@@ -562,7 +562,7 @@ for (const [reason, prevent] of [
 }
 
 const PLAN = {
-  id: "game", campaign_id: "war", place: PLACE, player_a_id: "other", team_a_id: "rust", player_b_id: "user", team_b_id: "lamps",
+  id: "game", war_id: "long", campaign_id: "war", place: PLACE, player_a_id: "other", team_a_id: "rust", player_b_id: "user", team_b_id: "lamps",
 };
 
 test("two players plan their next game, see it in the galaxy, and call it off", async () => {
@@ -711,7 +711,7 @@ test("a player adds a faction, changes it and removes it", async () => {
   await inspect("add-faction");
   const sent = [];
   let factions = FACTIONS;
-  const choir = { id: "choir", campaign_id: "war", name: "Pale Choir", colour: "#c9a0ff", sign: "eye" };
+  const choir = { id: "choir", war_id: "long", name: "Pale Choir", colour: "#c9a0ff", sign: "eye" };
   api["POST campaigns/war/factions"] = async (response, request) => {
     sent.push(await bodyOf(request));
     factions = [...FACTIONS, choir];
@@ -1122,7 +1122,7 @@ test("a team uses a sheet, and its operatives have their stats", async () => {
 
 /** A game on a planet that nobody held, as Bram reported it. */
 const battle = (changes) => ({
-  id: "battle", campaign_id: "war", place: PLACE, player_a_id: "user", team_a_id: "lamps", player_b_id: "other", team_b_id: "rust",
+  id: "battle", war_id: "long", campaign_id: "war", place: PLACE, player_a_id: "user", team_a_id: "lamps", player_b_id: "other", team_b_id: "rust",
   outcome: "side_b", story: "The lamps went out.\nNobody ran.", fighters: null,
   reported_by_id: "other", reported_at: 1_798_400_000, confirmed_by_id: null, confirmed_at: null, mission_name: null, ...changes,
 });

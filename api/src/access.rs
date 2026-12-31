@@ -21,11 +21,18 @@ pub struct Member {
 /// How many letters of an entry a list shows.
 const OPENING: usize = 160;
 
+/// Which lore entries the player `?2` may read, of those in campaigns that they may see.
+macro_rules! readable_lore {
+    () => {
+        "(visibility = 'public' OR author_id = ?2 OR shared_with_id = ?2)"
+    };
+}
+
 /// Which lore entries the player `?2` may see in the campaign `?1`. Every query for lore uses it,
 /// and adds its own conditions after it.
 macro_rules! visible_lore {
     () => {
-        "campaign_id = ?1 AND (visibility = 'public' OR author_id = ?2 OR shared_with_id = ?2)"
+        concat!("campaign_id = ?1 AND ", readable_lore!())
     };
 }
 
@@ -41,6 +48,12 @@ const VISIBLE_LINKS: &str = concat!(
 );
 
 const VISIBLE_LORE: &str = visible_lore!();
+
+/// Which lore entries the player `?2` may see in all campaigns of the War `?1`.
+const VISIBLE_LORE_OF_WAR: &str = concat!(
+    "campaign_id IN (SELECT id FROM campaigns WHERE war_id = ?1) AND ",
+    readable_lore!()
+);
 
 impl Member {
     /// Whoever is in a campaign is a player of its War too.
@@ -80,6 +93,15 @@ impl Member {
     /// Prepares a query for what all members may see. The campaign is `?1`.
     pub fn query(&self, database: &D1Database, sql: &str) -> worker::Result<D1PreparedStatement> {
         database.prepare(sql).bind(&[(&self.campaign_id).into()])
+    }
+
+    /// Prepares a query for what all campaigns of the War share. The War is `?1`.
+    pub fn shared_query(
+        &self,
+        database: &D1Database,
+        sql: &str,
+    ) -> worker::Result<D1PreparedStatement> {
+        database.prepare(sql).bind(&[(&self.war_id).into()])
     }
 
     /// The lore that the player may see, without the whole texts. With a search, only entries that
@@ -161,7 +183,7 @@ impl Member {
     }
 
     /// The title of an entry that the player may see and that links to something, or that says it
-    /// held a relic.
+    /// held a relic. In all campaigns of the War, because they share what entries link to.
     pub async fn lore_about(
         &self,
         database: &D1Database,
@@ -180,17 +202,13 @@ impl Member {
             )
         };
         let sql = format!(
-            "SELECT title FROM lore_entries WHERE {VISIBLE_LORE} AND ({} OR {})
+            "SELECT title FROM lore_entries WHERE {VISIBLE_LORE_OF_WAR} AND ({} OR {})
              ORDER BY updated_at DESC, id LIMIT 1",
             names("links"),
             names("holders"),
         );
         let link = serde_json::to_string(&link).map_err(worker::Error::from)?;
-        let values = [
-            (&self.campaign_id).into(),
-            (&self.user_id).into(),
-            link.into(),
-        ];
+        let values = [(&self.war_id).into(), (&self.user_id).into(), link.into()];
         let statement = database.prepare(sql).bind(&values)?;
         Ok(statement.first(Some("title")).await?)
     }
@@ -206,7 +224,7 @@ impl Member {
         }
         let there = |table: &str| {
             format!(
-                "EXISTS (SELECT 1 FROM {table} WHERE campaign_id = ?1
+                "EXISTS (SELECT 1 FROM {table} WHERE war_id = ?4
                      AND {table}.id = link.value ->> 'id')"
             )
         };
@@ -231,6 +249,7 @@ impl Member {
             (&self.campaign_id).into(),
             (&self.user_id).into(),
             text.into(),
+            (&self.war_id).into(),
         ];
         let found = database.prepare(sql).bind(&values)?.all().await?;
         Ok(found.results()?)

@@ -67,7 +67,7 @@ pub struct Player {
 pub struct CampaignDetails {
     pub campaign: Campaign,
     pub players: Vec<Player>,
-    /// In the order in which they were made: the app gives them their emblems by it.
+    /// Those of the War, as are the teams and operatives. In the order in which they were made.
     pub factions: Vec<Faction>,
     /// The oldest first, and so are their operatives.
     pub teams: Vec<Team>,

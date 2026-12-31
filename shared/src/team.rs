@@ -52,11 +52,12 @@ impl Ships {
     }
 }
 
-/// A kill team that a player leads in a campaign. Its rules and game values stay in KTDash.
+/// A kill team that a player leads in all campaigns of a War. Its rules and game values stay
+/// in KTDash.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Team {
     pub id: String,
-    pub campaign_id: String,
+    pub war_id: String,
     /// The faction that it fights for.
     pub faction_id: String,
     /// The player who leads it.
@@ -115,7 +116,7 @@ impl TeamEdit {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Operative {
     pub id: String,
-    pub campaign_id: String,
+    pub war_id: String,
     pub team_id: String,
     pub name: String,
     /// What the others call them. Can be empty.

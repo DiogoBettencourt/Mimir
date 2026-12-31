@@ -3,7 +3,7 @@
 
 use crate::api;
 use crate::campaign::Open;
-use crate::components::{A, Badge, Emblem, Menu, Missing, Remove, Sending, count, emblem_of};
+use crate::components::{A, Badge, Emblem, Menu, Missing, Remove, Sending, count};
 use crate::games;
 use crate::pictures::add_icon;
 use crate::stories::StoriesAbout;
@@ -42,7 +42,7 @@ pub fn Faction() -> impl IntoView {
         let edit = open.address(&format!("/edit-faction?faction={}", faction.id));
         view! {
             <article>
-                <p class="kind"><Emblem of=Some(emblem_of(faction.clone())) />"Faction"</p>
+                <p class="kind"><Emblem of=Some(open.emblem(faction.clone())) />"Faction"</p>
                 <div class="titled">
                     <h1>{faction.name}</h1>
                     <Menu about="More about this faction"><A href=edit>"Edit this faction"</A></Menu>
@@ -73,7 +73,7 @@ pub fn Factions() -> impl IntoView {
             view! {
                 <li>
                     <A href=address attr:class="row">
-                        <Emblem of=Some(emblem_of(faction)) />
+                        <Emblem of=Some(open.emblem(faction)) />
                         <span><b>{name}</b><small>{about}</small></span>
                     </A>
                 </li>
@@ -139,7 +139,7 @@ pub fn EditFaction() -> impl IntoView {
     let colour = RwSignal::new(start.colour);
     let sign = RwSignal::new(start.sign);
     // The ID of the icon, and where the browser finds it.
-    let shown = before.clone().and_then(|faction| emblem_of(faction).icon);
+    let shown = before.clone().and_then(|faction| open.emblem(faction).icon);
     let icon = RwSignal::new(start.icon.zip(shown));
     let adding = Sending::default();
 

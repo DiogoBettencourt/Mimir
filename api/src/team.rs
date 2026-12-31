@@ -1,4 +1,5 @@
-//! The kill teams of a campaign, and their operatives. Any player can edit all of them.
+//! The kill teams of a War and their operatives, which all its campaigns share. Any player can
+//! edit all of them.
 
 use crate::access::Member;
 use crate::change::{self, Step, columns};
@@ -8,30 +9,30 @@ use serde_json::Value;
 use shared::{ChangeKind, Operative, OperativeEdit, Team, TeamEdit};
 use worker::{D1Database, Request, Response, ResponseBuilder};
 
-/// Finds the kill teams of the campaign `?1`, the oldest first.
-pub const TEAMS: &str = "SELECT * FROM teams WHERE campaign_id = ?1 ORDER BY created_at, rowid";
+/// Finds the kill teams of the War `?1`, the oldest first.
+pub const TEAMS: &str = "SELECT * FROM teams WHERE war_id = ?1 ORDER BY created_at, rowid";
 
-/// Finds the operatives of the campaign `?1`, the oldest first.
+/// Finds the operatives of the War `?1`, the oldest first.
 pub const OPERATIVES: &str =
-    "SELECT * FROM operatives WHERE campaign_id = ?1 ORDER BY created_at, rowid";
+    "SELECT * FROM operatives WHERE war_id = ?1 ORDER BY created_at, rowid";
 
 pub fn done() -> Result<Response> {
     Ok(ResponseBuilder::new().with_status(204).empty())
 }
 
 /// Reads what a player decided about a team, and checks that its faction and its owner are in the
-/// campaign.
+/// War.
 async fn read(request: &mut Request, database: &D1Database, member: &Member) -> Result<TeamEdit> {
     let unusable = || invalid("A kill team needs a name, a faction and a player of this campaign.");
     let edit: TeamEdit = request.json().await.map_err(|_| unusable())?;
     let edit = edit.checked().map_err(invalid)?;
     let known: Option<i32> = database
         .prepare(
-            "SELECT (SELECT count(*) FROM factions WHERE campaign_id = ?1 AND id = ?2)
-                 + (SELECT count(*) FROM memberships WHERE campaign_id = ?1 AND user_id = ?3) AS known",
+            "SELECT (SELECT count(*) FROM factions WHERE war_id = ?1 AND id = ?2)
+                 + (SELECT count(*) FROM war_players WHERE war_id = ?1 AND user_id = ?3) AS known",
         )
         .bind(&[
-            member.campaign_id().into(),
+            member.war_id().into(),
             (&edit.faction_id).into(),
             (&edit.owner_id).into(),
         ])?
@@ -51,7 +52,7 @@ pub async fn add(
     let edit = read(request, database, member).await?;
     let team = Team {
         id: secret::random()?,
-        campaign_id: member.campaign_id().to_owned(),
+        war_id: member.war_id().to_owned(),
         faction_id: edit.faction_id,
         owner_id: edit.owner_id,
         name: edit.name,
@@ -85,8 +86,8 @@ pub async fn edit(
 /// Removes a team that has no operatives.
 pub async fn remove(database: &D1Database, member: &Member, id: &str) -> Result<Response> {
     let used = database
-        .prepare("SELECT id FROM operatives WHERE campaign_id = ? AND team_id = ? LIMIT 1")
-        .bind(&[member.campaign_id().into(), id.into()])?
+        .prepare("SELECT id FROM operatives WHERE war_id = ? AND team_id = ? LIMIT 1")
+        .bind(&[member.war_id().into(), id.into()])?
         .first::<String>(Some("id"))
         .await?;
     if used.is_some() {
@@ -116,9 +117,9 @@ async fn read_operative(
             .prepare(
                 "SELECT teams.id FROM teams JOIN sheets ON sheets.id = teams.sheet_id,
                      json_each(sheets.content, '$.operatives') AS profile
-                 WHERE teams.campaign_id = ? AND teams.id = ? AND profile.value ->> 'id' = ?",
+                 WHERE teams.war_id = ? AND teams.id = ? AND profile.value ->> 'id' = ?",
             )
-            .bind(&[member.campaign_id().into(), team.into(), profile.into()])?
+            .bind(&[member.war_id().into(), team.into(), profile.into()])?
             .first::<String>(Some("id"))
             .await?;
         if known.is_none() {
@@ -142,7 +143,7 @@ pub async fn add_operative(
     let edit = read_operative(request, database, member, team).await?;
     let operative = Operative {
         id: secret::random()?,
-        campaign_id: member.campaign_id().to_owned(),
+        war_id: member.war_id().to_owned(),
         team_id: team.to_owned(),
         name: edit.name,
         nickname: edit.nickname,

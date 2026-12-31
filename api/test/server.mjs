@@ -460,7 +460,7 @@ async function campaigns() {
   for (const id of ["ours", "theirs"]) {
     await add("wars", { id: `${id}-war`, name: `The ${id} war`, created_at: 1 });
     await add("campaigns", { id, war_id: `${id}-war`, name: `The ${id} war`, template: "conquest", created_at: 1 });
-    await add("factions", { id: `${id}-faction`, campaign_id: id, name: "Guard", colour: "#ffb040" });
+    await add("factions", { id: `${id}-faction`, war_id: `${id}-war`, name: "Guard", colour: "#ffb040" });
   }
   for (const [name, id] of Object.entries(ids)) {
     const campaign_id = name === "cato" ? "theirs" : "ours";
@@ -663,7 +663,7 @@ test("undo keeps later edits of other fields", async () => {
 
 test("something that was added or removed can be undone", async () => {
   const { cookies, ids } = await campaigns();
-  const faction = { id: "new", campaign_id: "ours", name: "Pilgrims", colour: "#ffffff", sign: "moon", icon: null };
+  const faction = { id: "new", war_id: "ours-war", name: "Pilgrims", colour: "#ffffff", sign: "moon", icon: null };
   await add("factions", faction);
   const added = await record("faction", "new", ids.ansel, null, faction);
   assert.equal((await undo(added, cookies.bram)).status, 204);
@@ -678,7 +678,7 @@ test("something that was added or removed can be undone", async () => {
 test("something in use is not removed by an undo, and nothing is logged", async () => {
   const { cookies, ids } = await campaigns();
   await add("teams", {
-    id: "guards", campaign_id: "ours", faction_id: "ours-faction", owner_id: ids.ansel,
+    id: "guards", war_id: "ours-war", faction_id: "ours-faction", owner_id: ids.ansel,
     name: "Guards", kind: "", story: "", created_at: 1,
   });
   const id = await record("faction", "ours-faction", ids.ansel, null, await row("factions", "ours-faction"));
@@ -854,7 +854,7 @@ async function played(name) {
   const { cookies, ids } = await campaigns();
   const id = await started(name, cookies.ansel);
   assert.equal((await enter(await invite(cookies.ansel, id), cookies.bram)).status, 200);
-  const { factions: [one, two, three] } = await read(`campaigns/${id}`, cookies.ansel);
+  const { campaign: { war_id }, factions: [one, two, three] } = await read(`campaigns/${id}`, cookies.ansel);
   const send = (method, path, body, cookie) => post(`/api/campaigns/${id}/${path}`, {
     method, headers: { cookie }, body: body && JSON.stringify(body),
   });
@@ -880,7 +880,27 @@ async function played(name) {
     send("POST", `changes/${(await changes())[0].id}/undo`, undefined, cookies.ansel);
   /** The IDs of the games that count in the galaxy. */
   const counted = async () => (await galaxy()).filter(({ deed }) => deed.type === "fight").map(({ deed }) => deed.battle);
-  return { ...cookies, id, ids, one, two, three, teams, send, details, galaxy, deed, counted, report, add, confirm, unconfirm, changes, undoLast };
+  return { ...cookies, id, war_id, ids, one, two, three, teams, send, details, galaxy, deed, counted, report, add, confirm, unconfirm, changes, undoLast };
+}
+
+/** A second campaign in the War of a campaign, with some of the players. Not possible in the app yet. */
+async function another(war, id, names, start = HOME) {
+  const { war_id } = war;
+  await add("campaigns", { id, war_id, name: id, template: "conquest", created_at: 2 });
+  for (const name of names) {
+    const user_id = war.ids[name];
+    await database.prepare("INSERT INTO war_players VALUES (?, ?, 2) ON CONFLICT DO NOTHING").bind(war_id, user_id).run();
+    await add("memberships", { campaign_id: id, user_id, joined_at: 2 });
+  }
+  await database
+    .prepare(`INSERT INTO galaxy_entries (id, war_id, campaign_id, number, player_id, made_at, deed)
+      SELECT ?1, ?2, ?3, max(number) + 1, ?4, 2, ?5 FROM galaxy_entries WHERE war_id = ?2`)
+    .bind(`${id}-begin`, war_id, id, war.ids[names[0]], JSON.stringify({ type: "begin", system: start }))
+    .run();
+  const send = (method, path, body, cookie) => post(`/api/campaigns/${id}/${path}`, {
+    method, headers: { cookie }, body: body && JSON.stringify(body),
+  });
+  return { id, send, details: (cookie = war[names[0]]) => read(`campaigns/${id}`, cookie) };
 }
 
 test("two players plan their next game, change it and call it off", async () => {
@@ -910,7 +930,7 @@ test("two players plan their next game, change it and call it off", async () => 
   sides.sort((one, other) => (one.player < other.player ? -1 : 1));
   const [planned] = await next();
   assert.deepEqual(planned, {
-    id: planned.id, campaign_id: war.id, place: at(2),
+    id: planned.id, war_id: war.war_id, campaign_id: war.id, place: at(2),
     player_a_id: sides[0].player, team_a_id: sides[0].team, player_b_id: sides[1].player, team_b_id: sides[1].team,
     mission_id: null,
   });
@@ -948,7 +968,7 @@ test("a reported game counts in the galaxy once another player confirms it", asy
   const { id, reported_at, ...rest } = battle;
   assert.ok(Math.abs(reported_at - now()) < 60);
   assert.deepEqual(rest, {
-    campaign_id: war.id, place: at(1), player_a_id: war.ids.ansel, team_a_id: war.teams[0].id,
+    war_id: war.war_id, campaign_id: war.id, place: at(1), player_a_id: war.ids.ansel, team_a_id: war.teams[0].id,
     player_b_id: war.ids.bram, team_b_id: war.teams[1].id, outcome: "side_b", story: "They held\nthe door.", fighters: null, reported_by_id: war.ids.ansel, confirmed_by_id: null, confirmed_at: null, mission_name: null,
   });
   assert.deepEqual((await war.details()).battles, [battle]);
@@ -1127,7 +1147,7 @@ test("players add kill teams and operatives, edit them and remove them", async (
   const team = await response.json();
   const { id, created_at, ...rest } = team;
   assert.ok(Math.abs(created_at - now()) < 60);
-  assert.deepEqual(rest, { ...wanted, name: "The Lamplighters", campaign_id: war.id, sheet_id: null });
+  assert.deepEqual(rest, { ...wanted, name: "The Lamplighters", war_id: war.war_id, sheet_id: null });
 
   const recruit = (body, cookie = war.bram) => war.send("POST", `teams/${id}/operatives`, body, cookie);
   const vesna = await (await recruit({ name: "Vesna", role: "Sniper" })).json();
@@ -1165,7 +1185,7 @@ test("players add factions, change them and remove those that nothing needs", as
   const response = await war.send("POST", "factions", wanted, war.bram);
   assert.equal(response.status, 200);
   const choir = await response.json();
-  assert.deepEqual(choir, { id: choir.id, campaign_id: war.id, name: "Pale Choir", colour: "#c9a0ff", sign: "eye", icon: null });
+  assert.deepEqual(choir, { id: choir.id, war_id: war.war_id, name: "Pale Choir", colour: "#c9a0ff", sign: "eye", icon: null });
   assert.deepEqual(await factions(), [choir]);
   const change = { name: "Loud Choir", colour: "#ffe066", sign: "moon" };
   assert.equal((await war.send("PUT", `factions/${choir.id}`, change, war.ansel)).status, 204);
@@ -1197,7 +1217,7 @@ test("players add factions, change them and remove those that nothing needs", as
   assert.deepEqual(JSON.parse(links), [{ kind: "faction", id: choir.id }]);
 });
 
-test("a faction has an icon that its campaign sees", async () => {
+test("a faction has an icon that its War sees", async () => {
   const war = await played("Icons");
   const square = (size = 40) => photo({ width: size, height: size });
   const added = async (cookie, body = square()) => (await (await upload(cookie, body, war.id)).json()).id;
@@ -1207,7 +1227,7 @@ test("a faction has an icon that its campaign sees", async () => {
   const iconNow = async () => (await war.details()).factions[0].icon;
   assert.equal(await iconNow(), null);
   const icon = await added(war.ansel);
-  // Not before a faction has it, and only its own campaign sees it.
+  // Not before a faction has it, and only its own War sees it.
   await assertError(await looked(war.ansel, icon), 404, "not_found");
   // Nobody can show a picture that someone else added and that they may not see.
   await assertError(await save(icon, war.bram), 400, "invalid");
@@ -1243,7 +1263,7 @@ test("a faction has an icon that its campaign sees", async () => {
   assert.equal(await iconNow(), null);
 });
 
-test("a faction has to make sense, and a campaign keeps one", async () => {
+test("a faction has to make sense, and a War keeps one", async () => {
   const war = await played("Sensible factions");
   const wanted = { name: "Pale Choir", colour: "#c9a0ff", sign: "eye" };
   for (const wrong of [
@@ -1253,14 +1273,14 @@ test("a faction has to make sense, and a campaign keeps one", async () => {
   await assertError(await war.send("PUT", "factions/nothing", wanted, war.ansel), 404, "not_found");
   const elsewhere = await started("One faction", war.ansel);
   const send = (method, path) => post(`/api/campaigns/${elsewhere}/${path}`, { method, headers: { cookie: war.ansel } });
-  // A faction of one campaign cannot be reached through another.
+  // A faction of one War cannot be reached through another.
   await assertError(await send("DELETE", `factions/${war.one.id}`), 404, "not_found");
   const [last, ...others] = (await read(`campaigns/${elsewhere}`, war.ansel)).factions;
   for (const { id } of others) assert.equal((await send("DELETE", `factions/${id}`)).status, 204);
   await assertError(await send("DELETE", `factions/${last.id}`), 409, "conflict");
 });
 
-test("a kill team has to make sense, and concerns only its campaign", async () => {
+test("a kill team has to make sense, and concerns only its War", async () => {
   const war = await played("Sensible teams");
   const other = await read(`campaigns/${await started("Teams elsewhere", war.ansel)}`, war.ansel);
   const team = { name: "The Lamplighters", faction_id: war.one.id, owner_id: war.ids.ansel };
@@ -1274,7 +1294,7 @@ test("a kill team has to make sense, and concerns only its campaign", async () =
   await assertError(await war.send("POST", "teams/nobody/operatives", { name: "Vesna" }, war.ansel), 404, "not_found");
   await assertError(await war.send("PUT", "teams/nobody", team, war.ansel), 404, "not_found");
   await assertError(await war.send("PUT", "operatives/nobody", { name: "Vesna" }, war.ansel), 404, "not_found");
-  // A team of one campaign cannot be reached through another.
+  // A team of one War cannot be reached through another.
   const elsewhere = await started("Third", war.ansel);
   await assertError(await post(`/api/campaigns/${elsewhere}/teams/${id}`, { method: "DELETE", headers: { cookie: war.ansel } }), 404, "not_found");
   assert.deepEqual((await war.details()).operatives, []);
@@ -1340,7 +1360,7 @@ async function filledIn(name, cookie) {
   return { ...(await response.json()), content };
 }
 
-test("a player fills in a sheet, which only players of the same campaigns see", async () => {
+test("a player fills in a sheet, which only players of the same Wars see", async () => {
   const war = await played("Sheets");
   const sheet = await filledIn(" Lamp keepers ", war.ansel);
   assert.deepEqual([sheet.name, sheet.owner_id, sheet.revision], ["Lamp keepers", war.ids.ansel, 2]);
@@ -1352,7 +1372,7 @@ test("a player fills in a sheet, which only players of the same campaigns see", 
   const listed = (await read("sheets", war.bram)).find(({ id }) => id === sheet.id);
   assert.deepEqual([listed.operatives, listed.rules, listed.owner_name], [1, 3, "Ansel"]);
 
-  // Someone who shares no campaign with its owner, and someone without an account.
+  // Someone who shares no War with its owner, and someone without an account.
   const alone = war.cato;
   assert.deepEqual(await namesOf(alone), []);
   for (const [method, path] of [["GET", ""], ["PUT", ""], ["DELETE", ""], ["GET", "/versions"], ["POST", "/restore"], ["POST", "/versions/1/restore"]]) {
@@ -1416,7 +1436,7 @@ test("a sheet can go back to how it was, and nobody saves over a change they hav
   assert.deepEqual([last.length, last[0].revision, last.at(-1).revision], [30, 36, 7]);
 });
 
-test("teams in several campaigns use one sheet, and each choice can be undone", async () => {
+test("teams in several Wars use one sheet, and each choice can be undone", async () => {
   const war = await played("Uses");
   const sheet = await filledIn("Used", war.ansel);
   const [team] = war.teams;
@@ -1488,7 +1508,7 @@ test("a team starts a sheet from its operatives, however many there are", async 
   assert.deepEqual(await war.details(), before);
 });
 
-test("a team only uses sheets of players in its campaign", async () => {
+test("a team only uses sheets of players in its War", async () => {
   const war = await played("Whose sheets");
   const elsewhere = await started("Bram alone", war.bram);
   const [faction] = (await read(`campaigns/${elsewhere}`, war.bram)).factions;
@@ -1946,23 +1966,11 @@ test("the galaxy keeps what players do, as the rules allow it", async () => {
 
 test("the campaigns of a War share the galaxy, but not where players are", async () => {
   const war = await played("Shared");
-  const { id: war_id } = await database.prepare("SELECT war_id AS id FROM campaigns WHERE id = ?").bind(war.id).first();
   // Dara is only in the second campaign, and Bram only in the first.
-  const other = "second";
   const start = "DBBJ-009P-P00F";
-  await add("campaigns", { id: other, war_id, name: "Second", template: "conquest", created_at: 2 });
-  await add("war_players", { war_id, user_id: war.ids.dara, joined_at: 2 });
-  for (const user_id of [war.ids.ansel, war.ids.dara]) await add("memberships", { campaign_id: other, user_id, joined_at: 2 });
-  for (const name of ["One", "Two"]) await add("factions", { id: `second-${name}`, campaign_id: other, name, colour: "#ffb040" });
-  await add("galaxy_entries", {
-    id: "second-begin", war_id, campaign_id: other, number: 2, player_id: war.ids.ansel, made_at: 2,
-    deed: JSON.stringify({ type: "begin", system: start }),
-  });
-  const send = (method, path, body, cookie) => post(`/api/campaigns/${other}/${path}`, {
-    method, headers: { cookie }, body: body && JSON.stringify(body),
-  });
+  const { id: other, send } = await another(war, "second", ["ansel", "dara"], start);
   const galaxy = (cookie = war.dara) => read(`campaigns/${other}/galaxy`, cookie);
-  const teams = await teamsFor(other, war.ansel, [[{ id: "second-One" }, war.ids.ansel], [{ id: "second-Two" }, war.ids.dara]]);
+  const teams = await teamsFor(other, war.ansel, [[war.one, war.ids.ansel], [war.two, war.ids.dara]]);
 
   // Ansel takes a planet in the first campaign, and may shape it from the second.
   const battle = await war.add({ ...war.report, outcome: "side_a" });
@@ -2003,6 +2011,77 @@ test("the campaigns of a War share the galaxy, but not where players are", async
   await assertError(await send("DELETE", `galaxy/${jump}`, undefined, war.dara), 409, "conflict");
   assert.equal((await war.unconfirm(later, war.bram)).status, 204);
   assert.equal((await send("DELETE", `galaxy/${jump}`, undefined, war.dara)).status, 204);
+});
+
+test("the campaigns of a War share factions, kill teams and operatives", async () => {
+  const war = await played("Carried over");
+  // Dara is only in the second campaign.
+  const second = await another(war, "carried", ["ansel", "bram", "dara"]);
+  const shared = async () => {
+    const [here, there] = [await war.details(), await second.details()];
+    for (const list of ["factions", "teams", "operatives"]) assert.deepEqual(here[list], there[list], list);
+    return here;
+  };
+  const [lamps] = war.teams;
+  assert.equal((await shared()).teams.length, 4);
+  const recruit = async (name) => (await second.send("POST", `teams/${lamps.id}/operatives`, { name }, war.bram)).json();
+  const [vesna, tam] = [await recruit("Vesna"), await recruit("Tam")];
+  assert.equal((await shared()).operatives.length, 2);
+
+  // A player who is not in a campaign leads a team there, but does not fight in it.
+  const [knives] = await teamsFor(second.id, war.dara, [[war.one, war.ids.dara]]);
+  assert.equal((await shared()).teams.length, 5);
+  const game = { ...war.report, place: at(3), team_b_id: knives.id, fighters: [] };
+  await assertError(await war.send("POST", "battles", game, war.ansel), 400, "invalid");
+  await assertError(await war.send("PUT", "next-games", game, war.ansel), 400, "invalid");
+  assert.equal((await second.send("PUT", "next-games", game, war.ansel)).status, 204);
+  assert.deepEqual((await war.details()).next_games, []);
+
+  // Who fell in one campaign does not fight in the other, and stays in the team.
+  const fighter = (fate, { id: operative_id }) => ({ operative_id, kills: 0, fate, scar: "" });
+  const battle = await war.add({ ...war.report, fighters: [fighter("fallen", vesna), fighter("standing", tam)] });
+  const again = (one) => second.send("POST", "battles", { ...war.report, place: at(2), fighters: [fighter("standing", one)] }, war.ansel);
+  assert.equal((await war.confirm(battle, war.bram)).status, 204);
+  await assertError(await again(vesna), 400, "invalid");
+  assert.equal((await again(tam)).status, 200);
+  await assertError(await second.send("DELETE", `operatives/${vesna.id}`, undefined, war.dara), 409, "conflict");
+  assert.equal((await second.details()).battles.length, 1);
+
+  // Each campaign can undo what the other did with them, also what was done as one.
+  const sheet = await filledIn("Carried", war.ansel);
+  assert.equal((await war.send("PUT", `operatives/${tam.id}`, { name: "Tam", role: "lamp keeper" }, war.ansel)).status, 204);
+  assert.equal((await war.send("PUT", `teams/${lamps.id}/sheet`, { sheet_id: sheet.id }, war.bram)).status, 200);
+  const links = async () => {
+    const { teams, operatives } = await shared();
+    return [teams[0].sheet_id, operatives.find(({ id }) => id === tam.id).profile_id];
+  };
+  assert.deepEqual(await links(), [sheet.id, "keeper"]);
+  const uses = (await read(`sheets/${sheet.id}`, war.bram)).teams;
+  assert.deepEqual(uses, [{ campaign_id: war.id, campaign_name: "Carried over", team_id: lamps.id, team_name: lamps.name }]);
+  const changes = await read(`campaigns/${second.id}/changes`, war.dara);
+  assert.deepEqual(changes.slice(0, 2).map(({ kind }) => kind).sort(), ["operative", "team"]);
+  // The battles of the first campaign are not among them.
+  assert.equal(changes.filter(({ kind }) => kind === "battle").length, 1);
+  assert.equal((await second.send("POST", `changes/${changes[0].id}/undo`, undefined, war.dara)).status, 204);
+  assert.deepEqual(await links(), [null, null]);
+
+  // An icon from one campaign stays when a player of the other changes the faction.
+  const icon = await (await upload(war.ansel, photo({ width: 40, height: 40 }), war.id)).json();
+  const { name, colour, sign } = war.three;
+  const save = (send, cookie, name) => send("PUT", `factions/${war.three.id}`, { name, colour, sign, icon: icon.id }, cookie);
+  assert.equal((await save(war.send, war.ansel, name)).status, 204);
+  assert.equal((await save(second.send, war.dara, "Embers")).status, 204);
+  assert.equal((await shared()).factions[2].name, "Embers");
+  assert.equal((await get(`campaigns/${second.id}/factions/${war.three.id}/icons/${icon.id}`, war.dara)).status, 200);
+
+  // A faction stays while a story of any campaign names it, if the player may see that story.
+  const { id: choir } = await (await war.send("POST", "factions", { name: "Pale Choir", colour: "#c9a0ff", sign: "eye" }, war.ansel)).json();
+  const tell = (visibility) => second.send("POST", "lore", { ...TALE, visibility, links: [{ kind: "faction", id: choir }] }, war.dara);
+  const story = await (await tell("public")).json();
+  await assertError(await war.send("DELETE", `factions/${choir}`, undefined, war.ansel), 409, "conflict");
+  assert.equal((await second.send("DELETE", `lore/${story.id}`, undefined, war.dara)).status, 204);
+  assert.equal((await tell("private")).status, 200);
+  assert.equal((await war.send("DELETE", `factions/${choir}`, undefined, war.ansel)).status, 204);
 });
 
 test("no campaign is without a War", async () => {

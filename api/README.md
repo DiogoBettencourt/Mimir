@@ -48,8 +48,8 @@ Any player can do this with the codes that lead into no campaign, also with thos
 | Request | What it gives |
 | --- | --- |
 | `GET /api/campaigns` | The campaigns that the player is in |
-| `POST /api/campaigns` | The new campaign, in a new War with the same name. Takes `{"name":"…","description":"…"}`, and gives the campaign the four factions from [`shared`](../shared/README.md) |
-| `GET /api/campaigns/<id>` | The campaign, its players, its factions, their kill teams and operatives, its next games, and its battles, the latest first |
+| `POST /api/campaigns` | The new campaign, in a new War with the same name. Takes `{"name":"…","description":"…"}`, and gives the War the four factions from [`shared`](../shared/README.md) |
+| `GET /api/campaigns/<id>` | The campaign, its players, the factions, kill teams and operatives of its War, its next games, and its battles, the latest first |
 | `PATCH /api/campaigns/<id>` | Nothing. Changes the `name`, the `description` or both |
 | `PUT /api/campaigns/<id>/next-games` | Nothing. Plans the next game of two players or changes it. Takes `{"place":"…","team_a_id":"…","team_b_id":"…"}`, with the address of a planet in the [galaxy](../galaxy/README.md) and the kill teams of two players, one of them the player who asks. The rules of the galaxy say who may choose which place |
 | `DELETE /api/campaigns/<id>/next-games/<game>` | Nothing. Calls a next game off |
@@ -90,28 +90,28 @@ The files are in the R2 bucket `IMAGES`, which has no public address. All of it 
 
 - **Who sees one:** whoever may read an entry that has it, checked each time. The address names the entry too. A browser may keep the file, but has to ask before it shows it again. The answer is then short, because a file never changes.
 - **Who adds one to an entry:** whoever may edit the entry, but only pictures that they sent themselves or that the entry has already. Otherwise anyone could look at a picture by putting it into an entry of their own.
-- **Icons of factions:** every member of the campaign sees them. The same rule says which picture a player can choose, and it has to be a square of at most 256 pixels.
+- **Icons of factions:** every campaign of the War shows them to its members. The same rule says which picture a player can choose, and it has to be a square of at most 256 pixels.
 - **What is kept:** a JPEG file of at most 1,600 by 1,600 pixels and 1.5 MB, without anything that is not needed to show it. This is where [`jpeg.rs`](src/jpeg.rs) takes out the place and the time that a camera writes into its photos. The app makes pictures smaller before it sends them, because the Worker has no time for that. A player can add 100 in a day.
 - **When they go:** every day, the Worker notes which pictures no entry and no faction has. After 30 days, an undo does not bring them back any more, and a day later it removes them. This includes those that a player chose and never saved. The time is in [`wrangler.toml`](wrangler.toml).
 
 ## Sheets
 
-A sheet has the stats and rules of a kind of kill team, in the words of the player who filled it in. It belongs to that player instead of a campaign, so that it is filled in once and teams in every campaign can use it.
+A sheet has the stats and rules of a kind of kill team, in the words of the player who filled it in. It belongs to that player instead of a campaign, so that it is filled in once and teams in every War can use it.
 
 | Request | What it gives |
 | --- | --- |
 | `GET /api/sheets` | The sheets that the player may see, without their contents. Their own removed ones are among them |
 | `POST /api/sheets` | The new sheet. Takes `{"name":"…"}`, and `"copy_of":"…"` to start from another one that the player may see |
-| `GET /api/sheets/<id>` | The sheet, who filled it in, and the teams that use it in the player's campaigns |
+| `GET /api/sheets/<id>` | The sheet, who filled it in, and the teams that use it in the player's Wars, each with the latest campaign there that the player is in |
 | `PUT /api/sheets/<id>` | The sheet as it is now. Takes `{"name":"…","content":{…},"revision":1}` with the whole [content](../shared/src/sheet.rs), and the revision that the player changed. Gives the error `conflict` if there is a newer one |
 | `DELETE /api/sheets/<id>` | Nothing. Removes the sheet if no team uses it |
 | `POST /api/sheets/<id>/restore` | Nothing. Brings a removed sheet back |
 | `GET /api/sheets/<id>/versions` | How the sheet was before its last 30 changes, the latest first, without the contents |
 | `POST /api/sheets/<id>/versions/<revision>/restore` | The sheet, as it was in that version. This is a change too |
 
-- **Who sees it:** its owner, and every player who shares a campaign with them. The rule is in [`sheet.rs`](src/sheet.rs), and every query for sheets uses it.
-- **Who changes it:** only its owner, because it can be in use in campaigns that others do not know about. The rule is `Sheet::can_be_changed_by` in [`shared`](../shared/src/sheet.rs). Others can use it and copy it.
-- **Where it is used:** only for teams in campaigns that its owner is in, because everyone there will see it.
+- **Who sees it:** its owner, and every player who shares a War with them. The rule is in [`sheet.rs`](src/sheet.rs), and every query for sheets uses it.
+- **Who changes it:** only its owner, because it can be in use in Wars that others do not know about. The rule is `Sheet::can_be_changed_by` in [`shared`](../shared/src/sheet.rs). Others can use it and copy it.
+- **Where it is used:** only for teams in Wars that its owner is in, because everyone there will see it.
 - **Undo:** the change log of a campaign has which sheet a team uses, but not what the sheet says. That has versions of its own.
 
 ## Terrain and missions
@@ -155,7 +155,7 @@ Starting a campaign and joining one are not in the log, because there is nothing
 - **Changes made as one**, such as confirming a result and counting it in the galaxy, have the same `together_id`. Either all of them happen or none, and undoing one undoes all.
 - **Later changes:** undoing an edit gives back only the fields that it changed, so later edits of other fields stay. If the same field was changed again, the player gets the error `conflict` and has to undo the later change first. The same goes for undoing an addition after an edit. A battle counts as a whole, so that no undo changes what a player has confirmed.
 - **The galaxy** is worked out from the list of what happened, so taking something out of the middle counts the rest again. That is refused with the error `conflict` if something later would break the rules without it, or if a system would end up different although nobody touched it since.
-- **What campaigns share:** the galaxy belongs to the War, so the log of a campaign also has what was done there in the others, and any of their players can undo it. A game of another campaign is not in it, because its confirmation belongs to that campaign.
+- **What campaigns share:** the galaxy, the factions, the kill teams and the operatives belong to the War, so the log of a campaign also has what was done with them in the others, and any of its players can undo it. A game of another campaign is not in it, because its confirmation belongs to that campaign.
 - **Things in use** are not removed by an undo. The player gets the error `conflict`.
 - **Two players at once:** a change only happens if the row is still as it was when the player's request read it. Otherwise the second player gets the error `conflict`.
 - **Secrets:** a change to a lore entry only appears for players who could see the entry before and after it, and still can. So the log does not show drafts of an entry that was published later, nor what an entry said before it became private. It never says that links changed, because they can lead to hidden entries. Only the author can undo a change of who reads an entry.

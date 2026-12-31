@@ -1,4 +1,4 @@
-//! The factions of a campaign. Any player can edit all of them.
+//! The factions of a War, which all its campaigns share. Any player can edit all of them.
 
 use crate::access::Member;
 use crate::change::{self, Step, columns};
@@ -38,7 +38,7 @@ pub async fn add(
     let edit = read(request, database, member, None).await?;
     let faction = Faction {
         id: secret::random()?,
-        campaign_id: member.campaign_id().to_owned(),
+        war_id: member.war_id().to_owned(),
         name: edit.name,
         colour: edit.colour,
         sign: edit.sign,
@@ -69,15 +69,15 @@ pub async fn remove(database: &D1Database, member: &Member, id: &str) -> Result<
     done()
 }
 
-/// Refuses to remove a faction that something in the campaign still refers to, so that nothing
+/// Refuses to remove a faction that something in the War still refers to, so that nothing
 /// that was written or played loses a part. Also when an undo would remove it.
 ///
 /// A story that the player may not see does not count, because the refusal would give it away. It
 /// then only loses the link, which comes back if the removal is undone.
 pub async fn is_unused(database: &D1Database, member: &Member, id: &str) -> Result<()> {
     let team = database
-        .prepare("SELECT name FROM teams WHERE campaign_id = ? AND faction_id = ? LIMIT 1")
-        .bind(&[member.campaign_id().into(), id.into()])?
+        .prepare("SELECT name FROM teams WHERE war_id = ? AND faction_id = ? LIMIT 1")
+        .bind(&[member.war_id().into(), id.into()])?
         .first::<String>(Some("name"))
         .await?;
     if let Some(team) = team {
@@ -91,16 +91,14 @@ pub async fn is_unused(database: &D1Database, member: &Member, id: &str) -> Resu
         )));
     }
     let others = member
-        .query(
+        .shared_query(
             database,
-            "SELECT count(*) AS number FROM factions WHERE campaign_id = ?1",
+            "SELECT count(*) AS number FROM factions WHERE war_id = ?1",
         )?
         .first::<i32>(Some("number"))
         .await?;
     match others {
         Some(2..) => Ok(()),
-        _ => Err(conflict(
-            "A campaign needs at least one faction. Add another one first.",
-        )),
+        _ => Err(conflict("This is the last faction. Add another one first.")),
     }
 }

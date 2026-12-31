@@ -1,6 +1,6 @@
 //! The pictures of lore entries and the icons of factions. Their files are in a bucket that only
 //! this server can read. A player gets one through an entry that has it and that they may see, or
-//! through a faction of their campaign.
+//! through a faction of their War.
 
 use crate::access::Member;
 use crate::change::Row;
@@ -96,7 +96,7 @@ pub async fn show(
     file(request, env, id).await
 }
 
-/// The file of an icon, if a faction of the player's campaign has it.
+/// The file of an icon, if a faction of the player's War has it.
 pub async fn show_icon(
     request: &Request,
     env: &Env,
@@ -106,8 +106,8 @@ pub async fn show_icon(
     id: &str,
 ) -> Result<Response> {
     let found = database
-        .prepare("SELECT id FROM factions WHERE campaign_id = ? AND id = ? AND icon = ?")
-        .bind(&[member.campaign_id().into(), faction.into(), id.into()])?
+        .prepare("SELECT id FROM factions WHERE war_id = ? AND id = ? AND icon = ?")
+        .bind(&[member.war_id().into(), faction.into(), id.into()])?
         .first::<String>(Some("id"))
         .await?;
     match found {
@@ -139,7 +139,7 @@ async fn file(request: &Request, env: &Env, id: &str) -> Result<Response> {
 }
 
 /// Those of the pictures that an entry can have: the ones that it has already, and others from its
-/// campaign that are not about to be removed. With `by`, only that player can have added these.
+/// War that are not about to be removed. With `by`, only that player can have added these.
 /// Otherwise anyone could look at a picture by adding it to an entry of their own.
 pub async fn known(
     database: &D1Database,
@@ -156,7 +156,7 @@ pub async fn known(
         .prepare(
             "SELECT pictures.id, wanted.value ->> 'about' AS about, pictures.width, pictures.height
              FROM json_each(?2) AS wanted JOIN pictures ON pictures.id = wanted.value ->> 'id'
-             WHERE pictures.campaign_id = ?1 AND (
+             WHERE pictures.campaign_id IN (SELECT id FROM campaigns WHERE war_id = ?1) AND (
                  pictures.id IN (SELECT value ->> 'id' FROM json_each(?3))
                  OR ((?4 IS NULL OR pictures.added_by_id = ?4)
                      AND (pictures.unused_since IS NULL OR pictures.unused_since > ?5))
@@ -164,7 +164,7 @@ pub async fn known(
              ORDER BY wanted.key",
         )
         .bind(&[
-            member.campaign_id().into(),
+            member.war_id().into(),
             text(wanted)?.into(),
             text(current)?.into(),
             by.map_or(JsValue::NULL, JsValue::from),

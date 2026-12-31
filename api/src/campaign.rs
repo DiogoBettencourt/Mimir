@@ -29,20 +29,25 @@ pub async fn list(database: &D1Database, user: &User) -> Result<Response> {
     Ok(Response::from_json(&campaigns)?)
 }
 
-/// A campaign with its players, their kill teams, its next games and those that were played.
+/// A campaign with its players, the kill teams of its War, its next games and those that were
+/// played.
 pub async fn details(database: &D1Database, member: &Member) -> Result<Response> {
-    let queries = [
+    let own = [
         "SELECT * FROM campaigns WHERE id = ?1",
         "SELECT users.id, users.name FROM memberships JOIN users ON users.id = memberships.user_id
          WHERE memberships.campaign_id = ?1 ORDER BY users.name, users.id",
         NEXT_GAMES,
         BATTLES,
+    ];
+    let shared = [
         TEAMS,
         OPERATIVES,
-        "SELECT * FROM factions WHERE campaign_id = ?1 ORDER BY rowid",
+        "SELECT * FROM factions WHERE war_id = ?1 ORDER BY rowid",
     ];
-    let statements = queries.map(|sql| member.query(database, sql));
-    let statements = statements.into_iter().collect::<worker::Result<_>>()?;
+    let own = own.map(|sql| member.query(database, sql));
+    let shared = shared.map(|sql| member.shared_query(database, sql));
+    let statements = own.into_iter().chain(shared);
+    let statements = statements.collect::<worker::Result<_>>()?;
     let found = database.batch(statements).await?;
     let campaign = found[0].results()?.pop().ok_or_else(not_found)?;
     let players = found[1].results()?;
@@ -81,7 +86,7 @@ pub async fn create(request: &mut Request, database: &D1Database, user: &User) -
         description: checked_description(&new.description)?,
         created_at: now,
     };
-    let factions = starter_factions(&campaign.id, secret::random)?;
+    let factions = starter_factions(&war.id, secret::random)?;
     // One statement for each table, because the database limits how many a request can use. The
     // values travel as JSON. They run as one transaction, so there is never half a campaign.
     let batch = vec![
@@ -105,7 +110,7 @@ pub async fn create(request: &mut Request, database: &D1Database, user: &User) -
         insert(
             database,
             "factions",
-            "id, campaign_id, name, colour, sign",
+            "id, war_id, name, colour, sign",
             &factions,
         )?,
         galaxy::begin(database, &campaign, &user.id)?,
