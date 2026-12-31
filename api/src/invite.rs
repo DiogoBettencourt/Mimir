@@ -104,7 +104,7 @@ pub async fn accept(
     Ok(Response::from_json(&Joined { campaign_id })?)
 }
 
-/// Uses a code to join its campaign, and returns the campaign. Does not use up the code of a
+/// Uses a code to join its campaign and the War of that, and returns the campaign. Does not use up the code of a
 /// campaign that the player is already in, nor one that leads into no campaign.
 ///
 /// A new account has already used its code to get in, so that also counts.
@@ -125,13 +125,19 @@ pub async fn join(
          SELECT campaign_id, ?1, ?3 FROM invites
          WHERE code_hash = ?2 AND used_by_id = ?1 AND campaign_id IS NOT NULL
          ON CONFLICT DO NOTHING";
+    let enter_war = "INSERT INTO war_players (war_id, user_id, joined_at)
+         SELECT campaigns.war_id, ?1, ?3 FROM invites
+         JOIN campaigns ON campaigns.id = invites.campaign_id
+         WHERE invites.code_hash = ?2 AND invites.used_by_id = ?1
+         ON CONFLICT DO NOTHING";
     let find = "SELECT memberships.campaign_id FROM invites
          JOIN memberships ON memberships.campaign_id = invites.campaign_id
          WHERE invites.code_hash = ?2 AND memberships.user_id = ?1 AND ?3 > 0";
-    let statements = [use_up, enter, find].map(|sql| database.prepare(sql).bind(&values));
+    let statements =
+        [use_up, enter_war, enter, find].map(|sql| database.prepare(sql).bind(&values));
     let statements = statements.into_iter().collect::<worker::Result<_>>()?;
     let results = database.batch(statements).await?;
-    let found: Option<Joined> = results[2].results()?.pop();
+    let found: Option<Joined> = results[3].results()?.pop();
     Ok(found.map(|joined| joined.campaign_id))
 }
 

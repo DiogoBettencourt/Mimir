@@ -66,10 +66,27 @@ fn user(id: &str) -> User {
 fn campaign(id: &str) -> Campaign {
     Campaign {
         id: id.into(),
+        war_id: "war".into(),
         name: "The Ashen Reach".into(),
         template: Template::RelicCrusade,
         description: "About it".into(),
         created_at: 1_798_000_000,
+    }
+}
+
+fn war() -> War {
+    War {
+        id: "war".into(),
+        name: "The Long War".into(),
+        created_at: 1_798_000_000,
+    }
+}
+
+fn war_player(user_id: &str) -> WarPlayer {
+    WarPlayer {
+        war_id: "war".into(),
+        user_id: user_id.into(),
+        joined_at: 1_798_000_000,
     }
 }
 
@@ -343,6 +360,9 @@ fn filled() -> Script {
     let mut script = Script::default();
     script.insert("users", &user("author"));
     script.insert("users", &user("friend"));
+    script.insert("wars", &war());
+    script.insert("war_players", &war_player("author"));
+    script.insert("war_players", &war_player("friend"));
     script.insert("campaigns", &campaign("campaign"));
     script.insert("campaigns", &campaign("elsewhere"));
     script.insert("memberships", &membership("author"));
@@ -428,6 +448,8 @@ fn records_match_the_tables() {
         "terrain",
         "missions",
         "pictures",
+        "wars",
+        "war_players",
     ];
     for table in tables {
         script.add(
@@ -464,6 +486,8 @@ fn records_match_the_tables() {
     assert_same(row(15), &terrain());
     assert_same(row(16), &mission());
     assert_same(row(17), &picture());
+    assert_same(row(18), &war());
+    assert_same(row(19), &war_player("author"));
 
     // A new table needs a record here too.
     let existing: BTreeSet<_> = results

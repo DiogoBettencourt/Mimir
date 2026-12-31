@@ -139,7 +139,7 @@ The lore gives the games a reason and remembers their results.
 
 A War has one galaxy and holds one or more campaigns, which share who owns what, which systems are in play, and the teams. Every War shows the same pregenerated galaxy, and it is never generated again or reset for a campaign.
 
-**Today**, there are no Wars, and every campaign has a record of its own on the same stars ([#162](https://github.com/DiogoBettencourt/Mimir/issues/162)).
+**Today**, every campaign has a War of its own, which players do not see yet, and a record of its own on the same stars ([#162](https://github.com/DiogoBettencourt/Mimir/issues/162)).
 
 - The galaxy has its full size, about 400 billion star systems, and every one can be fought over. They are made from a seed, and only what players do is stored.
 - Players hold planets and systems, with whichever of their kill teams took them, and write stories about both.

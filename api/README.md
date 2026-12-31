@@ -48,7 +48,7 @@ Any player can do this with the codes that lead into no campaign, also with thos
 | Request | What it gives |
 | --- | --- |
 | `GET /api/campaigns` | The campaigns that the player is in |
-| `POST /api/campaigns` | The new campaign. Takes `{"name":"…","description":"…"}`, and gives the campaign the four factions from [`shared`](../shared/README.md) |
+| `POST /api/campaigns` | The new campaign, in a new War with the same name. Takes `{"name":"…","description":"…"}`, and gives the campaign the four factions from [`shared`](../shared/README.md) |
 | `GET /api/campaigns/<id>` | The campaign, its players, its factions, their kill teams and operatives, its next games, and its battles, the latest first |
 | `PATCH /api/campaigns/<id>` | Nothing. Changes the `name`, the `description` or both |
 | `PUT /api/campaigns/<id>/next-games` | Nothing. Plans the next game of two players or changes it. Takes `{"place":"…","team_a_id":"…","team_b_id":"…"}`, with the address of a planet in the [galaxy](../galaxy/README.md) and the kill teams of two players, one of them the player who asks. The rules of the galaxy say who may choose which place |
@@ -136,7 +136,7 @@ All of it is in [`library.rs`](src/library.rs), and every change goes through it
 Three steps in [`lib.rs`](src/lib.rs) lead to an answer, so that a new address cannot forget a check:
 
 1. `respond` answers the few addresses that work without an account. All others need a session.
-2. `for_user` answers what concerns every player. For anything about a campaign, it looks up the membership.
+2. `for_user` answers what concerns every player. For anything about a campaign, it looks up the membership, in the campaign and in its War.
 3. `for_member` answers what is in a campaign. It gets a `Member`, which only that lookup can make.
 
 [`access.rs`](src/access.rs) has the rule for who may see which lore entry. Use it in every query for lore, also for searches and counts. Never load hidden content and filter it afterwards.

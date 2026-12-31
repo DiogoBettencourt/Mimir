@@ -8,7 +8,7 @@ use crate::team::{OPERATIVES, TEAMS};
 use crate::{now, secret};
 use serde::Serialize;
 use shared::{
-    Campaign, CampaignDetails, CampaignEdit, ChangeKind, NewCampaign, Template, User,
+    Campaign, CampaignDetails, CampaignEdit, ChangeKind, NewCampaign, Template, User, War,
     starter_factions,
 };
 use worker::wasm_bindgen::JsValue;
@@ -62,25 +62,41 @@ pub async fn details(database: &D1Database, member: &Member) -> Result<Response>
     })?)
 }
 
-/// Starts a campaign with the ready-made factions and the player as its first member. The galaxy
+/// Starts a campaign in a War of its own, with the ready-made factions and the player as its first
+/// member. The galaxy
 /// needs nothing: it is the same for every campaign until someone does something there.
 pub async fn create(request: &mut Request, database: &D1Database, user: &User) -> Result<Response> {
     let new: NewCampaign = request.json().await.map_err(|_| unreadable())?;
+    let name = checked_name(&new.name)?;
+    let war = War {
+        id: secret::random()?,
+        name: name.clone(),
+        created_at: now(),
+    };
     let campaign = Campaign {
         id: secret::random()?,
-        name: checked_name(&new.name)?,
+        war_id: war.id.clone(),
+        name,
         template: Template::Conquest,
         description: checked_description(&new.description)?,
-        created_at: now(),
+        created_at: war.created_at,
     };
     let factions = starter_factions(&campaign.id, secret::random)?;
     // One statement for each table, because the database limits how many a request can use. The
     // values travel as JSON. They run as one transaction, so there is never half a campaign.
     let batch = vec![
+        insert(database, "wars", "id, name, created_at", &[&war])?,
+        database
+            .prepare("INSERT INTO war_players (war_id, user_id, joined_at) VALUES (?, ?, ?)")
+            .bind(&[
+                (&war.id).into(),
+                (&user.id).into(),
+                (war.created_at as f64).into(),
+            ])?,
         insert(
             database,
             "campaigns",
-            "id, name, template, description, created_at",
+            "id, war_id, name, template, description, created_at",
             &[&campaign],
         )?,
         database
