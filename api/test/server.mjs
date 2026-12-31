@@ -458,11 +458,13 @@ async function campaigns() {
   if (await database.prepare("SELECT 1 FROM campaigns").first()) return { cookies, ids };
 
   for (const id of ["ours", "theirs"]) {
-    await add("campaigns", { id, name: `The ${id} war`, template: "conquest", created_at: 1 });
+    await add("wars", { id: `${id}-war`, name: `The ${id} war`, created_at: 1 });
+    await add("campaigns", { id, war_id: `${id}-war`, name: `The ${id} war`, template: "conquest", created_at: 1 });
     await add("factions", { id: `${id}-faction`, campaign_id: id, name: "Guard", colour: "#ffb040" });
   }
   for (const [name, id] of Object.entries(ids)) {
     const campaign_id = name === "cato" ? "theirs" : "ours";
+    await add("war_players", { war_id: `${campaign_id}-war`, user_id: id, joined_at: 1 });
     await add("memberships", { campaign_id, user_id: id, joined_at: 1 });
   }
   const entry = (id, campaign_id, author_id, visibility, shared_with_id = null) =>
@@ -755,6 +757,14 @@ const start = (body, cookie) =>
 const enter = (code, cookie) =>
   post("/api/join", { headers: cookie ? { cookie } : {}, body: JSON.stringify({ code }) });
 
+/** The IDs of those who play in the War of a campaign, the first one first. */
+const warPlayers = async (campaign) => {
+  const found = await database
+    .prepare("SELECT user_id FROM war_players JOIN campaigns USING (war_id) WHERE campaigns.id = ? ORDER BY war_players.rowid")
+    .bind(campaign).all();
+  return found.results.map(({ user_id }) => user_id);
+};
+
 /** Starts a campaign and returns its ID. */
 async function started(name, cookie) {
   const response = await start({ name }, cookie);
@@ -783,17 +793,20 @@ test("a player starts a campaign with the ready-made factions, in an untouched g
   assert.deepEqual(factions.map(({ name }) => name), ["Ashen Concord", "Lantern Host", "Rust Synod", "Thornborn"]);
   // A second campaign gets things of its own.
   const other = await read(`campaigns/${await started("Another", cookies.ansel)}`, cookies.ansel);
+  assert.notEqual(other.campaign.war_id, campaign.war_id);
+  assert.deepEqual(await row("wars", campaign.war_id), { id: campaign.war_id, name: "Ember war", created_at: campaign.created_at });
+  assert.deepEqual(await warPlayers(campaign.id), [ids.ansel]);
   assert.ok(!factions.some(({ id }) => other.factions.some((faction) => faction.id === id)));
 });
 
 test("a campaign that cannot be started leaves nothing behind", async () => {
   const { cookies } = await campaigns();
-  const before = await count("campaigns");
+  const before = [await count("campaigns"), await count("wars")];
   for (const body of [{}, { name: " " }, { name: "x".repeat(101) }, { name: "x", description: "x".repeat(1001) }]) {
     await assertError(await start(body, cookies.ansel), 400, "invalid");
   }
   await assertError(await start({ name: "x" }), 401, "signed_out");
-  assert.equal(await count("campaigns"), before);
+  assert.deepEqual([await count("campaigns"), await count("wars")], before);
 });
 
 test("the settings can be edited one by one, and each edit undone", async () => {
@@ -1486,7 +1499,7 @@ test("a team only uses sheets of players in its campaign", async () => {
 });
 
 test("a campaign code brings one player in", async () => {
-  const { cookies } = await campaigns();
+  const { cookies, ids } = await campaigns();
   const id = await started("Join", cookies.ansel);
   const code = await invite(cookies.ansel, id);
   // A member does not use it up.
@@ -1498,6 +1511,8 @@ test("a campaign code brings one player in", async () => {
   assert.equal((await enter(code, cookies.bram)).status, 200);
   await assertError(await enter(code, cookies.cato), 404, "not_found");
   assert.deepEqual(await playersOf(id, cookies.ansel), ["Ansel", "bram"]);
+  // Whoever joins a campaign plays in its War, and nobody else does.
+  assert.deepEqual(await warPlayers(id), [ids.ansel, ids.bram]);
 });
 
 test("codes that lead into no campaign, or no longer do, bring nobody in", async () => {
@@ -1532,6 +1547,7 @@ test("a campaign code also signs in: with a new account, or an old one", async (
   const erin = { id: "1234567890123456799", username: "erin", global_name: "Erin" };
   const cookie = session(await signIn(erin, await invite(cookies.ansel, id)));
   assert.deepEqual(await playersOf(id, cookie), ["Ansel", "Erin"]);
+  assert.equal((await warPlayers(id)).length, 2);
   const again = session(await signIn(BRAM, await invite(cookies.ansel, id)));
   assert.deepEqual(await playersOf(id, again), ["Ansel", "Erin", "bram"]);
 });
