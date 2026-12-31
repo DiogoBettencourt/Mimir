@@ -14,6 +14,8 @@ use worker::{D1Database, D1PreparedStatement};
 pub struct Member {
     user_id: String,
     campaign_id: String,
+    /// The War of the campaign.
+    war_id: String,
 }
 
 /// How many letters of an entry a list shows.
@@ -47,18 +49,19 @@ impl Member {
     pub async fn find(database: &D1Database, user: &User, campaign_id: &str) -> Result<Self> {
         let found: Option<String> = database
             .prepare(
-                "SELECT memberships.campaign_id FROM memberships
+                "SELECT campaigns.war_id FROM memberships
                  JOIN campaigns ON campaigns.id = memberships.campaign_id
                  JOIN war_players ON war_players.war_id = campaigns.war_id
                      AND war_players.user_id = memberships.user_id
                  WHERE memberships.campaign_id = ? AND memberships.user_id = ?",
             )
             .bind(&[campaign_id.into(), (&user.id).into()])?
-            .first(Some("campaign_id"))
+            .first(Some("war_id"))
             .await?;
         Ok(Self {
             user_id: user.id.clone(),
-            campaign_id: found.ok_or_else(error::not_found)?,
+            campaign_id: campaign_id.to_owned(),
+            war_id: found.ok_or_else(error::not_found)?,
         })
     }
 
@@ -68,6 +71,10 @@ impl Member {
 
     pub fn campaign_id(&self) -> &str {
         &self.campaign_id
+    }
+
+    pub fn war_id(&self) -> &str {
+        &self.war_id
     }
 
     /// Prepares a query for what all members may see. The campaign is `?1`.

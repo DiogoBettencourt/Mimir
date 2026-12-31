@@ -12,11 +12,13 @@ const day = 24 * 60 * 60;
 const random = () => Math.random().toString(36).slice(2, 14);
 
 const PLAYERS = [{ id: 'you', name: 'You' }, { id: 'A', name: 'Sample friend A' }, { id: 'B', name: 'Sample friend B' }];
+/** How the galaxy of a campaign starts. */
+const begin = (campaign, at) => ({ number: 1, campaign, player: 'you', at, deed: { type: 'begin', system: SYSTEMS.Firstlight } });
 const newCampaign = (id, name, description) => ({
   campaign: { id, war_id: `${id}-war`, name, template: 'conquest', description, created_at: now() },
   factions: [['Ashen Concord', '#ff7a45', 'flame'], ['Lantern Host', '#ffc04d', 'lantern'], ['Rust Synod', '#ff4f6d', 'cog'], ['Thornborn', '#8fdc4a', 'thorns']]
     .map(([name, colour, sign], index) => ({ id: `${id}-faction-${index}`, campaign_id: id, name, colour, sign })),
-  teams: [], operatives: [], next_games: [], battles: [], lore: [], galaxy: [], invites: [],
+  teams: [], operatives: [], next_games: [], battles: [], lore: [], galaxy: [begin(id, now())], invites: [],
 });
 const side = (player, team) => ({ player, team });
 /** As the server keeps them: text, or nothing. */
@@ -108,7 +110,7 @@ function startCampaign() {
     battle('game-6', 1, you, embers, 'side_a', 'Sample story: the well was dry when they reached it.', 0, [fighter('cade', 1, 'fallen', 'Held the well until it was gone')], false),
   ];
   const counted = battles.filter((other) => other.confirmed_by_id);
-  one.galaxy = counted.map((other, index) => ({ number: index + 1, player: other.confirmed_by_id, at: other.confirmed_at, deed: fightOf(other) }));
+  one.galaxy = [begin('war', now() - 20 * day)].concat(counted.map((other, index) => ({ number: index + 2, campaign: 'war', player: other.confirmed_by_id, at: other.confirmed_at, deed: fightOf(other) })));
   one.battles = battles.toReversed();
   one.next_games = [{ id: 'plan-1', campaign_id: 'war', place: at(5), player_a_id: 'A', team_a_id: 'cogs', player_b_id: 'you', team_b_id: 'lamps', mission_id: null }];
 
@@ -164,8 +166,8 @@ function startLongWar() {
     };
   });
   const first = now() - 95 * day;
-  one.galaxy = [{ number: 1, player: 'you', at: first, deed: { type: 'warp', on: false } }]
-    .concat(battles.map((battle, index) => ({ number: index + 2, player: battle.confirmed_by_id, at: battle.confirmed_at, deed: fightOf(battle) })));
+  one.galaxy = [begin('long-war', first), { number: 2, campaign: 'long-war', player: 'you', at: first, deed: { type: 'warp', on: false } }]
+    .concat(battles.map((battle, index) => ({ number: index + 3, campaign: 'long-war', player: battle.confirmed_by_id, at: battle.confirmed_at, deed: fightOf(battle) })));
   one.battles = battles.toReversed();
   return one;
 }
@@ -190,7 +192,7 @@ const refuse = (status, code, message) => answer(status, { code, message });
 const teamOf = (one, id) => one.teams.find((other) => other.id === id);
 
 const last = (one) => one.galaxy.at(-1)?.number ?? 0;
-const happened = (one, deed) => one.galaxy.push({ number: last(one) + 1, player: user.id, at: now(), deed });
+const happened = (one, deed) => one.galaxy.push({ number: last(one) + 1, campaign: one.campaign.id, player: user.id, at: now(), deed });
 const isBetween = (game, ...players) => players.every((id) => id === game.player_a_id || id === game.player_b_id);
 const sidesOf = (one, body) => [body.team_a_id, body.team_b_id].map((id) => side(teamOf(one, id).owner_id, id));
 

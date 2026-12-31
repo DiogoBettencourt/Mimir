@@ -1,11 +1,12 @@
 //! Who holds what in the galaxy, and the rules by which that changes.
 //!
-//! A campaign keeps a list of what its players did, and nothing else. [`War`] goes through that
-//! list from the start, so the server and every device come to the same result, and what players
-//! take back is simply no longer in the list. A game is in it once its result is confirmed. All numbers of the rules are in [`RULES`].
+//! A War keeps a list of what the players did in all of its campaigns, and nothing else. [`War`]
+//! goes through that list from the start, so the server and every device come to the same result,
+//! and what players take back is simply no longer in the list. A game is in it once its result is
+//! confirmed. All numbers of the rules are in [`RULES`].
 
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::Arc,
 };
 
@@ -61,6 +62,10 @@ pub struct Side {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Deed {
+    /// A campaign begins in a system, where its players start. Only the server adds this.
+    Begin {
+        system: Address,
+    },
     /// A game counts. Only the server adds this, when a player confirms the report of the game.
     Fight {
         /// The ID of the report.
@@ -99,11 +104,13 @@ pub enum Deed {
     },
 }
 
-/// A deed as the campaign keeps it.
+/// A deed as the War keeps it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
-    /// Counts from 1 in each campaign.
+    /// Counts from 1 in each War.
     pub number: u32,
+    /// The campaign in which it happened.
+    pub campaign: String,
     pub player: String,
     /// In seconds since 1970.
     pub at: i64,
@@ -172,11 +179,20 @@ impl Fought {
     }
 }
 
-/// The galaxy as the players have made it. Whatever is not in here is as the seed made it.
+/// The galaxy as the players of all campaigns have made it. Whatever is not in here is as the seed
+/// made it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct War {
+    /// The campaign that this is about. Each has a start and travellers of its own, and shares the
+    /// rest with the others.
+    pub campaign: String,
     pub systems: BTreeMap<Address, Touched>,
-    pub travellers: HashMap<String, Traveller>,
+    /// The systems that a player has entered. They stay in play, whichever campaign it was in.
+    pub in_play: BTreeSet<Address>,
+    /// Where each campaign began.
+    starts: HashMap<String, Address>,
+    /// By the campaign and the player.
+    travellers: HashMap<(String, String), Traveller>,
     /// The first one comes first.
     pub games: Vec<Fought>,
     pub warp: bool,
@@ -188,7 +204,10 @@ pub struct War {
 impl Default for War {
     fn default() -> Self {
         Self {
+            campaign: String::new(),
             systems: BTreeMap::new(),
+            in_play: BTreeSet::new(),
+            starts: HashMap::new(),
             travellers: HashMap::new(),
             games: Vec::new(),
             warp: RULES.warp,
@@ -199,18 +218,28 @@ impl Default for War {
 }
 
 impl War {
-    pub fn of<'a>(entries: impl IntoIterator<Item = &'a Entry>) -> Self {
-        let mut war = Self::default();
+    /// The War as one of its campaigns sees it, from everything that happened in all of them.
+    pub fn of<'a>(campaign: &str, entries: impl IntoIterator<Item = &'a Entry>) -> Self {
+        let mut war = Self {
+            campaign: campaign.to_owned(),
+            ..Self::default()
+        };
         for entry in entries {
             war.add(entry);
         }
         war
     }
 
-    /// Where players start: where the setting says, or else in a spiral arm.
+    /// Where the players of the campaign start.
     pub fn home(&self) -> Address {
+        self.home_of(&self.campaign)
+    }
+
+    /// Where a campaign began. If it has not, where the setting says, or else in a spiral arm.
+    fn home_of(&self, campaign: &str) -> Address {
         let usual = || RULES.home.parse().expect("a test checks it");
-        self.setting.home().unwrap_or_else(usual)
+        let begun = self.starts.get(campaign).copied();
+        begun.or_else(|| self.setting.home()).unwrap_or_else(usual)
     }
 
     /// The system as players changed it, or as the seed made it.
@@ -249,12 +278,18 @@ impl War {
             .count()
     }
 
+    /// Where a player is in the campaign.
     pub fn traveller(&self, player: &str) -> Traveller {
+        self.traveller_in(&self.campaign, player)
+    }
+
+    fn traveller_in(&self, campaign: &str, player: &str) -> Traveller {
         let start = || Traveller {
-            at: self.home(),
+            at: self.home_of(campaign),
             jumps: RULES.first_jumps,
         };
-        self.travellers.get(player).cloned().unwrap_or_else(start)
+        let key = (campaign.to_owned(), player.to_owned());
+        self.travellers.get(&key).cloned().unwrap_or_else(start)
     }
 
     /// Who of two players says where they fight: the one with fewer planets, so that whoever is
@@ -328,6 +363,7 @@ impl War {
         let mut war = self.clone();
         war.add(&Entry {
             number: self.entries + 1,
+            campaign: self.campaign.clone(),
             player: String::new(),
             at: 0,
             deed: Deed::Fight {
@@ -342,9 +378,7 @@ impl War {
 
     /// Jumps from where a player is.
     pub fn jumps(&self, player: &str, to: Address) -> u32 {
-        let from = self.traveller(player).at;
-        let distance = stars::position(from).distance(stars::position(to));
-        (distance / RULES.jump).ceil() as u32
+        jumps_between(self.traveller(player).at, to)
     }
 
     /// Whether a player may change a planet, and if not, why. Whoever takes a planet shapes it.
@@ -416,6 +450,10 @@ impl War {
     /// Whether a player may do something now. Returns it with tidy text, or says why not.
     pub fn checked(&self, player: &str, deed: Deed) -> Result<Deed, &'static str> {
         match deed {
+            Deed::Begin { system } => match self.starts.contains_key(&self.campaign) {
+                true => Err("This campaign has begun already."),
+                false => Ok(Deed::Begin { system }),
+            },
             Deed::Fight {
                 battle,
                 place,
@@ -535,7 +573,12 @@ impl War {
     /// campaign still opens after the rules have changed.
     pub fn add(&mut self, entry: &Entry) {
         self.entries = entry.number;
+        let key = |player: &str| (entry.campaign.clone(), player.to_owned());
         match &entry.deed {
+            Deed::Begin { system } => {
+                self.starts.insert(entry.campaign.clone(), *system);
+                self.in_play.insert(*system);
+            }
             Deed::Fight {
                 battle,
                 place,
@@ -543,10 +586,12 @@ impl War {
                 winner,
             } => {
                 for side in sides {
-                    let mut traveller = self.traveller(&side.player);
+                    let mut traveller = self.traveller_in(&entry.campaign, &side.player);
                     traveller.jumps += RULES.jumps_per_game;
-                    self.travellers.insert(side.player.clone(), traveller);
+                    self.travellers.insert(key(&side.player), traveller);
                 }
+                // Whoever fights there is there, also when they followed or need not travel.
+                self.in_play.insert(place.system);
                 let holder = |war: &Self| war.holder(place.system).map(str::to_owned);
                 let before = (self.claim(*place).cloned(), holder(self));
                 let system = self.system(place.system);
@@ -575,12 +620,13 @@ impl War {
                 self.change(*system, &entry.player, changed);
             }
             Deed::Travel { to } => {
-                let cost = self.jumps(&entry.player, *to);
+                let before = self.traveller_in(&entry.campaign, &entry.player);
                 let traveller = Traveller {
                     at: *to,
-                    jumps: self.traveller(&entry.player).jumps.saturating_sub(cost),
+                    jumps: before.jumps.saturating_sub(jumps_between(before.at, *to)),
                 };
-                self.travellers.insert(entry.player.clone(), traveller);
+                self.travellers.insert(key(&entry.player), traveller);
+                self.in_play.insert(*to);
             }
             Deed::Warp { on } => self.warp = *on,
             Deed::Setting { setting } => {
@@ -664,14 +710,43 @@ impl War {
     }
 }
 
+fn jumps_between(from: Address, to: Address) -> u32 {
+    let distance = stars::position(from).distance(stars::position(to));
+    (distance / RULES.jump).ceil() as u32
+}
+
+impl Deed {
+    /// The system that it happened in, if it did in one.
+    fn system(&self) -> Option<Address> {
+        match self {
+            Self::Begin { system } | Self::Build { system, .. } => Some(*system),
+            Self::Fight { place, .. } | Self::Design { place, .. } => Some(place.system),
+            Self::Travel { to } => Some(*to),
+            Self::Warp { .. } | Self::Setting { .. } => None,
+        }
+    }
+}
+
 /// Whether a change to the list of entries would pull the ground from under what stays in it: an
 /// entry that would break the rules without what was before it, or a system that would look
-/// different although nobody changed it. What nobody would allow any more either way does not
+/// different although nobody changed it. A journey that put a system in play also stays once
+/// something else has happened there. What nobody would allow any more either way does not
 /// matter, so that new rules do not lock old campaigns.
 pub fn upsets(before: &[Entry], after: &[Entry]) -> bool {
+    let left_behind = |one: &Entry| {
+        matches!(one.deed, Deed::Travel { .. })
+            && !after.contains(one)
+            && after
+                .iter()
+                .any(|later| later.number > one.number && later.deed.system() == one.deed.system())
+    };
+    if before.iter().any(left_behind) {
+        return true;
+    }
     let mut allowed = HashSet::new();
     let mut old = War::default();
     for entry in before {
+        old.campaign.clone_from(&entry.campaign);
         if old.checked(&entry.player, entry.deed.clone()).is_ok() {
             allowed.insert(entry.number);
         }
@@ -679,6 +754,7 @@ pub fn upsets(before: &[Entry], after: &[Entry]) -> bool {
     }
     let mut new = War::default();
     for entry in after {
+        new.campaign.clone_from(&entry.campaign);
         if allowed.contains(&entry.number)
             && new.checked(&entry.player, entry.deed.clone()).is_err()
         {
@@ -731,13 +807,14 @@ mod tests {
         fn deed(&mut self, player: &str, deed: Deed) -> Result<(), &'static str> {
             let entry = Entry {
                 number: self.war.entries + 1,
+                campaign: self.war.campaign.clone(),
                 player: player.into(),
                 at: 0,
                 deed: self.war.checked(player, deed)?,
             };
             self.war.add(&entry);
             self.entries.push(entry);
-            assert_eq!(War::of(&self.entries), self.war);
+            assert_eq!(War::of(&self.war.campaign, &self.entries), self.war);
             Ok(())
         }
 
@@ -923,6 +1000,81 @@ mod tests {
         table.deed("bram", Deed::Warp { on: false }).unwrap();
         table.fight(2, ["ada", "bram"], Some(1)).unwrap();
         assert!(table.deed("ada", Deed::Travel { to: near }).is_err());
+    }
+
+    /// The closest system to one that far from where everyone starts.
+    fn away(distance: f64) -> Address {
+        let from = stars::position(home());
+        sight::nearest(&Shape::new(), from + DVec3::X * distance).unwrap()
+    }
+
+    #[test]
+    fn campaigns_share_planets_but_not_travellers() {
+        let mut table = Table::default();
+        let (near, start) = (away(9_000.0), away(-9_000.0));
+        table.war.campaign = "first".into();
+        table.deed("ada", Deed::Begin { system: home() }).unwrap();
+        table.fight(1, ["ada", "bram"], Some(0)).unwrap();
+        table.deed("ada", Deed::Travel { to: near }).unwrap();
+        assert!(table.deed("ada", Deed::Begin { system: start }).is_err());
+
+        table.war.campaign = "second".into();
+        table.deed("bram", Deed::Begin { system: start }).unwrap();
+        assert_eq!(table.war.home(), start);
+        let fresh = Traveller {
+            at: start,
+            jumps: RULES.first_jumps,
+        };
+        assert_eq!(table.war.traveller("ada"), fresh);
+        assert_eq!(table.holder(1), Some("ada"));
+        assert_eq!(table.war.planets("ada"), 1);
+        // A win in one campaign counts for a siege in the other.
+        table
+            .deed("ada", fight(1, ["bram", "ada"], Some(0)))
+            .unwrap();
+        table.war.campaign = "first".into();
+        table
+            .deed("ada", fight(1, ["bram", "ada"], Some(0)))
+            .unwrap();
+        assert_eq!(table.holder(1), Some("bram"));
+        let there = Traveller { at: near, jumps: 3 };
+        assert_eq!(table.war.traveller("ada"), there);
+        assert_eq!(table.war.home(), home());
+    }
+
+    #[test]
+    fn a_system_is_in_play_once_someone_was_there() {
+        let mut table = Table::default();
+        let (near, start) = (away(9_000.0), away(-9_000.0));
+        table.deed("ada", Deed::Setting { setting: None }).unwrap();
+        assert!(table.war.in_play.is_empty());
+        table.deed("ada", Deed::Begin { system: start }).unwrap();
+        assert_eq!(table.war.in_play, BTreeSet::from([start]));
+        table.deed("ada", Deed::Travel { to: near }).unwrap();
+        // Also with a draw, which changes nothing else.
+        table.deed("ada", fight(1, ["ada", "bram"], None)).unwrap();
+        assert_eq!(table.war.in_play, BTreeSet::from([start, near, home()]));
+        // Leaving changes nothing, and neither does another campaign.
+        table.war.campaign = "second".into();
+        table.deed("ada", Deed::Begin { system: start }).unwrap();
+        assert_eq!(table.war.in_play, BTreeSet::from([start, near, home()]));
+    }
+
+    #[test]
+    fn a_journey_stays_once_something_happened_where_it_went() {
+        let mut table = Table::default();
+        let near = away(9_000.0);
+        table.deed("ada", Deed::Travel { to: near }).unwrap();
+        table.fight(1, ["bram", "cleo"], Some(0)).unwrap();
+        let without = |entries: &[Entry]| upsets(entries, &entries[1..]);
+        // Whatever happens elsewhere does not matter.
+        assert!(!without(&table.entries));
+        table.war.campaign = "second".into();
+        table.deed("cleo", Deed::Travel { to: near }).unwrap();
+        assert!(without(&table.entries));
+        assert!(!upsets(&table.entries, &table.entries[..2]));
+        // Bringing it back is fine.
+        assert!(!upsets(&table.entries[1..], &table.entries));
     }
 
     #[test]

@@ -30,7 +30,7 @@ Mimir's galaxy, written in Rust and compiled to WebAssembly: about 400 billion s
 
 **A finger may miss.** A tap on a name means that system. Otherwise, bright systems and those that players know count for more, and if several could be meant, the page asks which one. With a mouse, the system under it shows its name before a click.
 
-**A campaign only keeps what happened.** That is one list: games, changes to planets and systems, jumps, and the choice of a setting. [`war.rs`](src/war.rs) goes through the list and works out who holds what, with the same rules in the app and on the server. A game is in the list once another player has confirmed it. Taking something back removes its entry and counts the rest again. A campaign with 200 games is a few kilobytes, however large the galaxy is.
+**A War only keeps what happened.** That is one list for all of its campaigns: where each began, games, changes to planets and systems, jumps, and the choice of a setting. [`war.rs`](src/war.rs) goes through the list and works out who holds what, which systems are in play and where the players of each campaign are, with the same rules in the app and on the server. A game is in the list once another player has confirmed it. Taking something back removes its entry and counts the rest again. A campaign with 200 games is a few kilobytes, however large the galaxy is.
 
 **The war can be played back.** Counting a campaign also notes what each game changed. [`replay.rs`](src/replay.rs) adds those changes up to a game, which gives who held what then without keeping a second history. A result that is corrected or removed is not in the list any more, so it is not in the replay either. It also finds the turning points, such as a system that falls or a new leader. For each game, the view flies into the system to the planet that was fought over, and to the next one there without leaving. [`orrery.rs`](src/orrery.rs) places the planets close together and large around their star, so that all of them can be seen. They have the look of the 3D map of their system, with the same colours, seas, clouds and rings, but simpler ground, as they are painted anew in each picture. The star has its own colour. A planet is tinted in the colour of the player who holds it, and when it is taken, the new colour runs over it from where the battle was. The others keep theirs. A system only falls when one player holds every planet of it. Fleets, weapon fire and explosions show each battle. A turning point also shakes the view, flashes once and sends a ring across the galaxy, and at the end every system lights up in turn. Nothing of that happens for people who ask their device for less motion.
 
@@ -62,7 +62,6 @@ Players keep addresses, so the galaxy must not change once campaigns use it. A t
 
 These are the rules that the app has today, and all their numbers are in `RULES`. The [feature specs](../docs/feature_specs.md#map) change some of them, which is not built yet:
 
-- Campaigns of the same War share who holds what ([#162](https://github.com/DiogoBettencourt/Mimir/issues/162)).
 - Any player can change a system and its planets until it is in play, and then only the owner can, and only the name ([#91](https://github.com/DiogoBettencourt/Mimir/issues/91) and [#92](https://github.com/DiogoBettencourt/Mimir/issues/92)).
 - Both players choose a planet, in a system they have reached ([#169](https://github.com/DiogoBettencourt/Mimir/issues/169)).
 - Warp jumps are the only way to travel, cannot be turned off, and have a danger level ([#130](https://github.com/DiogoBettencourt/Mimir/issues/130)).
@@ -71,10 +70,12 @@ Today:
 
 - Players hold planets, with whichever kill team took them. That team is the garrison.
 - One win takes a planet that nobody holds. Taking one from another player needs two wins in a row there. A win of the holder starts the count again.
+- The campaigns of a War share who holds what, and which systems are in play. A win counts the same in each of them.
+- A system is in play once a campaign began there, a player jumped there or a game there counted. A jump cannot be taken back once something else happened where it went.
 - Whoever holds more than half of the planets of a system holds the system.
 - Only the holder of a planet changes its name, type, look and size. Only the holder of a system changes its name, its orbits and the number of its planets.
 - Two players plan their next game together, and the one with fewer planets chooses where.
-- With warp travel, a player can only choose a place in the system they are in. If nobody is behind, either of the two has to be there. The other one follows for the game. A jump goes up to 10,000 light years. Everyone starts with two jumps, and each game brings both players one more. A campaign can turn this off.
+- With warp travel, a player can only choose a place in the system they are in. If nobody is behind, either of the two has to be there. The other one follows for the game. A jump goes up to 10,000 light years. In each campaign, everyone starts where it began, with two jumps, and each game brings both players one more. A War can turn warp travel off.
 
 `cargo run -p galaxy --release --example campaign` plays 2,000 campaigns of half a year, with 65 games each around a home system with five planets:
 
@@ -96,7 +97,7 @@ A setting is a JSON file that a player imports in the galaxy settings. [`setting
 | Field | What it is |
 | --- | --- |
 | `name` | What the setting is called |
-| `home` | The name of the landmark where everyone starts |
+| `home` | The name of the landmark where everyone starts, in a campaign that has not begun yet |
 | `zones` | Each has a `name`, a `colour` such as `#58b2ff`, and an `outline`, a list of points. It can have a `label`, the point for its name, `kinds`, the types of planets it has more of, and `sound`, how the names of its systems sound: `plain`, `solemn`, `harsh`, `soft`, `ancient` or `clipped`. Where zones overlap, the first one counts |
 | `rifts` | Each has a `name`, a `colour`, a `width` and a `path`, a list of points |
 | `landmarks` | Systems with a fixed `name` and up to 11 `planets` with a name and a type, from the star outwards. Each has a place, `at`. The import finds the star there and writes down its `address` instead |

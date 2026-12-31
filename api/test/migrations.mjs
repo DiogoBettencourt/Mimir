@@ -39,7 +39,8 @@ test("a campaign from before the galaxy still opens, without its old planets", (
   // Each faction keeps the sign that it had by its place in the list.
   assert.deepEqual(all("factions").map(({ sign }) => sign), ["flame", "lantern"]);
   assert.deepEqual(JSON.parse(all("lore_entries")[0].links), [{ kind: "team", id: "lamps" }]);
-  for (const table of ["next_games", "battles", "changes", "galaxy_entries"]) assert.deepEqual(all(table), [], table);
+  for (const table of ["next_games", "battles", "changes"]) assert.deepEqual(all(table), [], table);
+  assert.deepEqual(all("galaxy_entries").map(({ deed }) => JSON.parse(deed)), [{ type: "begin", system: "DBBJ-009P-P00E" }]);
   assert.deepEqual(database.prepare("PRAGMA foreign_key_check").all(), []);
 });
 
@@ -65,5 +66,51 @@ test("each campaign from before Wars gets one of its own, with its players", () 
   assert.deepEqual(all("SELECT campaigns.id, user_id, joined_at FROM war_players JOIN campaigns USING (war_id) ORDER BY campaigns.id, joined_at"), [
     { id: "ember", user_id: "ansel", joined_at: 1 }, { id: "ember", user_id: "bram", joined_at: 3 }, { id: "ice", user_id: "bram", joined_at: 2 },
   ]);
+  assert.deepEqual(all("PRAGMA foreign_key_check"), []);
+});
+
+test("the galaxy of a campaign becomes that of its War, after the start of the campaign", () => {
+  const database = new DatabaseSync(":memory:");
+  const files = readdirSync(MIGRATIONS).sort();
+  const last = files.findIndex((file) => file.startsWith("0023"));
+  const apply = (names) => names.forEach((file) => database.exec(readFileSync(new URL(file, MIGRATIONS), "utf8")));
+  apply(files.slice(0, last));
+  const setting = (home) => JSON.stringify({ type: "setting", setting: {
+    name: "Own", home, landmarks: [{ name: "Elsewhere", address: "DBBJ-009P-P001" }, { name: "Hearth", address: "DBBJ-009P-P002" }],
+  } });
+  const row = (id, number, deed) => JSON.stringify({ id, campaign_id: "ember", number, player_id: "bram", made_at: 5, deed });
+  const warp = '{"type":"warp","on":true}';
+  database.exec(`
+    INSERT INTO users VALUES ('ansel', '1', 'Ansel', 1), ('bram', '2', 'Bram', 1);
+    INSERT INTO wars VALUES ('fire', 'Fire', 1), ('ice', 'Ice', 2);
+    INSERT INTO campaigns (id, war_id, name, template, created_at) VALUES
+      ('ember', 'fire', 'Ember', 'conquest', 1), ('frost', 'ice', 'Frost', 'conquest', 2);
+    INSERT INTO memberships VALUES ('ember', 'ansel', 3), ('ember', 'bram', 1), ('frost', 'ansel', 2);
+    INSERT INTO galaxy_entries (id, campaign_id, number, player_id, made_at, deed) VALUES
+      ('a', 'ember', 1, 'bram', 5, '${setting("Elsewhere")}'), ('b', 'ember', 2, 'bram', 5, '${setting("Hearth")}'),
+      ('c', 'ember', 4, 'bram', 5, '${warp}'), ('d', 'frost', 1, 'ansel', 6, '${warp}');
+    INSERT INTO changes (id, campaign_id, user_id, made_at, kind, thing_id, old, new) VALUES
+      ('added', 'ember', 'bram', 5, 'deed', 'c', NULL, '${row("c", 4, warp)}'),
+      ('removed', 'ember', 'bram', 5, 'deed', 'gone', '${row("gone", 3, warp)}', NULL),
+      ('team', 'ember', 'bram', 5, 'team', 'x', NULL, '{"number":4}');
+  `);
+  apply([files[last]]);
+  const all = (sql) => database.prepare(sql).all().map((row) => ({ ...row }));
+  const entries = all("SELECT war_id, campaign_id, number, player_id, made_at, deed FROM galaxy_entries ORDER BY campaign_id, number");
+  const about = entries.map(({ deed, ...rest }) => [...Object.values(rest), JSON.parse(deed).system ?? JSON.parse(deed).type]);
+  assert.deepEqual(about, [
+    ["fire", "ember", 1, "bram", 1, "DBBJ-009P-P002"], ["fire", "ember", 2, "bram", 5, "setting"],
+    ["fire", "ember", 3, "bram", 5, "setting"], ["fire", "ember", 5, "bram", 5, "warp"],
+    ["ice", "frost", 1, "ansel", 2, "DBBJ-009P-P00E"], ["ice", "frost", 2, "ansel", 6, "warp"],
+  ]);
+  // The log agrees with the table, which an undo compares.
+  const [added, removed, team] = all("SELECT old, new FROM changes ORDER BY rowid");
+  assert.equal(added.old, null);
+  assert.deepEqual(JSON.parse(added.new), all("SELECT * FROM galaxy_entries WHERE id = 'c'")[0]);
+  assert.equal(removed.new, null);
+  assert.deepEqual([JSON.parse(removed.old).number, JSON.parse(removed.old).war_id], [4, "fire"]);
+  assert.deepEqual(team, { old: null, new: '{"number":4}' });
+  assert.throws(() => database.exec("INSERT INTO campaigns (id, name, template, created_at) VALUES ('lost', 'Lost', 'conquest', 1)"), /needs a War/);
+  assert.throws(() => database.exec("UPDATE campaigns SET war_id = NULL"), /needs a War/);
   assert.deepEqual(all("PRAGMA foreign_key_check"), []);
 });

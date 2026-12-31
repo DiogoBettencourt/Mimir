@@ -227,7 +227,7 @@ async fn fronts(me: String) -> Result<Vec<Front>, Problem> {
             galaxy::load(campaign.id.clone())
         );
         let known = known.ok();
-        let known = known.map(|(details, entries)| (details, War::of(&entries)));
+        let known = known.map(|(details, entries)| (details, War::of(&campaign.id, &entries)));
         front(campaign, known, &me)
     });
     let mut fronts = join_all(fronts).await;

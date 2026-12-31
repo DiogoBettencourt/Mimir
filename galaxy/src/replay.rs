@@ -306,6 +306,7 @@ mod tests {
             if let Ok(deed) = war.checked(player, deed) {
                 let entry = Entry {
                     number: war.entries + 1,
+                    campaign: String::new(),
                     player: player.into(),
                     at: i64::from(war.entries) * 1000,
                     deed,
@@ -319,7 +320,7 @@ mod tests {
 
     /// Compares every moment with a campaign that ended there.
     fn check(entries: &[Entry]) {
-        let whole = War::of(entries);
+        let whole = War::of("", entries);
         let mut then = War::default();
         assert_eq!(Moment::after(&[]), Moment::default());
         for entry in entries {
@@ -358,7 +359,7 @@ mod tests {
         for seed in 0..12 {
             let entries = campaign(seed, 40);
             check(&entries);
-            let war = War::of(&entries);
+            let war = War::of("", &entries);
             assert_eq!(battlefields(&war.games).len(), 3);
             let last = entries
                 .iter()
@@ -407,12 +408,13 @@ mod tests {
             };
             entries.push(Entry {
                 number,
+                campaign: String::new(),
                 player: String::new(),
                 at: 0,
                 deed,
             });
         }
-        let war = War::of(&entries);
+        let war = War::of("", &entries);
         assert_eq!(war.system(home).planets.len(), 5);
         let (ada, bram) = ("ada".to_owned(), "bram".to_owned());
         let expected = [
@@ -443,7 +445,7 @@ mod tests {
         };
         assert_eq!(most_taken(&war.games), Some((first, 4)));
         assert_eq!(most_fought(&war.games), Some((home, 18)));
-        assert_eq!(turns(&War::of(&entries[..3]))[2], Some(Turn::Latest));
+        assert_eq!(turns(&War::of("", &entries[..3]))[2], Some(Turn::Latest));
         assert!(turns(&War::default()).is_empty() && most_fought(&[]).is_none());
     }
 

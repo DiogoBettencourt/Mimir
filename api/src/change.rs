@@ -33,10 +33,18 @@ pub fn columns(record: &impl Serialize) -> Result<Row> {
 
 /// Which changes the player `?2` may see in the campaign `?1`.
 ///
+/// The galaxy belongs to the War, so what was done there in its other campaigns is among them. Not
+/// if it was made together with a change to such a campaign, as when a battle counts: it is undone
+/// as one, and only from there.
+///
 /// For lore, the player must be allowed to see the entry before the change, after it, and as it
 /// is now or was last. Otherwise the log would show what an entry said before it was published, or
 /// what it said before it became private.
-const VISIBLE_CHANGES: &str = "changes.campaign_id = ?1 AND (
+const VISIBLE_CHANGES: &str = "(changes.campaign_id = ?1 OR (
+    changes.kind = 'deed' AND changes.together_id IS NULL AND changes.campaign_id IN (
+        SELECT id FROM campaigns WHERE war_id = (SELECT war_id FROM campaigns WHERE id = ?1)
+    )
+)) AND (
     changes.kind <> 'lore_entry' OR (
         (changes.old IS NULL OR changes.old ->> 'visibility' = 'public'
             OR changes.old ->> 'author_id' = ?2 OR changes.old ->> 'shared_with_id' = ?2)
@@ -108,19 +116,20 @@ impl Step {
     }
 }
 
-/// Reads a row of the member's campaign, whether or not the member may see it.
+/// Reads a row of the member's campaign, or of what its War shares, whether or not the member may
+/// see it.
 pub async fn row(
     database: &D1Database,
     member: &Member,
     kind: ChangeKind,
     id: &str,
 ) -> Result<Option<Row>> {
-    let campaign = member.campaign_id();
-    let condition = match kind {
-        ChangeKind::Campaign => "id = ? AND id = ?",
-        _ => "campaign_id = ? AND id = ?",
+    let (condition, owner) = match kind {
+        ChangeKind::Campaign => ("id = ? AND id = ?", member.campaign_id()),
+        ChangeKind::Deed => ("war_id = ? AND id = ?", member.war_id()),
+        _ => ("campaign_id = ? AND id = ?", member.campaign_id()),
     };
-    let values = [campaign.into(), id.into()];
+    let values = [owner.into(), id.into()];
     let sql = format!("SELECT * FROM {} WHERE {condition}", table(kind));
     Ok(database
         .prepare(sql)
@@ -213,7 +222,7 @@ pub async fn apply(database: &D1Database, member: &Member, mut steps: Vec<Step>)
     }
     if let Some(state) = last_deed {
         conditions.push(galaxy::UNCHANGED.to_owned());
-        all_old_values.extend([member.campaign_id().into(), state.into()]);
+        all_old_values.extend([member.war_id().into(), state.into()]);
     }
     let condition = match conditions.is_empty() {
         true => String::new(),
@@ -348,7 +357,7 @@ pub async fn list(database: &D1Database, member: &Member, url: &Url) -> Result<V
         .prepare(format!(
             "SELECT id, user_id, made_at, kind, thing_id, old, new, undoes_id FROM changes
              WHERE {VISIBLE_CHANGES} AND (?3 IS NULL OR number < (
-                 SELECT number FROM changes WHERE campaign_id = ?1 AND id = ?3
+                 SELECT number FROM changes WHERE id = ?3
              ))
              ORDER BY number DESC LIMIT {PAGE}"
         ))

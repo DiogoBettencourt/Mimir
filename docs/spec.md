@@ -139,7 +139,7 @@ The lore gives the games a reason and remembers their results.
 
 A War has one galaxy and holds one or more campaigns, which share who owns what, which systems are in play, and the teams. Every War shows the same pregenerated galaxy, and it is never generated again or reset for a campaign.
 
-**Today**, every campaign has a War of its own, which players do not see yet, and a record of its own on the same stars ([#162](https://github.com/DiogoBettencourt/Mimir/issues/162)).
+**Today**, every campaign has a War of its own, which players do not see yet. The galaxy belongs to the War already, but the teams do not ([#162](https://github.com/DiogoBettencourt/Mimir/issues/162)).
 
 - The galaxy has its full size, about 400 billion star systems, and every one can be fought over. They are made from a seed, and only what players do is stored.
 - Players hold planets and systems, with whichever of their kill teams took them, and write stories about both.
@@ -157,7 +157,7 @@ The [rules](../galaxy/README.md#rules) are a first version to play with.
 - Players create a campaign without code: its name, its War, its factions and its opening story.
 - It begins in a system that is random or chosen by the players, which is in play from then on.
 - It has a summary and a current leader: the player who conquered the most planets in it. When it ends, its stories and battles stay.
-- **Today**, a campaign has a name and a description, and starts with four factions. The War and the starting system ([#58](https://github.com/DiogoBettencourt/Mimir/issues/58) and [#162](https://github.com/DiogoBettencourt/Mimir/issues/162)) and the leader ([#42](https://github.com/DiogoBettencourt/Mimir/issues/42)) are missing.
+- **Today**, a campaign has a name and a description, and starts with four factions. It always begins in the same system. The War, the choice of the starting system ([#58](https://github.com/DiogoBettencourt/Mimir/issues/58) and [#162](https://github.com/DiogoBettencourt/Mimir/issues/162)) and the leader ([#42](https://github.com/DiogoBettencourt/Mimir/issues/42)) are missing.
 
 ### Missions
 
