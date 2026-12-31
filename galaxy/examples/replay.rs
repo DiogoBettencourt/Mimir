@@ -40,19 +40,20 @@ fn main() {
                 };
                 Entry {
                     number: game + 1,
+                    campaign: String::new(),
                     player: one.to_string(),
                     at: i64::from(game),
                     deed,
                 }
             })
             .collect();
-        let war = War::of(&entries);
+        let war = War::of("", &entries);
         let time = |times: u32, run: &dyn Fn()| {
             let started = Instant::now();
             (0..times).for_each(|_| run());
             started.elapsed().as_secs_f64() * 1e6 / f64::from(times)
         };
-        let whole = time(20, &|| drop(black_box(War::of(&entries))));
+        let whole = time(20, &|| drop(black_box(War::of("", &entries))));
         let moment = time(200, &|| drop(black_box(Moment::after(&war.games))));
         let all = time(1, &|| {
             for step in 0..=war.games.len() {

@@ -133,6 +133,7 @@ async fn load(id: String) -> Result<Loaded, Problem> {
 }
 
 fn open((details, lore, entries): Loaded) -> impl IntoView {
+    let id = details.campaign.id.clone();
     let details = RwSignal::new(details);
     let lore = RwSignal::new(lore);
     let me = expect_context::<User>().id;
@@ -160,7 +161,7 @@ fn open((details, lore, entries): Loaded) -> impl IntoView {
         teams,
         operatives,
         narrow,
-        galaxy: Galaxy::new(entries, battles),
+        galaxy: Galaxy::new(id, entries, battles),
     };
     provide_context(open);
 

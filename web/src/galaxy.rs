@@ -90,11 +90,11 @@ struct Star {
 
 impl Galaxy {
     /// For the campaign whose address is open.
-    pub fn new(entries: Vec<Entry>, battles: Memo<Vec<Battle>>) -> Self {
+    pub fn new(campaign: String, entries: Vec<Entry>, battles: Memo<Vec<Battle>>) -> Self {
         let entries = RwSignal::new(entries);
         let params = use_params_map();
         let path = use_path();
-        let war = Memo::new(move |_| entries.with(|entries| War::of(entries)));
+        let war = Memo::new(move |_| entries.with(|entries| War::of(&campaign, entries)));
         let replaying = Memo::new(move |_| path.with(|path| path.ends_with("/galaxy/replay")));
         let moment = RwSignal::new(None::<String>);
         // By the report, so that the replay stays where it is when an earlier game is taken back.
@@ -496,7 +496,7 @@ fn TakeBack() -> impl IntoView {
         let last = entries.last().filter(|last| last.player == me)?;
         let number = last.number;
         let what = match &last.deed {
-            Deed::Fight { .. } => return None,
+            Deed::Begin { .. } | Deed::Fight { .. } => return None,
             Deed::Design { .. } => "your last change to a planet",
             Deed::Build { .. } => "your last change to a system",
             Deed::Travel { .. } => "your last journey",

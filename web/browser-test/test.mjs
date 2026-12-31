@@ -171,7 +171,7 @@ function serveCampaign({ next_games = [], battles = [], teams = [TEAM, RIVALS], 
   api["GET campaigns/war/galaxy"] = (response) => {
     const counted = battles.filter((battle) => battle.confirmed_by_id).reverse();
     const fights = counted.map((battle) => ({ player: "user", at: battle.confirmed_at, deed: fight(battle) }));
-    send(response, 200, [...entries, ...fights].map((entry, index) => ({ ...entry, number: index + 1 })));
+    send(response, 200, [...entries, ...fights].map((entry, index) => ({ campaign: "war", ...entry, number: index + 1 })));
   };
   // Keeps what players do there, as the server does.
   api["POST campaigns/war/galaxy"] = async (response, request) => {

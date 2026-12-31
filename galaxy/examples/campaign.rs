@@ -113,6 +113,7 @@ fn campaign(seed: u64, players: usize, skill: f64, bold: f64, sum: &mut Sum) {
         };
         war.add(&Entry {
             number: game as u32 + 1,
+            campaign: String::new(),
             player: pair[0].into(),
             at: 0,
             deed,

@@ -5,7 +5,7 @@ use crate::change::{self, Row};
 use crate::error::{Error, Result, invalid, not_found};
 use crate::game::{BATTLES, NEXT_GAMES};
 use crate::team::{OPERATIVES, TEAMS};
-use crate::{now, secret};
+use crate::{galaxy, now, secret};
 use serde::Serialize;
 use shared::{
     Campaign, CampaignDetails, CampaignEdit, ChangeKind, NewCampaign, Template, User, War,
@@ -63,8 +63,7 @@ pub async fn details(database: &D1Database, member: &Member) -> Result<Response>
 }
 
 /// Starts a campaign in a War of its own, with the ready-made factions and the player as its first
-/// member. The galaxy
-/// needs nothing: it is the same for every campaign until someone does something there.
+/// member. It begins in the galaxy too, which puts the system where it starts in play.
 pub async fn create(request: &mut Request, database: &D1Database, user: &User) -> Result<Response> {
     let new: NewCampaign = request.json().await.map_err(|_| unreadable())?;
     let name = checked_name(&new.name)?;
@@ -109,6 +108,7 @@ pub async fn create(request: &mut Request, database: &D1Database, user: &User) -
             "id, campaign_id, name, colour, sign",
             &factions,
         )?,
+        galaxy::begin(database, &campaign, &user.id)?,
     ];
     database.batch(batch).await?;
     Ok(Response::from_json(&campaign)?)
